@@ -45,6 +45,7 @@ export function UnsubscribeLinkPopover({
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : internalOpen;
   const [linkText, setLinkText] = useState(DEFAULT_LINK_TEXT);
+  const [small, setSmall] = useState(true);
   const [capturedRange, setCapturedRange] = useState<{ start: number; end: number } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -113,7 +114,7 @@ export function UnsubscribeLinkPopover({
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const cleanText = linkText.trim().slice(0, 80) || DEFAULT_LINK_TEXT;
-    const snippet = formatUnsubscribeLinkSnippet(cleanText, editorMode, DEFAULT_LINK_TEXT);
+    const snippet = formatUnsubscribeLinkSnippet(cleanText, editorMode, DEFAULT_LINK_TEXT, small);
     markActionInsert();
     setPopoverOpen(false);
     onInsert(snippet, capturedRange);
@@ -182,6 +183,10 @@ export function UnsubscribeLinkPopover({
               Resolves to a unique per-recipient opt-out URL at send time.
             </p>
           </div>
+          <label className="flex items-center gap-2 text-xs text-fg-2 cursor-pointer select-none">
+            <input type="checkbox" checked={small} onChange={(e) => setSmall(e.target.checked)} className="accent-[var(--brand,#2563eb)]" />
+            Small grey text, so it sits quietly under your email
+          </label>
 
           <div className="flex items-center justify-end gap-2 pt-1">
             <button

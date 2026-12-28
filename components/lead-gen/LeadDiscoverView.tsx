@@ -577,7 +577,7 @@ export function LeadDiscoverView() {
   });
   // Which providers have their keys on the server; unknown until it answers.
   const [configured, setConfigured] = useState<Record<string, boolean> | null>(null);
-  const [missing, setMissing] = useState<{ settings: Record<string, string[]>; admin: boolean }>({ settings: {}, admin: false });
+  const [missing, setMissing] = useState<{ settings: Record<string, string[]>; admin: boolean; server: string; misnamed: string[] }>({ settings: {}, admin: false, server: 'the server', misnamed: [] });
   const [balance, setBalance] = useState<number | null>(null);
   const [unsupported, setUnsupported] = useState<string[]>([]);
   const [runProgress, setRunProgress] = useState<{ found: number; target: number } | null>(null);
@@ -660,7 +660,7 @@ export function LeadDiscoverView() {
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (json?.configured) setConfigured(json.configured);
-        if (json?.missing) setMissing({ settings: json.missing, admin: Boolean(json.admin) });
+        if (json?.missing) setMissing({ settings: json.missing, admin: Boolean(json.admin), server: String(json.server || 'the server'), misnamed: json.misnamed || [] });
       })
       .catch(() => {});
   }, [refreshCredits]);
@@ -1599,7 +1599,7 @@ export function LeadDiscoverView() {
                       type="button"
                       disabled={!ready}
                       onClick={() => setEnabledProviders((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
-                      title={ready ? p.hint : `${p.label} isn't set up yet.${missing.settings[p.id] ? ` The server is missing ${missing.settings[p.id].join(' and ')}.` : ''}`}
+                      title={ready ? p.hint : `${p.label} isn't set up yet.${missing.settings[p.id] ? ` This is ${missing.server}, and it is missing ${missing.settings[p.id].join(' and ')}.` : ''}`}
                       aria-pressed={active}
                       className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors min-w-0 disabled:cursor-not-allowed disabled:opacity-50 ${
                         active
@@ -1619,7 +1619,8 @@ export function LeadDiscoverView() {
               </div>
               {missing.admin && (missing.settings.prospeo || missing.settings.forager) && (
                 <p className="text-[10.5px] leading-relaxed text-amber-500">
-                  Only admins see this. The running server is missing {[...(missing.settings.prospeo ?? []), ...(missing.settings.forager ?? [])].join(', ')}. Add it in Vercel for Production, then redeploy.
+                  Only admins see this. You are on {missing.server}. It is missing {[...(missing.settings.prospeo ?? []), ...(missing.settings.forager ?? [])].join(', ')}.
+                  {missing.misnamed.length > 0 && ` It does have ${missing.misnamed.join(', ')}, which isn't a name the app reads.`} In Vercel, add each for Production and redeploy. On a computer, put them in .env.local and restart.
                 </p>
               )}
             </div>

@@ -289,6 +289,15 @@ export function TestEmailDialog({
     };
   }, [open, key, post, Boolean(variant), Boolean(account)]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "Sent" stays on the button for a while, so the same test isn't sent twice by accident
+  const [cooling, setCooling] = useState(false);
+  const justSent = cooling && Boolean(result?.ok);
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setTimeout(() => setCooling(false), 15_000);
+    return () => clearTimeout(timer);
+  }, [cooling]);
+
   const send = async () => {
     setSending(true);
     setResult(null);
@@ -296,6 +305,7 @@ export function TestEmailDialog({
       const data = await post({ ...latest.current, action: 'send' });
       const text = `Sent to ${data.to} from ${data.from}. If it isn't there in a minute, look in spam.`;
       setResult({ ok: true, text });
+      setCooling(true);
       onSent?.(`Test email sent to ${data.to}`);
     } catch (err) {
       setResult({ ok: false, text: err instanceof Error ? err.message : 'The test could not be sent.' });
@@ -507,11 +517,11 @@ export function TestEmailDialog({
           <button
             type="button"
             onClick={send}
-            disabled={!canSend || sending || rendering || !preview || Boolean(previewError) || !account || !to}
+            disabled={!canSend || sending || justSent || rendering || !preview || Boolean(previewError) || !account || !to}
             className="h-9 px-4 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0"
           >
-            {sending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            {sending ? 'Sending…' : 'Send test email'}
+            {sending ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : justSent ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+            {sending ? 'Sending…' : justSent ? 'Sent' : result?.ok ? 'Send again' : 'Send test email'}
           </button>
         </div>
       </DialogContent>

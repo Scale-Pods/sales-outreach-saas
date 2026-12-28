@@ -405,16 +405,18 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, whenFor, 
             ) : (
                 <>
                     <div className="flex items-center justify-between gap-2">
-                        <Button size="sm" variant="ghost" icon={ChevronLeft} disabled={pos === 0} onClick={() => onIndex(list[pos - 1].at)} aria-label="Previous lead" />
+                        {/* with one lead there is nothing to move to, so no arrows that look broken */}
+                        {list.length > 1 ? <Button size="sm" variant="secondary" icon={ChevronLeft} onClick={() => onIndex(list[(pos + list.length - 1) % list.length].at)} aria-label="Previous lead" /> : <span />}
                         <div className="min-w-0 text-center">
                             <p className="truncate text-[13px] font-medium text-fg">{leadName(lead)}</p>
                             <p className="text-[11.5px] text-fg-3">
-                                {pos + 1} of {list.length}
+                                {list.length > 1 ? `${pos + 1} of ${list.length}` : onlySkipped ? "The only skipped lead" : "The only lead here"}
                                 {lead.phone_e164 ? ` · ${lead.phone_e164}` : ""}
                             </p>
                         </div>
-                        <Button size="sm" variant="ghost" icon={ChevronRight} disabled={pos >= list.length - 1} onClick={() => onIndex(list[pos + 1].at)} aria-label="Next lead" />
+                        {list.length > 1 ? <Button size="sm" variant="secondary" icon={ChevronRight} onClick={() => onIndex(list[(pos + 1) % list.length].at)} aria-label="Next lead" /> : <span />}
                     </div>
+                    {list.length === 1 && !onlySkipped && <p className="text-center text-[11.5px] text-fg-3">To preview other people, add leads that have a phone number.</p>}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         {outcome?.sends ? (
                             <Badge tone="green" dot>

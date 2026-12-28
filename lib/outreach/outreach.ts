@@ -253,6 +253,18 @@ export function missingIn(channel: OutreachChannel, steps: StepRow[]): string | 
 }
 const unwritten = async (c: TargetCampaign) => missingIn(c.channel, await stepsOf(c.id));
 
+/** Renames the outreach, and with it the two campaigns that still carry its old name. */
+export async function renameOutreach(who: Who, id: string, name: string) {
+    const o = await ownOutreach(who.workspaceId, id);
+    const now = new Date().toISOString();
+    await db.update(`outreaches?id=${eq(id)}&workspace_id=${eq(who.workspaceId)}`, { name, updated_at: now });
+    for (const c of await campaignsOf(who.workspaceId, id)) {
+        const label = c.channel === "email" ? "Email" : "WhatsApp";
+        if (c.name === `${o.name} · ${label}`) await db.update(`campaigns?id=${eq(c.id)}&workspace_id=${eq(who.workspaceId)}`, { name: `${name} · ${label}`, updated_at: now });
+    }
+    return { ok: true };
+}
+
 export const RulesInput = z.object({
     daily_limit: z.number().int().min(0).max(5),
     whatsapp_if_email_unopened: z.boolean(),
@@ -396,6 +408,7 @@ export async function outreachDetail(workspaceId: string, id: string, page = 0) 
                 const steps = await stepsOf(c.id);
                 return {
                     id: c.id,
+                    name: c.name,
                     channel: c.channel,
                     status: c.status,
                     total: all,
@@ -445,6 +458,8 @@ export async function outreachDetail(workspaceId: string, id: string, page = 0) 
                     paused: m.paused,
                     has_email: Boolean(cleanEmail(lead.email)),
                     has_phone: Boolean(lead.phone_e164),
+                    email: cleanEmail(lead.email),
+                    phone: lead.phone_e164 ?? null,
                     channels: Object.fromEntries(
                         campaigns.map((c) => {
                             const en = enrolments.find((e) => e.campaign_id === c.id && e.lead_id === m.lead_id);

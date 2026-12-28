@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart2, Inbox, MessageSquare, RefreshCw, Reply, Send, Settings2, TriangleAlert } from "lucide-react";
-import { Badge, Button, Callout, Card, EmptyState, Page, PageHeader, cx, fmtDate } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Page, PageHeader, cx, fmtDate, WIDE } from "@/components/saas/ui";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { CampaignIcon } from "@/components/platform/campaign-icon";
 import { Bars, COLORS, NothingBefore, REPLIES, SENDS, Tile, Trend, hasActivity, type Answer } from "@/components/whatsapp/analytics";
@@ -108,7 +108,7 @@ export function WhatsAppOverview() {
     const busy = stats.loading || chats.loading || campaigns.loading || latest.loading;
 
     return (
-        <Page>
+        <Page width={WIDE}>
             <style>{COLORS}</style>
             <PageHeader
                 title="WhatsApp overview"

@@ -17,6 +17,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { StepEditorToolbar, BodyPopoverKind } from '@/components/email/editor/StepEditorToolbar';
 import { VisualBodyEditor, VisualEditorHandle } from '@/components/email/editor/VisualBodyEditor';
+import { TextStyleBar } from '@/components/email/editor/TextStyleBar';
 import { RichTextField } from '@/components/email/editor/RichTextField';
 import { PreviewPicture } from '@/components/email/editor/PreviewPicture';
 import { escapeCsvCell } from '@/lib/email/csv-cell';
@@ -1778,7 +1779,11 @@ export function SupabaseCampaignsView({
     return paragraphs.map((segments, pIdx) => (
       <p key={pIdx} className="whitespace-pre-line break-words">
         {segments.map((seg, sIdx) =>
-          seg.kind === 'unsub_link' || seg.kind === 'link' ? (
+          seg.style ? (
+            <span key={sIdx} style={seg.style} className={seg.kind === 'text' ? undefined : 'underline underline-offset-2 cursor-default'}>
+              {seg.text}
+            </span>
+          ) : seg.kind === 'unsub_link' || seg.kind === 'link' ? (
             <span
               key={sIdx}
               className="underline decoration-brand/70 underline-offset-2 text-brand cursor-default"
@@ -3077,6 +3082,9 @@ export function SupabaseCampaignsView({
                               (bodyEditorMode === 'visual' ? visualEditorRef : bodyTextareaRef).current?.focus();
                             }}
                           />
+                          {bodyEditorMode === 'visual' && !(currentStep.text_only || (selectedStepIndex === 0 && currentCampaign.text_only_first_touch)) && (
+                            <TextStyleBar editorRef={visualEditorRef} onMessage={(message) => showToast('error', message)} />
+                          )}
                           </div>
 
                           {bodyEditorMode === 'visual' ? (
@@ -4257,7 +4265,7 @@ export function SupabaseCampaignsView({
         {/* TAB: SUBSEQUENCES & OOO AUTO-RESUME                                 */}
         {/* =================================================================== */}
         {activeTab === 'subsequences' && (
-          <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter">
+          <div className="max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter">
             {/* Left: Create Subsequence Form */}
             <form
               onSubmit={handleCreateSubsequence}

@@ -9,6 +9,7 @@
  */
 import { sanitizeUrl, tokenizeMarkdownLinksAndImages } from './body-composer';
 import { editorImageSrc } from './email-image-url';
+import { GREY, parseStyle } from './text-style';
 
 const TOKEN_RE = /<!--[\s\S]*?-->|<(style|script|title|head|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<![^>]*>|<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
 
@@ -117,6 +118,16 @@ function markLink(el: HTMLElement, url: string) {
   el.title = unsubscribe ? 'Unsubscribe link' : 'Link';
 }
 
+/** Shows a tag's size and emphasis. Only these are copied, so nothing in a body can load or cover anything. */
+function showStyle(el: HTMLElement, css: string) {
+  const style = parseStyle(css);
+  for (const key of ['font-size', 'font-weight', 'font-style', 'text-decoration']) {
+    if (style[key]) el.style.setProperty(key, style[key]);
+  }
+  // other colours are left alone: dark text written for a white email would vanish on the dark editor
+  if (style.color?.toLowerCase() === GREY) el.style.color = GREY;
+}
+
 export function renderVisual(root: HTMLElement, text: string): void {
   const doc = root.ownerDocument;
   root.textContent = '';
@@ -186,6 +197,7 @@ export function renderVisual(root: HTMLElement, text: string): void {
     const el = doc.createElement(drawn);
     el.dataset.veOpen = source;
     el.dataset.veClose = '';
+    showStyle(el, readAttr(source, 'style') || '');
     if (tag === 'a') markLink(el, readAttr(source, 'href') || '');
     parent().appendChild(el);
     stack.push({ tag, el });
@@ -293,7 +305,7 @@ export function serializeVisual(root: HTMLElement, points: (EditorPoint | null)[
       out += veOpen;
       const inside = out.length;
       walkChildren(el, inLabel);
-      const emptied = out.length === inside && /^<(a|b|strong|i|em|u|s|strike)\b/i.test(veOpen) && !/\s(name|id)\s*=/i.test(veOpen);
+      const emptied = out.length === inside && /^<(a|b|strong|i|em|u|s|strike)\b|^<span style=/i.test(veOpen) && !/\s(name|id)\s*=/i.test(veOpen);
       if (emptied) {
         out = out.slice(0, start);
         return;
@@ -368,7 +380,14 @@ export function spliceSnippet(
   let a = clamp(Math.min(start, end));
   let b = clamp(Math.max(start, end));
   // a new line inside a link's words would break the link, so it counts too
-  const standsAlone = /^(!?\[|<a\b|<img\b)/i.test(snippet) || snippet.includes('\n');
+  const standsAlone = /^(!?\[|<a\b|<img\b|<span\b)/i.test(snippet) || snippet.includes('\n');
+  // Enter at the edge of a styled line starts a plain one, instead of carrying the style over
+  if (snippet === '\n' && a === b) {
+    const closing = text.slice(a).match(/^(?:<\/(?:span|strong|em|u|b|i|s)>)+/i)?.[0];
+    const opening = text.slice(0, a).match(/(?:<(?:span|strong|em|u|b|i|s)\b[^>]*>)+$/i)?.[0];
+    if (closing && /^(?:\n|$)/.test(text.slice(a + closing.length))) a = b = a + closing.length;
+    else if (opening && /(?:\n|^)$/.test(text.slice(0, a - opening.length))) a = b = a - opening.length;
+  }
   if (standsAlone) {
     for (const link of links) {
       const inside = (n: number) => n > link.start && n < link.end;

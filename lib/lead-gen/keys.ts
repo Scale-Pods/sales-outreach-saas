@@ -54,6 +54,23 @@ export function configuredProviders(): Record<Exclude<LeadGenProviderId, 'mock'>
 }
 
 /**
+ * Which copy of the app is answering. A variable added in Vercel reaches neither a copy running on
+ * someone's computer (that one reads .env.local) nor a deployment built before it was added.
+ */
+export function answeringServer(): string {
+  if (!process.env.VERCEL) return 'the app running on a computer, which reads .env.local and not Vercel';
+  const build = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7);
+  const kind = process.env.VERCEL_ENV === 'production' ? 'the live site' : 'a Vercel preview';
+  return build ? `${kind} (build ${build})` : kind;
+}
+
+/** Variables that look like they were meant for these providers but aren't read: a slip in the name. Names only. */
+export function misnamedProviderSettings(): string[] {
+  const read = ['PROSPEO_API_KEY', 'FORAGER_API_KEY', 'FORAGER_ACCOUNT_ID'];
+  return Object.keys(process.env).filter((name) => /prospeo|forager/i.test(name) && !read.includes(name) && !/^PROVIDER_|_LIVE_TEST$/.test(name));
+}
+
+/**
  * What the server is missing for each provider that isn't set up: variable names only, never a value.
  * Read from the running deployment, so a variable added after it was built doesn't count until a redeploy.
  */

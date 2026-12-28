@@ -15,6 +15,9 @@ type IconType = ComponentType<any>;
 
 /* ───────────────────────── Layout ───────────────────────── */
 
+/** For working screens (tables, editors, boards) that should use the whole window. */
+export const WIDE = "max-w-[1800px]";
+
 export function Page({ children, width = "max-w-6xl" }: { children: ReactNode; width?: string }) {
     return <div className={cx("mx-auto w-full space-y-6 pb-12 sp-rise", width)}>{children}</div>;
 }
@@ -454,6 +457,19 @@ export function ToggleRow({ title, description, checked, onChange }: { title: st
                 {description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
             </div>
             <Toggle checked={checked} onChange={onChange} label={title} />
+        </div>
+    );
+}
+
+/** A number setting on one line: what it is on the left, a compact − / + on the right. */
+export function StepperRow({ title, description, value, onChange, min, max, disabled }: { title: string; description?: string; value: number; onChange: (v: number) => void; min?: number; max?: number; disabled?: boolean }) {
+    return (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
+            <div className="min-w-0 flex-1 basis-56">
+                <p className="text-[13px] font-medium text-fg">{title}</p>
+                {description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
+            </div>
+            <NumberStepper value={value} min={min} max={max} disabled={disabled} onChange={onChange} className="w-32 shrink-0" aria-label={title} />
         </div>
     );
 }

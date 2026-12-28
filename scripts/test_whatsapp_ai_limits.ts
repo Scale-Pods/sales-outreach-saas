@@ -96,10 +96,17 @@ function database(url: URL, init: RequestInit) {
 const prompts: any[] = [];
 let answer = "Happy to help. Would a short call work?";
 let meta = 0;
+const typing: string[] = [];
+let duringModel: (() => void) | null = null;
 globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
     if (url.host === "supabase.test") return database(url, init);
     if (url.host === "graph.facebook.com") {
+        const sentBody = JSON.parse(String(init.body || "{}"));
+        if (sentBody.typing_indicator) {
+            typing.push(sentBody.message_id);
+            return json(200, { success: true });
+        }
         meta++;
         return json(200, { messages: [{ id: `wamid.${meta}` }] });
     }
@@ -108,6 +115,7 @@ globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
         const usage = { prompt_tokens: 900, completion_tokens: 40, total_tokens: 940 };
         if (body.response_format) return json(200, { choices: [{ message: { content: JSON.stringify({ crm_intent: "question", confidence: 0.9, is_auto_reply_prob: 0, needs_escalation_prob: 0, urgency_score: 1, reasoning: "t" }) } }], usage });
         prompts.push(body);
+        duringModel?.();
         return json(200, { choices: [{ message: { content: answer } }], usage });
     }
     throw new Error(`unexpected call to ${url.host}`);
@@ -131,6 +139,8 @@ const reset = () => {
     charges.length = 0;
     prompts.length = 0;
     meta = 0;
+    typing.length = 0;
+    duringModel = null;
     credits = 100;
 };
 const from = (contact: string, body: string) => {
@@ -251,6 +261,24 @@ async function main() {
     credits = 0;
     __resetCreditCache();
     ok(!(await runTestChat({ workspaceId: WS, transcript: [{ from: "customer", text: "Do you have a trial?" }] })).ok && prompts.length === calls, "no credits, no test call");
+
+    // "typing…": only when a reply is about to go by itself
+    const dots = (contact: string, id: string) => reply.maybeAutoReply(WS, contact, "Do you have a trial?", null, id, null, { typing: { wamid: "wamid.in", connectionId: null } });
+    fresh();
+    ok((await dots(C, from(C, "Do you have a trial?"))).sent && typing.length === 1 && typing[0] === "wamid.in", "typing shows while an automatic reply is written");
+    fresh();
+    settings({ requireApprovalFirst: true });
+    await dots(C, from(C, "Do you have a trial?"));
+    ok(typing.length === 0, "a reply waiting for approval never shows typing");
+    fresh();
+    duringModel = () => T("channel_messages").push({ id: "person", workspace_id: WS, channel: "whatsapp", direction: "outbound", contact: C, body: "I've got this", meta: { sent_by: "a@b.co" }, sent_at: new Date().toISOString(), created_at: tick() });
+    const beaten = await dots(C, from(C, "Do you have a trial?"));
+    ok(!beaten.sent && beaten.reason === "person_handling" && meta === 0, "a teammate who answers first is not talked over");
+    fresh();
+    answer = "";
+    const silent = await dots(C, from(C, "Do you have a trial?"));
+    ok(!silent.sent && silent.needsPerson === "unanswered" && meta === 0, "when the AI gives nothing, a person is told");
+    answer = "Happy to help. Would a short call work?";
 
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);

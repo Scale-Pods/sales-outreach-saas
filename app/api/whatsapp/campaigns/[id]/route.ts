@@ -20,6 +20,7 @@ import { plainIssue } from '@/lib/validation/limits';
 export const dynamic = "force-dynamic";
 
 const StatusBody = z.object({ status: z.enum(["active", "paused"]) });
+const RenameBody = z.object({ name: z.string().trim().min(1).max(120) }).strict();
 const KeepBody = z.object({ keep: z.object({ step_order: z.number().int().min(1).max(10), version: z.enum(["a", "b"]) }) });
 
 export const PATCH = handle(async (req, ctx) => {
@@ -50,6 +51,13 @@ export const PATCH = handle(async (req, ctx) => {
         return { campaign: updated, warnings };
     }
 
+    // the name is only a label, so it can be changed while the campaign runs
+    const rename = RenameBody.safeParse(body);
+    if (rename.success) {
+        const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, { name: rename.data.name, updated_at: now });
+        return { campaign: updated };
+    }
+
     if (camp.status === "active") throw new HttpError(409, "Pause the campaign before editing it.");
     const parsed = CampaignInput.safeParse(body);
     if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check the campaign details."));
@@ -70,7 +78,9 @@ export const PATCH = handle(async (req, ctx) => {
     await saveCampaignNumber(id, numberPatch);
     if (c.ai) await saveCampaignAi(s.workspaceId, id, c.ai, s.userId);
     if (c.schedule) await saveCampaignSchedule(s.workspaceId, id, c.schedule, s.userId);
-    await reconsiderWaiting(id, c.steps.map((st, i) => ({ ...st, step_order: i + 1 })));
+    const [outreach] = camp.outreach_id ? await db.get<any[]>(`outreaches?id=${eq(camp.outreach_id)}&select=rules&limit=1`) : [];
+    // a save must not release people the outreach is holding until WhatsApp's start day
+    await reconsiderWaiting(id, c.steps.map((st, i) => ({ ...st, step_order: i + 1 })), { keepFirstStep: (outreach?.rules?.start_day?.whatsapp ?? 1) > 1 });
     return { campaign: { ...updated, ...numberPatch } };
 });
 

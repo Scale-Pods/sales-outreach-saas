@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { safeApiError } from '@/lib/email/security';
-import { configuredProviders, missingProviderSettings } from '@/lib/lead-gen/keys';
+import { answeringServer, configuredProviders, misnamedProviderSettings, missingProviderSettings } from '@/lib/lead-gen/keys';
 import { developerEmails } from '@/lib/email/developer-view';
 
 export const dynamic = 'force-dynamic';
@@ -17,6 +17,8 @@ export async function GET(request: NextRequest) {
       configured: configuredProviders(),
       // variable names, so a set-up fault can be found from the screen; `admin` also shows them on the page
       missing: missingProviderSettings(),
+      server: answeringServer(),
+      misnamed: misnamedProviderSettings(),
       admin: developerEmails().includes((user.email || '').toLowerCase()),
     });
   } catch (err) {

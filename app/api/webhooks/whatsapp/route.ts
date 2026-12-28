@@ -309,19 +309,19 @@ async function handleInbound(
         const messageId = inserted[0].id;
         const text = msg.bodyText;
         const name = profileName || [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || null;
-        const isText = msg.messageType === "text";
-        const written = isText || Boolean(msg.quickReplyPayload);
+        const written = msg.messageType === "text" || Boolean(msg.quickReplyPayload);
         defer(async () => {
             // sorted once, by the same model as email replies; the AI, the alert and the analytics page use it
             // past the daily count for one person (a bot, a flood), words are matched without a model
             const classify = written && (await takeAiTurn(workspaceId, "sorts", contact)).ok;
             const sort = classify ? await sortReply({ workspaceId, messageId, contact, text, receivedAt: msg.sentAt }).catch(() => null) : null;
             await tellCrm({ sort });
-            const ai = isText
-                ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId, sort, { classify }).catch((e) => {
+            // a tap on a reply button is an answer too, not only typed words
+            const ai = written
+                ? await maybeAutoReply(workspaceId, contact, text, lead?.id ?? null, messageId, sort, { classify, typing: { wamid: msg.wamid, connectionId } }).catch((e) => {
                       console.error("[webhooks/whatsapp] AI reply failed:", redactSecrets(e?.message));
                       void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#ai_reply", error: e, metadata: { message_id: messageId } });
-                      return null;
+                      return { needsPerson: "unanswered" as const, trigger: null };
                   })
                 : null;
             await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, trigger: ai?.trigger ?? null, sorted: sort?.sorted ?? null }).catch((e) => {

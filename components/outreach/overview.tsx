@@ -3,7 +3,7 @@
 import { Fragment } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import { AlertTriangle, CircleCheck, Mail, Pause, PenLine, Play } from "lucide-react";
-import { Badge, Button, Card, Field, NumberStepper, StatRow, ToggleRow } from "@/components/saas/ui";
+import { Badge, Button, Card, StatRow, StepperRow, ToggleRow } from "@/components/saas/ui";
 import { templateTitle } from "@/components/whatsapp/flow-canvas";
 import { WhatsAppGoodPractice } from "@/components/whatsapp/good-practice";
 import { CHANNEL_LABEL } from "./list";
@@ -77,7 +77,7 @@ function ChannelCard({ c, total, running, busy, onOpen, onPause, onResume }: { c
     return (
         <Card
             title={CHANNEL_LABEL[c.channel]}
-            description={status}
+            description={`${status} · ${c.name}`}
             actions={
                 <>
                     {running && c.status === "active" && (
@@ -132,17 +132,14 @@ export function Overview({ data, busy, onOpen, onPause, onResume, onRules }: { d
                     <ChannelCard key={c.id} c={c} total={data.total} running={running} busy={busy} onOpen={() => onOpen(c.channel)} onPause={() => onPause(c.channel)} onResume={() => onResume(c.channel)} />
                 ))}
             </div>
+            <div className={hasWa ? "grid items-start gap-4 xl:grid-cols-2" : ""}>
             <Card title="Rules for the whole outreach" description="A reply or an opt-out on any channel always stops that person's follow-ups, and so does a teammate taking over. Each channel's sending days and hours are in its editor.">
                 <div className="space-y-3">
-                    <Field label="Most messages one person gets from this outreach in a day" hint="Counts email and WhatsApp together. 0 means no limit.">
-                        <NumberStepper value={rules.daily_limit} min={0} max={5} disabled={busy} onChange={(daily_limit) => onRules({ ...rules, daily_limit })} aria-label="Messages per person per day" />
-                    </Field>
-                    {hasWa && o.status === "draft" && (
-                        <Field label="WhatsApp starts on day" hint="Day 1 is the day you press Start.">
-                            <NumberStepper value={o.rules.start_day?.whatsapp ?? 1} min={1} max={90} disabled={busy} onChange={(whatsapp_start_day) => onRules({ ...rules, whatsapp_start_day })} aria-label="Day WhatsApp starts" />
-                        </Field>
-                    )}
-                    {o.channels.length === 2 && <ToggleRow title="Send WhatsApp only while the email is unopened" description="Turns on open tracking for the emails. Some mail apps hide or fake opens, so treat this as a guide." checked={rules.whatsapp_if_email_unopened} onChange={(whatsapp_if_email_unopened) => onRules({ ...rules, whatsapp_if_email_unopened })} />}
+                    <div className="divide-y divide-line">
+                        <StepperRow title="Most messages one person gets from this outreach in a day" description="Counts email and WhatsApp together. 0 means no limit." value={rules.daily_limit} min={0} max={5} disabled={busy} onChange={(daily_limit) => onRules({ ...rules, daily_limit })} />
+                        {hasWa && o.status === "draft" && <StepperRow title="WhatsApp starts on day" description="Day 1 is the day you press Start." value={o.rules.start_day?.whatsapp ?? 1} min={1} max={90} disabled={busy} onChange={(whatsapp_start_day) => onRules({ ...rules, whatsapp_start_day })} />}
+                        {o.channels.length === 2 && <ToggleRow title="Send WhatsApp only while the email is unopened" description="Turns on open tracking for the emails. Some mail apps hide or fake opens, so treat this as a guide." checked={rules.whatsapp_if_email_unopened} onChange={(whatsapp_if_email_unopened) => onRules({ ...rules, whatsapp_if_email_unopened })} />}
+                    </div>
                     <div className="flex flex-wrap gap-2 pt-1">
                         <Badge tone="slate">When someone replies</Badge>
                         {o.channels.includes("email") && <Button size="sm" variant="ghost" href="/dashboard/email?tab=agents">Email AI agents</Button>}
@@ -151,6 +148,7 @@ export function Overview({ data, busy, onOpen, onPause, onResume, onRules }: { d
                 </div>
             </Card>
             {hasWa && <WhatsAppGoodPractice />}
+            </div>
         </div>
     );
 }

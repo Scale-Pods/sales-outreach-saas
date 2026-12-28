@@ -973,19 +973,19 @@ function DashboardContent() {
               )}
 
               {activeTab === 'agents' && (
-                <div className="max-w-7xl mx-auto">
+                <div className="max-w-[1800px] mx-auto">
                   <SupabaseAgentsView />
                 </div>
               )}
 
               {activeTab === 'leads' && (
-                <div className="max-w-7xl mx-auto">
+                <div className="max-w-[1800px] mx-auto">
                   <SupabaseLeadsCrmView />
                 </div>
               )}
 
               {activeTab === 'reports' && (
-                <div className="max-w-7xl mx-auto">
+                <div className="max-w-[1800px] mx-auto">
                   <SupabaseReportsView
                     onOpenCampaign={() => {
                       navigateToTab('campaigns');

@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight, LayoutDashboard, Mail, MessageSquareText, Pause, Play, Plus, Trash2, Upload, Users } from "lucide-react";
-import { Badge, Button, EmptyState, Modal, Page, Tabs, fmtDate, toast } from "@/components/saas/ui";
+import { ArrowLeft, ChevronLeft, ChevronRight, LayoutDashboard, Mail, MessageSquareText, Pause, Pencil, Play, Plus, Trash2, Upload, Users } from "lucide-react";
+import { Badge, Button, EmptyState, Input, Modal, Page, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { PICKED_KEY, call } from "./add-to-campaign";
+import { EditLead } from "@/components/leads/edit-lead";
 import { CHANNEL_LABEL, STATUS } from "./list";
 import { EmailEditor } from "./email-editor";
 import { Overview } from "./overview";
@@ -53,6 +54,9 @@ export function OutreachDetail() {
     const [page, setPage] = useState(0);
     const [busy, setBusy] = useState(false);
     const [openLead, setOpenLead] = useState<string | null>(null);
+    const [editing, setEditing] = useState<string | null>(null);
+    /** the name being typed; null while it isn't being changed */
+    const [naming, setNaming] = useState<string | null>(null);
     const [timeline, setTimeline] = useState<Timeline | null>(null);
     const [importing, setImporting] = useState(false);
     const [tab, setTab] = useState<StudioTab>("overview");
@@ -73,6 +77,11 @@ export function OutreachDetail() {
     const show = useCallback(
         (next: StudioTab) => {
             setTab(next);
+            // the address remembers the tab, so Back from another page returns to it
+            const url = new URL(window.location.href);
+            if (next === "overview") url.searchParams.delete("tab");
+            else url.searchParams.set("tab", next);
+            window.history.replaceState(window.history.state, "", url);
             if (next === "email" || next === "whatsapp") setOpened((o) => ({ ...o, [next]: o[next] ?? 0 }));
             // what was written in an editor shows on the other tabs
             else load();
@@ -152,6 +161,18 @@ export function OutreachDetail() {
         }
     };
 
+    const rename = () => {
+        const name = naming?.trim();
+        setNaming(null);
+        if (!name || name === data?.outreach.name) return;
+        act(async () => {
+            await call(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "rename", name }) });
+            toast("Renamed");
+            // the editors show the campaigns' names, so they open again with the new ones
+            reopen();
+        }, "Couldn't rename it");
+    };
+
     const addLeads = (leadIds: string[]) =>
         act(async () => {
             const out = await call<{ added: { channel: Channel; added: number; message: string }[] }>(`/api/outreach/${id}/leads`, { method: "POST", body: JSON.stringify({ lead_ids: leadIds.slice(0, 5000) }) });
@@ -191,14 +212,33 @@ export function OutreachDetail() {
     );
 
     return (
-        <div className="mx-auto w-full max-w-7xl space-y-3 pb-10">
+        <div className="w-full space-y-3 pb-10">
             {/* one slim bar, so the editors keep their height; it steps aside in an editor's focus view */}
             <div className="sp-outreach-bar flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button size="sm" variant="ghost" icon={ArrowLeft} href="/dashboard/outreach" aria-label="All outreaches">
                     All
                 </Button>
                 <div className="flex min-w-0 items-center gap-2">
-                    <h1 className="truncate text-[16px] font-semibold text-fg">{o.name}</h1>
+                    {naming === null ? (
+                        <button type="button" className="group flex min-w-0 items-center gap-1.5" onClick={() => setNaming(o.name)} title="Rename this outreach">
+                            <h1 className="truncate text-[16px] font-semibold text-fg">{o.name}</h1>
+                            <Pencil size={13} className="shrink-0 text-fg-3 group-hover:text-fg" />
+                        </button>
+                    ) : (
+                        <Input
+                            className="!h-8 w-64"
+                            autoFocus
+                            value={naming}
+                            maxLength={120}
+                            aria-label="Outreach name"
+                            onChange={(e) => setNaming(e.target.value)}
+                            onBlur={rename}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                                if (e.key === "Escape") setNaming(null);
+                            }}
+                        />
+                    )}
                     <Badge tone={STATUS[o.status][0]} dot>
                         {STATUS[o.status][1]}
                     </Badge>
@@ -231,10 +271,12 @@ export function OutreachDetail() {
                 "leads",
                 <div className="space-y-4">
             <div className="glass overflow-x-auto rounded-2xl">
-                <table className="w-full min-w-[720px] text-left text-[12.5px]">
+                <table className="w-full min-w-[960px] text-left text-[12.5px]">
                     <thead>
                         <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                             <th className="px-4 py-3 font-semibold">Lead</th>
+                            <th className="px-4 py-3 font-semibold">Email</th>
+                            <th className="px-4 py-3 font-semibold">Phone</th>
                             {channels.map((c) => (
                                 <th key={c} className="px-4 py-3 font-semibold">{CHANNEL_LABEL[c]}</th>
                             ))}
@@ -250,6 +292,8 @@ export function OutreachDetail() {
                                     </button>
                                     <p className="text-[11.5px] text-fg-3">{l.company}</p>
                                 </td>
+                                <td className="break-all px-4 py-3 text-fg-2">{l.email ?? <span className="text-fg-3">None</span>}</td>
+                                <td className="whitespace-nowrap px-4 py-3 font-mono text-fg-2">{l.phone ?? <span className="font-sans text-fg-3">None</span>}</td>
                                 {channels.map((c) => {
                                     const s = state(l.channels[c] ?? null, c === "email" ? l.has_email : l.has_phone, c);
                                     const next = l.channels[c]?.next_send_at;
@@ -265,6 +309,9 @@ export function OutreachDetail() {
                                 })}
                                 <td className="whitespace-nowrap px-4 py-3 text-right">
                                     {l.paused && <Badge tone="amber">Paused</Badge>}
+                                    <Button size="sm" variant="ghost" icon={Pencil} disabled={busy} onClick={() => setEditing(l.id)}>
+                                        Edit
+                                    </Button>
                                     <Button size="sm" variant="ghost" icon={l.paused ? Play : Pause} disabled={busy} onClick={() => pauseLead(l.id, !l.paused)}>
                                         {l.paused ? "Resume" : "Pause"}
                                     </Button>
@@ -305,6 +352,8 @@ export function OutreachDetail() {
 
                 </div>,
             )}
+
+            <EditLead leadId={editing} outreachId={id} onClose={() => setEditing(null)} onSaved={load} />
 
             <Modal
                 open={openLead !== null}

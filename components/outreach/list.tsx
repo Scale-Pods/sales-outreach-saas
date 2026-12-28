@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, Rocket } from "lucide-react";
-import { Badge, Button, EmptyState, Page, PageHeader } from "@/components/saas/ui";
+import { Badge, Button, EmptyState, Page, PageHeader, WIDE } from "@/components/saas/ui";
 import { call } from "./add-to-campaign";
 
 export type OutreachRow = { id: string; name: string; status: "draft" | "active" | "paused" | "completed"; channels: ("email" | "whatsapp")[]; paused_channels?: ("email" | "whatsapp")[]; leads: number; replied: number; created_at: string };
@@ -28,7 +28,7 @@ export function OutreachList() {
     );
 
     return (
-        <Page>
+        <Page width={WIDE}>
             <PageHeader title="Outreach" description="Follow one list of leads on email, WhatsApp or both. A reply or an opt-out on either stops the rest." actions={create} />
             {error ? (
                 <EmptyState icon={Rocket} title="Could not load your outreaches" description={error} />

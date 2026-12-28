@@ -30,6 +30,8 @@ export interface VisualEditorHandle {
   focus(): void;
   setSelectionRange(start: number, end: number): void;
   insert(snippet: string, range?: { start: number; end: number } | null): void;
+  /** Takes a whole new text, with what to leave selected, as one undo step. */
+  replaceText(text: string, start: number, end: number): void;
 }
 
 interface Props {
@@ -167,6 +169,17 @@ export const VisualBodyEditor = forwardRef<VisualEditorHandle, Props>(function V
     [emit, show]
   );
 
+  const replaceText = useCallback(
+    (text: string, start: number, end: number) => {
+      history.current.at = 0;
+      show(text, null);
+      rootRef.current?.focus();
+      placeCaret(start, end);
+      emit(text);
+    },
+    [emit, placeCaret, show]
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -188,8 +201,9 @@ export const VisualBodyEditor = forwardRef<VisualEditorHandle, Props>(function V
       },
       setSelectionRange: placeCaret,
       insert,
+      replaceText,
     }),
-    [insert, placeCaret]
+    [insert, placeCaret, replaceText]
   );
 
   const travel = (back: boolean) => {

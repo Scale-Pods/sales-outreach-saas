@@ -13,6 +13,7 @@ import {
   hasUnsubscribeLink,
 } from './unsubscribe';
 import { rewriteStoredImageUrls } from './email-image-url';
+import { GREY, balanceParagraphs, parseStyle } from './text-style';
 import { getPublicLinkBase } from './app-url';
 
 export {
@@ -456,14 +457,16 @@ export function tokenizeMarkdownLinksAndImages(input: string): MarkdownMediaToke
 export function formatUnsubscribeLinkSnippet(
   rawText: string | null | undefined,
   mode: 'visual' | 'html',
-  defaultText = 'Click here to unsubscribe'
+  defaultText = 'Click here to unsubscribe',
+  small = false
 ): string {
   const trimmed = String(rawText || '').trim().slice(0, 80);
   const label = trimmed || defaultText;
-  if (mode === 'html') {
-    return `<a href="{{unsubscribe_url}}">${escapeBasicHtmlEntities(label)}</a>`;
-  }
-  return `[${escapeMarkdownLinkLabel(label)}]({{unsubscribe_url}})`;
+  const link =
+    mode === 'html'
+      ? `<a href="{{unsubscribe_url}}">${escapeBasicHtmlEntities(label)}</a>`
+      : `[${escapeMarkdownLinkLabel(label)}]({{unsubscribe_url}})`;
+  return small ? `<span style="font-size:11px;color:${GREY}">${link}</span>` : link;
 }
 
 export function formatLinkSnippet(
@@ -685,7 +688,7 @@ export function editableTextToHtml(text: string | null | undefined): string {
     .map((block) => block.trim())
     .filter((block) => block.length > 0);
 
-  return paragraphs
+  return balanceParagraphs(paragraphs)
     .map((block) => {
       const renderedLines = block.split('\n').map(convertMarkdownAndTextLineToHtml).join('<br />');
       return `<p>${renderedLines}</p>`;
@@ -693,10 +696,79 @@ export function editableTextToHtml(text: string | null | undefined): string {
     .join('\n');
 }
 
+export interface PreviewStyle {
+  fontSize?: string;
+  color?: string;
+  fontWeight?: number;
+  fontStyle?: 'italic';
+  textDecoration?: 'underline';
+}
+
 export interface PreviewInlineSegment {
   kind: 'text' | 'unsub_link' | 'link' | 'image';
   text: string;
   url?: string;
+  style?: PreviewStyle;
+}
+
+/**
+ * The preview shows text, never markup, so size and emphasis are carried through the tag stripping
+ * as hidden marks and put back on the pieces of text afterwards.
+ */
+function markStyles(html: string): string {
+  return html.replace(/<(\/?)(span|strong|b|em|i|u)\b([^>]*)>/gi, (_full, closing: string, name: string, attrs: string) => {
+    if (closing) return '\u0001-\u0001';
+    const tag = name.toLowerCase();
+    let code = tag === 'strong' || tag === 'b' ? 'b' : tag === 'em' || tag === 'i' ? 'i' : tag === 'u' ? 'u' : '';
+    if (tag === 'span') {
+      const css = parseStyle(attrs.match(/\sstyle\s*=\s*"([^"]*)"/i)?.[1] || '');
+      const px = Number(css['font-size']?.match(/^(\d{1,2})px$/)?.[1] || 0);
+      // shown relative to the preview's own text, as it will look next to the rest of the email
+      code = [px ? `s:${(px / 14).toFixed(2)}em` : '', css.color?.toLowerCase() === GREY ? `c:${GREY}` : ''].filter(Boolean).join(';');
+    }
+    return `\u0001+${code}\u0001`;
+  });
+}
+
+function styleOf(stack: string[]): PreviewStyle | undefined {
+  const style: PreviewStyle = {};
+  for (const code of stack.flatMap((c) => c.split(';'))) {
+    if (code === 'b') style.fontWeight = 700;
+    else if (code === 'i') style.fontStyle = 'italic';
+    else if (code === 'u') style.textDecoration = 'underline';
+    else if (code.startsWith('s:')) style.fontSize = code.slice(2);
+    else if (code.startsWith('c:')) style.color = code.slice(2);
+  }
+  return Object.keys(style).length ? style : undefined;
+}
+
+function applyStyleMarks(lines: PreviewInlineSegment[][]): PreviewInlineSegment[][] {
+  const stack: string[] = [];
+  const out = lines.map((segments) => {
+    const next: PreviewInlineSegment[] = [];
+    const add = (segment: PreviewInlineSegment, style: PreviewStyle | undefined) => next.push(style ? { ...segment, style } : segment);
+    for (const segment of segments) {
+      // odd pieces are the marks
+      const pieces = segment.text.split(/\u0001([+-][^\u0001]*)\u0001/);
+      let label = '';
+      let labelStyle: PreviewStyle | undefined;
+      pieces.forEach((piece, i) => {
+        if (i % 2) {
+          if (piece[0] === '+') stack.push(piece.slice(1));
+          else stack.pop();
+        } else if (piece) {
+          if (segment.kind === 'text') add({ ...segment, text: piece }, styleOf(stack));
+          else {
+            label += piece;
+            labelStyle ??= styleOf(stack);
+          }
+        }
+      });
+      if (segment.kind !== 'text') add({ ...segment, text: label }, labelStyle);
+    }
+    return next;
+  });
+  return out.filter((segments) => segments.length > 0);
 }
 
 /**
@@ -778,7 +850,7 @@ export function renderPreviewLines(
   rawBody: string | null | undefined,
   overrides: Record<string, string> = {}
 ): PreviewInlineSegment[][] {
-  const editable = extractVisualTokensForPreview(rawBody || '');
+  const editable = extractVisualTokensForPreview(markStyles(rawBody || ''));
   if (!editable) return [];
 
   const vars: Record<string, string> = { ...SAMPLE_PREVIEW_VARS, ...overrides };
@@ -789,7 +861,7 @@ export function renderPreviewLines(
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
 
-  return paragraphs.map((para) => {
+  const lines = paragraphs.map((para) => {
     const segments: PreviewInlineSegment[] = [];
     const mediaTokens = tokenizeMarkdownLinksAndImages(para);
 
@@ -858,6 +930,7 @@ export function renderPreviewLines(
 
     return segments;
   });
+  return applyStyleMarks(lines);
 }
 
 export function renderPreviewParagraphs(

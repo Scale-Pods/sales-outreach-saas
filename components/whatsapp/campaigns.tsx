@@ -16,7 +16,7 @@ import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen, z
 import { momentText, type StepTiming } from "@/lib/whatsapp/timing";
 import { NATURAL } from "@/lib/whatsapp/pacing";
 import { versionB, type SendIf } from "@/lib/whatsapp/step-options";
-import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, StatRow, fmtDate, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, StatRow, fmtDate, toast, WIDE } from "@/components/saas/ui";
 
 /**
  * WhatsApp campaigns: a few approved templates sent in order, days apart, to leads with a WhatsApp
@@ -192,13 +192,13 @@ export function WhatsAppCampaigns() {
     if (editing)
         return (
             // not <Page>: its bottom padding would let the fitted editor scroll into empty space
-            <div className="wa-editor-frame mx-auto w-full max-w-7xl sp-rise">
+            <div className="wa-editor-frame w-full sp-rise">
                 <CampaignEditor draft={editing} templates={templates} openUpload={openUpload} initialList={followUpList} onClose={() => (setEditing(null), setOpenUpload(false), setFollowUpList(null), load())} onSaved={() => load()} />
             </div>
         );
 
     return (
-        <Page>
+        <Page width={WIDE}>
             <PageHeader
                 icon={FaWhatsapp}
                 accent={ACCENT}

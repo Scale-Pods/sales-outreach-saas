@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Plus, Send, Upload, Users } from "lucide-react";
-import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, Modal, Page, PageHeader, Select, toast } from "@/components/saas/ui";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Send, Upload, Users } from "lucide-react";
+import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, Modal, Page, PageHeader, Select, toast, WIDE } from "@/components/saas/ui";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { usePersistentState } from "@/lib/saas/store";
 import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
 import { PICKED_KEY, addToCampaign, call, campaignLabel, type CampaignChoice } from "./add-to-campaign";
+import { EditLead } from "@/components/leads/edit-lead";
 
 type Row = {
     id: string;
@@ -39,6 +40,7 @@ export function AllLeads() {
     const [target, setTarget] = useState("");
     const [importing, setImporting] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [editing, setEditing] = useState<string | null>(null);
 
     useEffect(() => {
         const t = setTimeout(() => {
@@ -120,7 +122,7 @@ export function AllLeads() {
     const pageAll = rows.length > 0 && rows.every((r) => picked.has(r.id));
 
     return (
-        <Page width="max-w-7xl">
+        <Page width={WIDE}>
             <PageHeader
                 title="Leads"
                 description="Everyone in this workspace. Upload a list, pick people, and add them to a campaign or start an Outreach on email and WhatsApp together."
@@ -210,6 +212,9 @@ export function AllLeads() {
                                     <td className="space-x-1 whitespace-nowrap px-4 py-3">
                                         {r.blocked && <Badge tone="red">Opted out</Badge>}
                                         {r.replied && <Badge tone="green">Replied</Badge>}
+                                        <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(r.id)}>
+                                            Edit
+                                        </Button>
                                     </td>
                                 </tr>
                             ))}
@@ -230,6 +235,8 @@ export function AllLeads() {
                     )}
                 </div>
             )}
+
+            <EditLead leadId={editing} onClose={() => setEditing(null)} onSaved={load} />
 
             <Modal
                 open={dialog !== null && !importing}

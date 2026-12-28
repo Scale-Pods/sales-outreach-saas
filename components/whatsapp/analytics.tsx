@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, BarChart2, RefreshCw, TriangleAlert } from "lucide-react";
-import { Button, Callout, Card, EmptyState, Page, PageHeader, Select, Tabs, cx } from "@/components/saas/ui";
+import { Button, Callout, Card, EmptyState, Page, PageHeader, Select, Tabs, cx, WIDE } from "@/components/saas/ui";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import type { Totals, WhatsAppAnalytics as Data } from "@/lib/whatsapp/analytics";
 import { REPLY_LABEL } from "@/lib/whatsapp/reply-groups";
@@ -75,7 +75,7 @@ export function WhatsAppAnalytics() {
     const before = hasActivity(p) ? p : undefined;
 
     return (
-        <Page>
+        <Page width={WIDE}>
             <style>{COLORS}</style>
             <PageHeader title="WhatsApp analytics" description="What your campaigns sent, what arrived, and what people wrote back." />
             <div className="flex flex-wrap items-center gap-2">
