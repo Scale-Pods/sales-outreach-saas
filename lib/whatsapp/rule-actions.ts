@@ -10,35 +10,14 @@ import { resolveSender } from "./connections";
 import { rowSlots, sendBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
 import { sendingRules } from "./opt-in";
 import { ratingOf, roomLeft, sharedLimit, sharingLimit } from "./protection";
-import { fillTemplate, isAiParam, leadNames, resolveParamValue, type LeadLike } from "./variables";
+import { templatePreview } from "./rule-wait";
+import { isAiParam, leadNames, resolveParamValue, type LeadLike } from "./variables";
 import { writtenTo } from "./written-to";
+
+export * from "./rule-wait";
 
 /** A template as kept with a waiting draft: what was shown is what goes, from the number it was checked on. */
 export type RuleTemplate = { name: string; language: string; bodyParams: string[]; connectionId: string | null };
-
-/** The longest wait for a follow-up with no template: it has to arrive inside WhatsApp's 24 hours. */
-export const TEXT_FOLLOWUP_MAX_MINUTES = 24 * 60 - 5;
-export const FOLLOWUP_MAX_MINUTES = 30 * 24 * 60;
-
-export const RULE_DRAFT_ACTIONS = ["template", "schedule_followup"];
-
-/** "30 minutes", "5 hours", "3 days". */
-export function waitWords(minutes: number): string {
-    const [n, unit] = minutes >= 1440 && minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes >= 60 && minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
-    return `${n} ${unit}${n === 1 ? "" : "s"}`;
-}
-
-/**
- * Whether the rule has what it needs. One that doesn't (the starting "follow up later" rules have no
- * wait and no template) sends nothing and leaves the message to the team.
- */
-export function ruleReady(t: Pick<ReplyTrigger, "action" | "templateName" | "delayMinutes">): boolean {
-    const template = Boolean(t.templateName?.trim());
-    if (t.action === "template") return template;
-    if (t.action !== "schedule_followup") return false;
-    const wait = Number(t.delayMinutes) || 0;
-    return wait > 0 && wait <= (template ? FOLLOWUP_MAX_MINUTES : TEXT_FOLLOWUP_MAX_MINUTES);
-}
 
 type TemplateRow = {
     name: string;
@@ -113,7 +92,7 @@ export async function resolveRuleTemplate(input: {
     return {
         ok: true,
         template: { name: row.name, language: row.language || "en", bodyParams: values, connectionId },
-        preview: row.body_text ? fillTemplate(row.body_text, body) : `[template ${row.name}] ${body.join(" | ")}`,
+        preview: row.body_text ? templatePreview(row.body_text, slots, values) : `[template ${row.name}] ${body.join(" | ")}`,
     };
 }
 

@@ -81,6 +81,18 @@ async function main() {
     let decided = await decideDraft({ workspaceId: WS, id: open()[0].id, send: true, text: "something else", email: "me@acme.test" });
     check(decided.ok && templates().length === 1 && /Priya \| your team/.test(templates()[0].body), "approving sends the template as it is, whatever text came with it");
 
+    setup(price);
+    table("whatsapp_templates")[0].parameter_format = "NAMED";
+    table("whatsapp_templates")[0].components = [{ type: "BODY", text: "Hi {{first_name}}, prices for {{company}}." }];
+    table("whatsapp_templates")[0].body_text = "Hi {{first_name}}, prices for {{company}}.";
+    table("whatsapp_ai_drafts");
+    await arrives(text("How much does it cost?"));
+    check(templates().length === 1 && /Priya \| your team/.test(templates()[0].body), "a template with named variables is filled too");
+
+    setup(price, {}, { first_name: null });
+    await arrives(text("How much does it cost?"));
+    check(/Priya \| /.test(templates()[0]?.body ?? ""), "with no name in the lead list, their WhatsApp name is used");
+
     setup([rule("pricing", "template")]);
     await arrives(text("How much does it cost?"));
     check(!templates().length && !open().length && !fake.sent.length && enrolment() === "replied", "no template chosen: nothing goes, the campaign still stops");

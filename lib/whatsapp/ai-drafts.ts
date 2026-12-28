@@ -77,7 +77,7 @@ export async function openDrafts(workspaceId: string, contact: string) {
     const rows = await db
         .get<AiDraft[]>(`whatsapp_ai_drafts?workspace_id=${eq(workspaceId)}&contact=${eq(contact)}&status=in.(pending,scheduled)&select=${COLS}&order=created_at.desc&limit=5`)
         .catch(() => [] as AiDraft[]);
-    return rows.map((d) => ({ id: d.id, body: d.body, status: d.status, send_at: d.send_at, created_at: d.created_at, trigger_name: d.trigger_name, template: Boolean(d.template), followup: d.action === "schedule_followup" }));
+    return rows.map(({ id, contact, lead_id, inbound_message_id, trigger_id, trigger_name, action, body, status, send_at, created_at, template }) => ({ id, contact, lead_id, inbound_message_id, trigger_id, trigger_name, action, body, status, send_at, created_at, template: Boolean(template), followup: action === "schedule_followup" }));
 }
 
 /** How many drafts wait per contact, for the conversation list. */
