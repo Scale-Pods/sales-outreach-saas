@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { safeApiError } from '@/lib/email/security';
-import { configuredProviders } from '@/lib/lead-gen/keys';
+import { configuredProviders, missingProviderSettings } from '@/lib/lead-gen/keys';
+import { developerEmails } from '@/lib/email/developer-view';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -11,7 +12,13 @@ export async function GET(request: NextRequest) {
   try {
     const { user } = await getSessionUser(request);
     if (!user) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
-    return NextResponse.json({ ok: true, configured: configuredProviders() });
+    return NextResponse.json({
+      ok: true,
+      configured: configuredProviders(),
+      // variable names, so a set-up fault can be found from the screen; `admin` also shows them on the page
+      missing: missingProviderSettings(),
+      admin: developerEmails().includes((user.email || '').toLowerCase()),
+    });
   } catch (err) {
     return safeApiError(err, { service: 'lead_gen', action: 'providers', fallbackMessage: 'Failed to load providers', request });
   }
