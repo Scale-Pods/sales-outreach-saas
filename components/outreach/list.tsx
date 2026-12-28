@@ -6,7 +6,7 @@ import { Plus, Rocket } from "lucide-react";
 import { Badge, Button, EmptyState, Page, PageHeader } from "@/components/saas/ui";
 import { call } from "./add-to-campaign";
 
-export type OutreachRow = { id: string; name: string; status: "draft" | "active" | "paused" | "completed"; channels: ("email" | "whatsapp")[]; leads: number; replied: number; created_at: string };
+export type OutreachRow = { id: string; name: string; status: "draft" | "active" | "paused" | "completed"; channels: ("email" | "whatsapp")[]; paused_channels?: ("email" | "whatsapp")[]; leads: number; replied: number; created_at: string };
 
 export const STATUS = { draft: ["slate", "Draft"], active: ["green", "Running"], paused: ["amber", "Paused"], completed: ["blue", "Finished"] } as const;
 export const CHANNEL_LABEL = { email: "Email", whatsapp: "WhatsApp" } as const;
@@ -58,6 +58,7 @@ export function OutreachList() {
                                         <Badge tone={STATUS[r.status][0]} dot>
                                             {STATUS[r.status][1]}
                                         </Badge>
+                                        {r.status === "active" && r.paused_channels?.length ? <span className="ml-2 text-[11.5px] text-amber-500">{r.paused_channels.map((c) => CHANNEL_LABEL[c]).join(" and ")} paused</span> : null}
                                     </td>
                                     <td className="px-4 py-3 text-fg-2">{r.channels.map((c) => CHANNEL_LABEL[c]).join(" + ")}</td>
                                     <td className="px-4 py-3 tabular-nums text-fg-2">{r.leads.toLocaleString()}</td>

@@ -11,16 +11,16 @@ import { CHANNEL_LABEL, STATUS, type OutreachRow } from "./list";
 
 type Channel = "email" | "whatsapp";
 type Enrolment = { status: string; step: number; next_send_at: string | null; note: string | null } | null;
-type Lead = { id: string; name: string; company: string | null; paused: boolean; channels: Partial<Record<Channel, Enrolment>> };
-type Campaign = { id: string; channel: Channel; status: string; total: number; waiting: number; replied: number; unsubscribed: number; failed: number };
+type Lead = { id: string; name: string; company: string | null; paused: boolean; has_email: boolean; has_phone: boolean; channels: Partial<Record<Channel, Enrolment>> };
+type Campaign = { id: string; channel: Channel; status: string; total: number; waiting: number; replied: number; unsubscribed: number; failed: number; no_address: number };
 type Detail = { outreach: OutreachRow & { rules: { daily_limit?: number; whatsapp_if_email_unopened?: boolean } }; campaigns: Campaign[]; total: number; page: number; page_size: number; leads: Lead[] };
 type Item = { at: string; channel: Channel; direction: "outbound" | "inbound"; title: string | null; text: string; status: string | null };
 type Timeline = { name: string; email: string | null; phone: string | null; paused: boolean; items: Item[] };
 
 type Tone = "blue" | "green" | "amber" | "red" | "slate";
 /** What the table says about one person on one channel. */
-function state(e: Enrolment): { tone: Tone; label: string; detail: string | null } {
-    if (!e) return { tone: "slate", label: "Not on this channel", detail: null };
+function state(e: Enrolment, hasAddress: boolean, channel: Channel): { tone: Tone; label: string; detail: string | null } {
+    if (!e) return hasAddress ? { tone: "slate", label: "Left out", detail: "Opted out, or already in under another lead" } : { tone: "slate", label: channel === "email" ? "No email address" : "No phone number", detail: null };
     const step = `message ${e.step}`;
     switch (e.status) {
         case "replied":
@@ -182,7 +182,7 @@ export function OutreachDetail() {
                     <Card
                         key={c.id}
                         title={CHANNEL_LABEL[c.channel]}
-                        description={c.status === "active" && running ? "Sending" : c.status === "completed" ? "Finished" : c.status === "draft" ? "Not started" : "Paused"}
+                        description={c.total === 0 ? "Nobody to message" : c.status === "active" && running ? "Sending" : c.status === "completed" ? "Finished" : c.status === "draft" ? "Not started" : "Paused"}
                         actions={
                             <>
                                 {running && c.status === "active" && (
@@ -201,6 +201,11 @@ export function OutreachDetail() {
                             </>
                         }
                     >
+                        {c.no_address > 0 && (
+                            <p className="mb-3 text-[12px] text-amber-500">
+                                {c.no_address === data.total ? "None of these leads has" : `${c.no_address.toLocaleString()} of ${data.total.toLocaleString()} leads don't have`} {c.channel === "email" ? "an email address" : "a phone number"}, so {c.no_address === data.total ? `no ${CHANNEL_LABEL[c.channel]} goes out` : "they're left off this channel"}.
+                            </p>
+                        )}
                         <StatRow
                             bare
                             items={[
@@ -236,7 +241,7 @@ export function OutreachDetail() {
                                     <p className="text-[11.5px] text-fg-3">{l.company}</p>
                                 </td>
                                 {channels.map((c) => {
-                                    const s = state(l.channels[c] ?? null);
+                                    const s = state(l.channels[c] ?? null, c === "email" ? l.has_email : l.has_phone, c);
                                     const next = l.channels[c]?.next_send_at;
                                     return (
                                         <td key={c} className="px-4 py-3">

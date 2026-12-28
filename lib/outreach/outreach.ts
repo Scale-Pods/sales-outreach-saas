@@ -11,6 +11,7 @@ import { HttpError, UUID } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { StepInput, connectionPatch, replaceSteps, saveCampaignNumber, whatsAppLaunchCheck } from "@/lib/whatsapp/campaign-admin";
 import { templateTexts } from "@/lib/whatsapp/template-texts";
+import { addDays, localDate, moment } from "@/lib/whatsapp/timing";
 import { readableBody } from "@/lib/whatsapp/chat";
 import { orderedLeadPhones } from "@/lib/whatsapp/multi-phone";
 import type { OutreachRules } from "./contact";
@@ -101,8 +102,6 @@ export function waits(days: number[]): number[] {
     });
 }
 
-const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
-
 async function markLeads(workspaceId: string, outreachId: string, leadIds: string[]) {
     for (const part of chunks(leadIds, 500)) {
         await db.insert("outreach_leads", part.map((lead_id) => ({ outreach_id: outreachId, lead_id, workspace_id: workspaceId })), { upsert: "outreach_id,lead_id", ignoreDuplicates: true });
@@ -114,6 +113,26 @@ async function ownLeads(workspaceId: string, ids: string[]): Promise<string[]> {
     const out: string[] = [];
     for (const part of chunks([...new Set(ids)], 200)) out.push(...(await db.get<{ id: string }[]>(`leads?workspace_id=${eq(workspaceId)}&id=${inIds(part)}&select=id`)).map((r) => r.id));
     return out;
+}
+
+/** Which of these leads have an email address, and which a phone number. */
+async function addressesOf(workspaceId: string, ids: string[]): Promise<{ id: string; email: boolean; phone: boolean }[]> {
+    const out: { id: string; email: boolean; phone: boolean }[] = [];
+    for (const part of chunks(ids, 200)) {
+        const rows = await db.get<{ id: string; email: string | null; phone_e164: string | null }[]>(`leads?workspace_id=${eq(workspaceId)}&id=${inIds(part)}&select=id,email,phone_e164`);
+        out.push(...rows.map((l) => ({ id: l.id, email: Boolean(cleanEmail(l.email)), phone: Boolean(l.phone_e164) })));
+    }
+    return out;
+}
+
+/**
+ * The status to show. A running outreach whose every channel is paused (or done) is not sending,
+ * whatever its own switch says; `paused` names the channels held while others run.
+ */
+export function shownStatus(status: Outreach["status"], campaigns: { channel: OutreachChannel; status: string }[]): { status: Outreach["status"]; paused: OutreachChannel[] } {
+    const paused = campaigns.filter((c) => c.status === "paused").map((c) => c.channel);
+    if (status !== "active" || !campaigns.length || campaigns.some((c) => c.status === "active")) return { status, paused: status === "active" ? paused : [] };
+    return { status: paused.length ? "paused" : "completed", paused };
 }
 
 export async function createOutreach(who: Who, input: OutreachDraft) {
@@ -140,6 +159,9 @@ export async function createOutreach(who: Who, input: OutreachDraft) {
     const numberPatch = await connectionPatch(ws, input.whatsapp?.connection_id);
     const leadIds = await ownLeads(ws, input.lead_ids);
     if (!leadIds.length) throw new HttpError(400, "Pick the leads for this outreach.");
+    const reach = await addressesOf(ws, leadIds);
+    if (input.email && !reach.some((l) => l.email)) throw new HttpError(400, "None of these leads has an email address. Untick email, or upload leads that have one.");
+    if (input.whatsapp && !reach.some((l) => l.phone)) throw new HttpError(400, "None of these leads has a phone number. Untick WhatsApp, or upload leads that have one.");
 
     const rules: Outreach["rules"] = {
         daily_limit: input.rules.daily_limit,
@@ -200,10 +222,13 @@ const summaries = (added: Partial<Record<OutreachChannel, Enrolled>>) =>
     Object.entries(added).map(([channel, e]) => ({ channel: channel as OutreachChannel, added: e.added, message: enrolSummary(e, channel as OutreachChannel) }));
 
 /** New enrolments on a channel that starts later than day 1 wait until that day. */
-async function holdUntilStartDay(campaignId: string, day: number, leadIds?: string[]) {
+async function holdUntilStartDay(campaign: { id: string; timezone?: string | null; send_window_start?: string | null }, day: number, leadIds?: string[]) {
     if (day <= 1) return;
-    const rows = `campaign_leads?campaign_id=${eq(campaignId)}&status=eq.pending&current_step_order=eq.1`;
-    for (const part of leadIds ? chunks(leadIds, 200) : [null]) await db.update(part ? `${rows}&lead_id=${inIds(part)}` : rows, { next_send_at: later(day - 1) });
+    // the moment that day's sending hours open, on the campaign's clock
+    const zone = campaign.timezone || "UTC";
+    const at = moment(addDays(localDate(zone, new Date()), day - 1), campaign.send_window_start || "00:00", zone).toISOString();
+    const rows = `campaign_leads?campaign_id=${eq(campaign.id)}&status=eq.pending&current_step_order=eq.1`;
+    for (const part of leadIds ? chunks(leadIds, 200) : [null]) await db.update(part ? `${rows}&lead_id=${inIds(part)}` : rows, { next_send_at: at });
 }
 
 export type StartResult = { ok: true; warnings: string[] };
@@ -231,7 +256,7 @@ export async function startOutreach(who: Who, id: string, only?: OutreachChannel
         if (!launched.ok) throw new HttpError(launched.status, `Email can't start yet: ${launched.error}`);
     }
     if (whatsapp) {
-        if (outreach.status === "draft") await holdUntilStartDay(whatsapp.id, outreach.rules.start_day?.whatsapp ?? 1);
+        if (outreach.status === "draft") await holdUntilStartDay(whatsapp as any, outreach.rules.start_day?.whatsapp ?? 1);
         await db.update(`campaigns?id=${eq(whatsapp.id)}&workspace_id=${eq(ws)}`, { status: "active", updated_at: new Date().toISOString() });
     }
     const skipped = campaigns.filter((c) => !waiting.get(c.id));
@@ -272,7 +297,7 @@ export async function addLeads(who: Who, id: string, ids: string[]) {
     for (const c of await campaignsOf(ws, id)) {
         added[c.channel] = await enrolIntoCampaign(ws, c, leadIds);
         if (outreach.status === "draft" || !added[c.channel]!.added) continue;
-        if (c.channel === "whatsapp") await holdUntilStartDay(c.id, outreach.rules.start_day?.whatsapp ?? 1, leadIds);
+        if (c.channel === "whatsapp") await holdUntilStartDay(c as any, outreach.rules.start_day?.whatsapp ?? 1, leadIds);
         // a channel that had finished has work again
         if (outreach.status === "active" && c.status === "completed") await db.update(`campaigns?id=${eq(c.id)}`, { status: "active", updated_at: new Date().toISOString() });
     }
@@ -289,11 +314,17 @@ export async function setLeadPaused(who: Who, id: string, leadId: string, paused
 export async function listOutreaches(workspaceId: string) {
     const rows = await setUp(() => db.get<Outreach[]>(`outreaches?workspace_id=${eq(workspaceId)}&select=*&order=created_at.desc&limit=100`));
     return Promise.all(
-        rows.map(async (o) => ({
-            ...o,
-            leads: await db.count(`outreach_leads?outreach_id=${eq(o.id)}&select=lead_id`),
-            replied: await db.count(`campaign_leads?workspace_id=${eq(workspaceId)}&status=eq.replied&campaign_id=in.(${(await campaignsOf(workspaceId, o.id)).map((c) => c.id).join(",") || "00000000-0000-0000-0000-000000000000"})`),
-        })),
+        rows.map(async (o) => {
+            const campaigns = await campaignsOf(workspaceId, o.id);
+            const shown = shownStatus(o.status, campaigns as any);
+            return {
+                ...o,
+                status: shown.status,
+                paused_channels: shown.paused,
+                leads: await db.count(`outreach_leads?outreach_id=${eq(o.id)}&select=lead_id`),
+                replied: await db.count(`campaign_leads?workspace_id=${eq(workspaceId)}&status=eq.replied&campaign_id=in.(${campaigns.map((c) => c.id).join(",") || "00000000-0000-0000-0000-000000000000"})`),
+            };
+        }),
     );
 }
 
@@ -320,9 +351,23 @@ export async function outreachDetail(workspaceId: string, id: string, page = 0) 
         ),
     ]);
     const byId = new Map(leads.map((l) => [l.id, l]));
+    // how many of everyone have no address for a channel, only worked out when somebody is missing from one
+    const without = { email: 0, whatsapp: 0 };
+    if (counts.some((c) => c.total < total)) {
+        const everyone: string[] = [];
+        for (let offset = 0; offset < ENROL_LIMIT; offset += 1000) {
+            const part = await db.get<{ lead_id: string }[]>(`outreach_leads?outreach_id=${eq(id)}&select=lead_id&order=lead_id.asc&limit=1000&offset=${offset}`);
+            everyone.push(...part.map((r) => r.lead_id));
+            if (part.length < 1000) break;
+        }
+        const reach = await addressesOf(workspaceId, everyone);
+        without.email = reach.filter((l) => !l.email).length;
+        without.whatsapp = reach.filter((l) => !l.phone).length;
+    }
+    const shown = shownStatus(outreach.status, counts as any);
     return {
-        outreach,
-        campaigns: counts,
+        outreach: { ...outreach, status: shown.status, paused_channels: shown.paused },
+        campaigns: counts.map((c) => ({ ...c, no_address: without[c.channel as OutreachChannel] })),
         total,
         page,
         page_size: PAGE,
@@ -335,6 +380,8 @@ export async function outreachDetail(workspaceId: string, id: string, page = 0) 
                     name: [lead.first_name, lead.last_name].filter(Boolean).join(" ") || cleanEmail(lead.email) || lead.phone_e164 || "",
                     company: lead.company ?? null,
                     paused: m.paused,
+                    has_email: Boolean(cleanEmail(lead.email)),
+                    has_phone: Boolean(lead.phone_e164),
                     channels: Object.fromEntries(
                         campaigns.map((c) => {
                             const en = enrolments.find((e) => e.campaign_id === c.id && e.lead_id === m.lead_id);

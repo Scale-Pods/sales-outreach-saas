@@ -80,7 +80,13 @@ export function OutreachSetup() {
         if (!leadIds.length) return setPreview(null);
         let current = true;
         call<Preview>("/api/outreach/preview", { method: "POST", body: JSON.stringify({ lead_ids: leadIds.slice(0, 5000) }) })
-            .then((p) => current && setPreview(p))
+            .then((p) => {
+                if (!current) return;
+                setPreview(p);
+                // a channel that reaches none of them starts unticked
+                setUseEmail(p.email > 0);
+                setUseWa(p.phone > 0);
+            })
             .catch((e: Error) => current && toast("Couldn't check the leads", { description: e.message, tone: "error" }));
         return () => {
             current = false;
@@ -131,6 +137,8 @@ export function OutreachSetup() {
         if (i === 0) return leadIds.length ? null : "Upload or pick some leads first.";
         if (i === 1) {
             if (!email && !whatsapp) return "Tick email, WhatsApp or both.";
+            if (email && preview && !preview.email) return "None of these leads has an email address. Untick email, or upload leads that have one.";
+            if (whatsapp && preview && !preview.phone) return "None of these leads has a phone number. Untick WhatsApp, or upload leads that have one.";
             if (email && !accountIds.length) return "Pick at least one inbox to send from.";
             if (whatsapp && numbers && !numbers.length) return "Connect a WhatsApp number first.";
             return null;
