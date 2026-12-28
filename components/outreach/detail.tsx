@@ -96,17 +96,17 @@ export function OutreachDetail() {
         }
     };
 
-    const start = () =>
+    const start = (channel?: Channel) =>
         act(async () => {
-            const out = await call<{ ok: boolean; warnings?: string[]; code?: string; count?: number; whatsapp_campaign_id?: string }>(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "start" }) });
+            const out = await call<{ ok: boolean; warnings?: string[]; code?: string; count?: number; whatsapp_campaign_id?: string }>(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "start", channel }) });
             if (!out.ok && out.code === "needs_opt_in") return setOptIn({ campaignId: out.whatsapp_campaign_id!, count: out.count ?? 0 });
             toast("Outreach running", { description: out.warnings?.join(" ") || "Messages go out in the sending hours." });
         }, "It couldn't start");
 
-    const pause = () =>
+    const pause = (channel?: Channel) =>
         act(async () => {
-            await call(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "pause" }) });
-            toast("Paused. Nothing more goes out until you resume.");
+            await call(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "pause", channel }) });
+            toast(channel ? `${CHANNEL_LABEL[channel]} paused.` : "Paused. Nothing more goes out until you resume.");
         }, "Couldn't pause it");
 
     const remove = async () => {
@@ -160,11 +160,11 @@ export function OutreachDetail() {
                         </Button>
                         {o.status === "draft" && <Button variant="ghost" icon={Trash2} disabled={busy} onClick={remove}>Delete</Button>}
                         {running ? (
-                            <Button icon={Pause} loading={busy} onClick={pause}>
+                            <Button icon={Pause} loading={busy} onClick={() => pause()}>
                                 Pause everything
                             </Button>
                         ) : (
-                            <Button variant="primary" icon={Play} loading={busy} onClick={start}>
+                            <Button variant="primary" icon={Play} loading={busy} onClick={() => start()}>
                                 {o.status === "draft" ? "Start" : "Resume"}
                             </Button>
                         )}
@@ -187,9 +187,21 @@ export function OutreachDetail() {
                         title={CHANNEL_LABEL[c.channel]}
                         description={c.status === "active" && running ? "Sending" : c.status === "completed" ? "Finished" : c.status === "draft" ? "Not started" : "Paused"}
                         actions={
-                            <Button size="sm" variant="ghost" iconRight={ExternalLink} href={c.channel === "email" ? `/dashboard/email?tab=campaigns&campaignId=${c.id}` : "/dashboard/whatsapp/campaigns"}>
-                                Open campaign
-                            </Button>
+                            <>
+                                {running && c.status === "active" && (
+                                    <Button size="sm" variant="ghost" icon={Pause} disabled={busy} onClick={() => pause(c.channel)}>
+                                        Pause
+                                    </Button>
+                                )}
+                                {running && c.status === "paused" && (
+                                    <Button size="sm" variant="ghost" icon={Play} disabled={busy} onClick={() => start(c.channel)}>
+                                        Resume
+                                    </Button>
+                                )}
+                                <Button size="sm" variant="ghost" iconRight={ExternalLink} href={c.channel === "email" ? `/dashboard/email?tab=campaigns&campaignId=${c.id}` : "/dashboard/whatsapp/campaigns"}>
+                                    Open campaign
+                                </Button>
+                            </>
                         }
                     >
                         <StatRow

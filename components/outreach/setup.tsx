@@ -309,7 +309,7 @@ export function OutreachSetup() {
                         )}
                         {channels.whatsapp && (
                             <div className="space-y-2">
-                                <Checkbox checked={useWa} onChange={setUseWa} label="WhatsApp" description={preview ? `${preview.phone.toLocaleString()} of your leads have a phone number` : undefined} />
+                                <Checkbox checked={useWa} onChange={setUseWa} label="WhatsApp" description={preview ? `${preview.phone.toLocaleString()} of your leads have a phone number${preview.no_consent ? `, ${preview.no_consent.toLocaleString()} with no record that they agreed to WhatsApp messages` : ""}` : undefined} />
                                 {useWa && (
                                     <div className="ml-7 max-w-sm">
                                         {numbers === null ? (

@@ -145,6 +145,14 @@ const check = async (name, run) => { await run(); passed++; console.log('ok', na
     assert.strictEqual(row.leads, 3);
   });
 
+  await check('one channel can be paused and resumed on its own', async () => {
+    await outreach.pauseOutreach(who, created.outreach.id, 'whatsapp');
+    assert.strictEqual(rows('campaigns').find((c) => c.id === waC.id).status, 'paused');
+    assert.strictEqual(rows('campaigns').find((c) => c.id === emailC.id).status, 'active');
+    await outreach.startOutreach(who, created.outreach.id, 'whatsapp');
+    assert.strictEqual(rows('campaigns').find((c) => c.id === waC.id).status, 'active');
+  });
+
   await check('pause stops every channel', async () => {
     await outreach.pauseOutreach(who, created.outreach.id);
     assert.ok(rows('campaigns').filter((c) => c.outreach_id === created.outreach.id).every((c) => c.status === 'paused'));

@@ -4,13 +4,13 @@ import { deleteOutreach, outreachDetail, pauseOutreach, startOutreach } from "@/
 
 /**
  *   GET ?page=0                       → the outreach, its channels and a page of its leads
- *   PATCH { action: "start"|"pause" } → start or resume every channel, or pause everything
+ *   PATCH { action: "start"|"pause", channel? } → start or resume, or pause; every channel or just one
  *   DELETE                            → delete one that never started
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const Body = z.object({ action: z.enum(["start", "pause"]) });
+const Body = z.object({ action: z.enum(["start", "pause"]), channel: z.enum(["email", "whatsapp"]).optional() });
 
 export const GET = handle(async (req, ctx) => {
     const s = await requireRealWorkspace();
@@ -25,10 +25,10 @@ export const PATCH = handle(async (req, ctx) => {
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, "Choose start or pause.");
     if (parsed.data.action === "pause") {
-        await pauseOutreach(s, id);
+        await pauseOutreach(s, id, parsed.data.channel);
         return { ok: true };
     }
-    return startOutreach(s, id);
+    return startOutreach(s, id, parsed.data.channel);
 });
 
 export const DELETE = handle(async (_req, ctx) => {

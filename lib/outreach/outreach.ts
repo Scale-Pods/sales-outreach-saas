@@ -209,11 +209,12 @@ async function holdUntilStartDay(campaignId: string, day: number, leadIds?: stri
 
 export type StartResult = { ok: true; warnings: string[] } | { ok: false; code: "needs_opt_in"; count: number; whatsapp_campaign_id: string };
 
-/** Starts, or resumes, every channel that has someone to send to. Nothing starts unless all of them can. */
-export async function startOutreach(who: Who, id: string): Promise<StartResult> {
+/** Starts, or resumes, every channel that has someone to send to (or just one). Nothing starts unless all of them can. */
+export async function startOutreach(who: Who, id: string, only?: OutreachChannel): Promise<StartResult> {
     const outreach = await ownOutreach(who.workspaceId, id);
     const ws = who.workspaceId;
-    const campaigns = await campaignsOf(ws, id);
+    const campaigns = (await campaignsOf(ws, id)).filter((c) => !only || c.channel === only);
+    if (only && outreach.status === "draft") throw new HttpError(409, "Start the outreach first.");
     const waiting = new Map<string, number>();
     for (const c of campaigns) waiting.set(c.id, await db.count(`campaign_leads?campaign_id=${eq(c.id)}&status=in.(pending,queued,sent)&next_send_at=not.is.null`) + (await db.count(`campaign_leads?campaign_id=${eq(c.id)}&status=eq.pending&next_send_at=is.null`)));
     const live = campaigns.filter((c) => waiting.get(c.id)! > 0 && c.status !== "active");
@@ -242,9 +243,15 @@ export async function startOutreach(who: Who, id: string): Promise<StartResult> 
     return { ok: true, warnings };
 }
 
-export async function pauseOutreach(who: Who, id: string) {
+export async function pauseOutreach(who: Who, id: string, only?: OutreachChannel) {
     await ownOutreach(who.workspaceId, id);
     const now = new Date().toISOString();
+    if (only) {
+        for (const c of (await campaignsOf(who.workspaceId, id)).filter((x) => x.channel === only && x.status === "active")) {
+            await db.update(`campaigns?id=${eq(c.id)}&workspace_id=${eq(who.workspaceId)}`, { status: "paused", updated_at: now });
+        }
+        return;
+    }
     // the outreach first: its senders check it, so nothing more goes even if a campaign update fails
     await db.update(`outreaches?id=${eq(id)}&workspace_id=${eq(who.workspaceId)}`, { status: "paused", updated_at: now });
     await db.update(`campaigns?outreach_id=${eq(id)}&workspace_id=${eq(who.workspaceId)}&status=eq.active`, { status: "paused", updated_at: now });
