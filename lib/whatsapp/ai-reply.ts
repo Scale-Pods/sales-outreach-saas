@@ -29,25 +29,41 @@ import type { ReplySort } from "./replies";
 import { expireOpenDrafts, saveDraft } from "./ai-drafts";
 import { knowledgeFiles, knowledgeFor, type WhatsAppKbFile } from "./knowledge";
 import { detectPromptInjectionAttempt, isLowInformationReply } from "@/lib/email/reply-agent-guards";
+import { BUSINESS_PROFILE_KEY, businessProfileFrom, withBusinessProfile, type BusinessProfile } from "@/lib/ai/business-profile";
 
-export type WhatsAppAiSetup = { config: AiConfig; kb: KnowledgeBase; files: WhatsAppKbFile[]; saved: boolean; company: string; /** how to write, from the campaign's chosen agent */ guidance?: string };
+export type WhatsAppAiSetup = { config: AiConfig; kb: KnowledgeBase; files: WhatsAppKbFile[]; saved: boolean; company: string; /** how to write, from the campaign's chosen agent */ guidance?: string; /** the business profile filling WhatsApp's gaps, when sharing is on */ shared?: BusinessProfile | null };
+
+/** The one business profile, when the team chose to use it on WhatsApp too; else null. */
+async function sharedProfile(workspaceId: string, sharing: unknown): Promise<BusinessProfile | null> {
+    if ((sharing as { whatsapp?: unknown } | undefined)?.whatsapp !== true) return null;
+    const ws = eq(workspaceId);
+    const [[settings], [memory]] = await Promise.all([
+        db.get<Record<string, unknown>[]>(`workspace_ai_settings?workspace_id=${ws}&select=company_name,offer_summary,tone_guidelines,booking_link&limit=1`).catch(() => []),
+        db.get<Record<string, unknown>[]>(`workspace_ai_memory?workspace_id=${ws}&select=business_description&limit=1`).catch(() => []),
+    ]);
+    return businessProfileFrom(settings, memory);
+}
 
 /** The workspace's saved AI settings and knowledge base. `saved` is false when it never saved any. */
 export async function loadAiSetup(workspaceId: string): Promise<WhatsAppAiSetup> {
     const [rows, ws, files] = await Promise.all([
-        db.get<{ key: string; value: any }[]>(`workspace_settings?workspace_id=${eq(workspaceId)}&key=in.(whatsapp.ai,whatsapp.kb)&select=key,value`).catch(() => []),
+        db.get<{ key: string; value: any }[]>(`workspace_settings?workspace_id=${eq(workspaceId)}&key=in.(whatsapp.ai,whatsapp.kb,${BUSINESS_PROFILE_KEY})&select=key,value`).catch(() => []),
         db.get<{ name: string | null }[]>(`workspaces?id=${eq(workspaceId)}&select=name&limit=1`).catch(() => []),
         knowledgeFiles(workspaceId),
     ]);
     const ai = rows.find((r) => r.key === "whatsapp.ai")?.value;
     const kb = rows.find((r) => r.key === "whatsapp.kb")?.value;
-    return {
-        config: { ...defaultAiConfig("whatsapp"), ...(ai && typeof ai === "object" ? ai : {}) },
+    const shared = await sharedProfile(workspaceId, rows.find((r) => r.key === BUSINESS_PROFILE_KEY)?.value);
+    const starting = defaultAiConfig("whatsapp");
+    const setup: WhatsAppAiSetup = {
+        config: { ...starting, ...(ai && typeof ai === "object" ? ai : {}) },
         kb: { ...DEFAULT_KB, ...(kb && typeof kb === "object" ? kb : {}) },
         files,
         saved: Boolean(ai && typeof ai === "object"),
         company: ws[0]?.name || "our company",
+        shared,
     };
+    return withBusinessProfile(setup, shared, Boolean(ai?.tone), starting.tone);
 }
 
 type HistoryRow = { direction: "inbound" | "outbound"; body: string | null; sent_at: string; message_type: string | null; lead_id?: string | null };

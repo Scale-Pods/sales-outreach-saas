@@ -7,6 +7,16 @@ export const DEAL_CHANNELS: DealChannel[] = ['email', 'whatsapp'];
 export const CHANNEL_LABEL: Record<DealChannel, string> = { email: 'Email', whatsapp: 'WhatsApp' };
 
 export const CRM_PATH = '/dashboard/crm';
+/** What a campaign's CRM status becomes when its deal moves to a stage. */
+export const CAMPAIGN_STATUS_OF_STAGE: Record<string, string> = {
+  lead: 'lead',
+  interested: 'interested',
+  meeting_booked: 'meeting_booked',
+  meeting_completed: 'meeting_completed',
+  proposal_sent: 'interested',
+  won: 'won',
+  lost: 'lost',
+};
 export const CRM_SCRIPT = 'supabase/migrations/shared/20270124_shared_crm.sql';
 
 /**

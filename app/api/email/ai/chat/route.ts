@@ -19,6 +19,7 @@ import {
 } from '@/lib/ai/core/router';
 import type { RoutedImageAttachment } from '@/lib/email/ai-model-router';
 import '@/lib/ai/plugins';
+import { businessProfileFrom, profileForAssistant } from '@/lib/ai/business-profile';
 import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
@@ -212,6 +213,13 @@ export async function POST(request: NextRequest) {
       body.stream === true ||
       (body.stream !== false && acceptHeader.includes('text/event-stream'));
 
+    // the one business profile, so copy for either channel starts from the same facts
+    const [{ data: profileRow }, { data: memoryRow }] = await Promise.all([
+      admin.from('workspace_ai_settings').select('company_name, offer_summary, tone_guidelines, booking_link').eq('workspace_id', workspace.id).maybeSingle(),
+      admin.from('workspace_ai_memory').select('business_description, guidance_rules, icps, case_studies').eq('workspace_id', workspace.id).maybeSingle(),
+    ]);
+    const businessContext = profileForAssistant(businessProfileFrom(profileRow, memoryRow), memoryRow);
+
     const persistAssistantMessage = async (turnRes: Awaited<ReturnType<typeof runUnifiedAiTurn>>) => {
       const legacySources = turnRes.sources.map((s) => ({
         title: s.title,
@@ -248,6 +256,7 @@ export async function POST(request: NextRequest) {
 
     if (!wantsStream) {
       const turnRes = await runUnifiedAiTurn({
+        businessContext,
         workspaceId: workspace.id,
         userId: user.id,
         userRole,
@@ -315,6 +324,7 @@ export async function POST(request: NextRequest) {
 
         try {
           const turnRes = await runUnifiedAiTurn({
+            businessContext,
             workspaceId: workspace.id,
             userId: user.id,
             userRole,

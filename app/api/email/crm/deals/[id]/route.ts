@@ -7,18 +7,9 @@ import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS } from '@/lib/email/crm-pipeline';
 import { contactPerson, ownPhones, whatsappMessages, withDealFacts } from '@/lib/crm/server';
+import { CAMPAIGN_STATUS_OF_STAGE } from '@/lib/crm/shared';
 
 export const dynamic = 'force-dynamic';
-
-const DEAL_STAGE_TO_CAMPAIGN_CRM: Record<string, string> = {
-  lead: 'lead',
-  interested: 'interested',
-  meeting_booked: 'meeting_booked',
-  meeting_completed: 'meeting_completed',
-  proposal_sent: 'interested',
-  won: 'won',
-  lost: 'lost',
-};
 
 export async function GET(
   request: NextRequest,
@@ -254,7 +245,7 @@ export async function PATCH(
 
     // Keep linked campaign_lead.crm_status in sync on stage changes
     if (updatePayload.stage && existing.campaign_lead_id) {
-      const mappedCrm = DEAL_STAGE_TO_CAMPAIGN_CRM[updatePayload.stage];
+      const mappedCrm = CAMPAIGN_STATUS_OF_STAGE[updatePayload.stage];
       if (mappedCrm) {
         await admin
           .from('campaign_leads')

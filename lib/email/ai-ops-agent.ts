@@ -94,7 +94,7 @@ export const SCALEPODS_UI_MAP = [
   },
   {
     feature: 'AI Reply Copilot Mode (Off / Draft Only / Autopilot) & Business Memory',
-    path: 'AI Copilot Settings sidebar view -> Reply Mode / Business Memory & Guidance',
+    path: 'AI copilot (Workspace menu) -> Email replies tab for Reply Mode, Your business tab for Business Memory & Guidance',
     viewTab: 'ai-settings',
   },
   {
@@ -787,7 +787,8 @@ export async function executePendingAction(params: {
 
     const campaignUpdates: Record<string, any> = {};
     if (action.timezone) campaignUpdates.timezone = action.timezone;
-    if (action.status) campaignUpdates.status = action.status;
+    // a card never starts a campaign
+    if (action.status && action.status !== 'active') campaignUpdates.status = action.status;
     if (Object.keys(campaignUpdates).length > 0) {
       campaignUpdates.updated_at = new Date().toISOString();
       const { error: campUpdErr } = await admin
@@ -1066,11 +1067,11 @@ export async function executePendingAction(params: {
   }
 
   if (action.type === 'set_campaign_status') {
+    if (action.status === 'active') throw new Error(ONLY_YOU_CAN_START);
     const { data: camp } = await admin
       .from('campaigns')
       .update({
         status: action.status,
-        pause_reason: action.status === 'active' ? null : undefined,
         updated_at: new Date().toISOString(),
       })
       .eq('id', action.campaign_id)
@@ -1083,12 +1084,7 @@ export async function executePendingAction(params: {
       workspaceId,
       actorUserId: userId,
       actorEmail,
-      action:
-        action.status === 'active'
-          ? 'ai.campaign_resumed'
-          : action.status === 'draft'
-          ? 'ai.campaign_set_draft'
-          : 'ai.campaign_paused',
+      action: action.status === 'draft' ? 'ai.campaign_set_draft' : 'ai.campaign_paused',
       resourceType: 'campaign',
       resourceId: camp.id,
       affectedCount: 1,
@@ -1397,6 +1393,11 @@ export async function executePendingAction(params: {
     };
   }
 
+  if (action.type === 'custom_channel_action') {
+    const { executeChannelAction } = await import('@/lib/ai/channel-tools/actions');
+    return executeChannelAction({ workspaceId, userId, actorEmail, sessionId, messageId, action });
+  }
+
   const crossChannelRes = await executeCrossChannelPendingAction({
     action,
     workspaceId,
@@ -1411,6 +1412,8 @@ export async function executePendingAction(params: {
 
   throw new Error('Unsupported pending action type.');
 }
+
+const ONLY_YOU_CAN_START = "I can't start or resume a campaign. Open it in Campaigns and press Start.";
 
 export const OPENAI_TOOLS: RoutedToolDefinition[] = [
   {
@@ -1578,7 +1581,7 @@ export const OPENAI_TOOLS: RoutedToolDefinition[] = [
           campaign_name: { type: 'string' },
           mode: { type: 'string', enum: ['append', 'replace'] },
           timezone: { type: 'string' },
-          status: { type: 'string', enum: ['draft', 'active', 'paused'] },
+          status: { type: 'string', enum: ['draft', 'paused'] },
           summary: { type: 'string' },
           steps: {
             type: 'array',
@@ -1716,13 +1719,13 @@ export const OPENAI_TOOLS: RoutedToolDefinition[] = [
     type: 'function',
     function: {
       name: 'propose_set_campaign_status',
-      description: 'Propose pausing or resuming an existing campaign. Requires user approval.',
+      description: 'Propose pausing an existing campaign, or setting it back to draft. Requires user approval. It cannot start or resume one: the person presses Start.',
       parameters: {
         type: 'object',
         properties: {
           campaign_id: { type: 'string' },
           campaign_name: { type: 'string' },
-          status: { type: 'string', enum: ['draft', 'active', 'paused'] },
+          status: { type: 'string', enum: ['draft', 'paused'] },
           summary: { type: 'string' },
         },
         required: ['campaign_id', 'campaign_name', 'status'],
@@ -2843,7 +2846,7 @@ async function executeEmailToolBody(input: {
               campaign_name: args.campaign_name || camp!.name,
               mode: args.mode || 'append',
               timezone: args.timezone,
-              status: args.status,
+              status: args.status === 'active' ? undefined : args.status,
               steps: normalizedSteps,
               diff_preview,
               summary: args.summary,
@@ -3012,7 +3015,9 @@ async function executeEmailToolBody(input: {
             targetIdOrName,
             params.pageContext?.activeCampaignId
           );
-          if (!resolved.found) {
+          if (args.status === 'active') {
+            toolResult = { error: ONLY_YOU_CAN_START };
+          } else if (!resolved.found) {
             toolResult = resolved;
           } else {
             const diff_preview = buildDiffPreview(

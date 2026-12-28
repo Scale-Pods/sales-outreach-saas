@@ -426,6 +426,10 @@ export async function stageCrossChannelProposalTool(params: {
       },
     ];
 
+    if (targetRes.campaign.status === 'active') {
+      diff_preview.push({ field: 'sending', before: 'Not in this campaign', after: 'The campaign is running, so they will be emailed' });
+    }
+
     const parsed = PendingActionSchema.safeParse({
       type: 'move_leads_to_campaign',
       target_campaign_id: targetRes.campaign.id,

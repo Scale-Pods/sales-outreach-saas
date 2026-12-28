@@ -56,10 +56,6 @@ const SupabaseUniboxView = dynamic(
   () => import('@/components/email/SupabaseUniboxView').then((m) => m.SupabaseUniboxView),
   { ssr: false, loading: DynamicSplitSkeleton }
 );
-const SupabaseAiSettingsView = dynamic(
-  () => import('@/components/email/SupabaseAiSettingsView'),
-  { ssr: false, loading: DynamicSkeleton }
-);
 const SupabaseLeadsCrmView = dynamic(
   () => import('@/components/email/SupabaseLeadsCrmView').then((m) => m.SupabaseLeadsCrmView),
   { ssr: false, loading: DynamicSkeleton }
@@ -124,6 +120,7 @@ import {
 } from 'lucide-react';
 
 import { CRM_PATH } from '@/lib/crm/shared';
+import { COPILOT_PATH } from '@/lib/ai/business-profile';
 
 type TabView =
   | 'fleet'
@@ -261,9 +258,11 @@ function DashboardContent() {
       { history: 'push' }
     );
   };
-  // The CRM has its own page now; anything that still asks for it as an email section goes there.
+  // The CRM and the AI copilot have their own pages now; anything that still asks for one as an
+  // email section goes there.
   useEffect(() => {
     if (activeTab === 'crm') window.location.replace(CRM_PATH);
+    if (activeTab === 'ai-settings') window.location.replace(COPILOT_PATH);
   }, [activeTab]);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [verificationJobs, setVerificationJobs] = useState<VerificationJobRecord[]>([]);
@@ -699,9 +698,6 @@ function DashboardContent() {
       case 'agents':
         void import('@/components/email/SupabaseAgentsView');
         break;
-      case 'ai-settings':
-        void import('@/components/email/SupabaseAiSettingsView');
-        break;
       case 'settings':
         void import('@/components/email/SupabaseSettingsHub');
         break;
@@ -979,12 +975,6 @@ function DashboardContent() {
               {activeTab === 'agents' && (
                 <div className="max-w-7xl mx-auto">
                   <SupabaseAgentsView />
-                </div>
-              )}
-
-              {activeTab === 'ai-settings' && (
-                <div className="max-w-7xl mx-auto">
-                  <SupabaseAiSettingsView />
                 </div>
               )}
 

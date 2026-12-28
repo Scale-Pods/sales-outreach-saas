@@ -37,6 +37,8 @@ const ALLOWED_EMAIL_TABS = new Set([
 const ALLOWED_DASHBOARD_EXACT_PATHS = new Set([
   '/dashboard',
   '/dashboard/billing',
+  '/dashboard/copilot',
+  '/dashboard/outreach',
   '/dashboard/credentials',
   '/dashboard/crm',
   '/dashboard/leads',

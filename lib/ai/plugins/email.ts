@@ -110,9 +110,9 @@ export const emailPlugin: AgentDomainPlugin = {
       description: 'Configure Review and Autopilot AI Reply Agents with reply_delay_minutes and OOO guards',
     },
     {
-      route: '/dashboard/email?tab=ai-settings',
+      route: '/dashboard/copilot',
       label: 'AI Copilot Settings',
-      description: 'Workspace AI business memory, ICP context, and guidance rules',
+      description: 'One business profile for email and WhatsApp, business memory, and each channel\'s AI reply settings',
     },
     {
       route: '/dashboard/email?tab=settings',

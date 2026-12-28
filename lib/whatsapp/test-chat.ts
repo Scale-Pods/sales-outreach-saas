@@ -3,10 +3,11 @@
  * do, with the same rules, prompt and knowledge as a real chat. Nothing is sent, saved or put in the CRM.
  * It costs credits like a real reply and has its own daily limit (ai-limits.ts).
  */
+import { withBusinessProfile } from "@/lib/ai/business-profile";
 import { classifyInboundReply } from "@/lib/email/reply-classifier";
 import { isOutOfCredits } from "@/lib/credits/charge";
 import { db, eq } from "@/lib/supabase/admin";
-import type { AiConfig } from "@/lib/saas/channels";
+import { defaultAiConfig, type AiConfig } from "@/lib/saas/channels";
 import { composeReply, leadCard, leadCardText, loadAiSetup, planReply, type LeadCard } from "./ai-reply";
 import { NO_CREDITS_MESSAGE } from "./ai-limits";
 import { isOptOutText } from "./inbound";
@@ -49,7 +50,9 @@ export async function runTestChat(input: { workspaceId: string; transcript: Test
     if (await isOutOfCredits(workspaceId)) return { ok: false, error: NO_CREDITS_MESSAGE };
     const saved = await loadAiSetup(workspaceId);
     // what's on screen, saved or not; knowledge is the saved one
-    const setup = { ...saved, config: { ...saved.config, ...(input.config ?? {}) } };
+    const typed = { ...saved, config: { ...saved.config, ...(input.config ?? {}) } };
+    // the business profile fills the same gaps in an unsaved draft as it will once saved
+    const setup = input.config ? withBusinessProfile(typed, saved.shared, Boolean(input.config.tone), defaultAiConfig("whatsapp").tone) : typed;
     const { config } = setup;
     const lead = input.leadId ? await testLead(workspaceId, input.leadId) : { firstName: "", text: leadCardText(null) };
     if (!lead) return { ok: false, error: "That lead isn't in this workspace any more." };

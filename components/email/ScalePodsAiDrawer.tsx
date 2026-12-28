@@ -942,9 +942,9 @@ export function ScalePodsAiDrawer({
         },
         {
           icon: Activity,
-          title: 'Check workspace readiness',
-          description: 'Verifies connected channels and quota limits',
-          prompt: 'Check workspace health and quotas',
+          title: 'How did my campaigns do?',
+          description: 'Sent, read, replies and failures from your own numbers',
+          prompt: 'How did my WhatsApp campaigns do?',
           sendImmediately: true,
         },
         {
@@ -953,6 +953,38 @@ export function ScalePodsAiDrawer({
           description: 'Suggests how to combine email replies with WhatsApp',
           prompt: 'How should I pair email outreach with WhatsApp?',
           sendImmediately: true,
+        },
+        {
+          icon: Zap,
+          title: 'Review AI credit usage',
+          description: 'Shows current balance and free daily chat allowance',
+          prompt: 'How do AI Copilot credits work?',
+          sendImmediately: true,
+        },
+      ];
+    }
+    if (pageContext.pathname?.startsWith('/dashboard/crm') || pageContext.pathname?.startsWith('/dashboard/outreach')) {
+      return [
+        {
+          icon: Activity,
+          title: 'Move someone to a stage',
+          description: 'Shows a card first, then updates the CRM',
+          prompt: 'Move this person to meeting booked: ',
+          sendImmediately: false,
+        },
+        {
+          icon: Search,
+          title: 'Find a person',
+          description: 'By name, company, email or phone number',
+          prompt: 'Find in my leads: ',
+          sendImmediately: false,
+        },
+        {
+          icon: Send,
+          title: 'Prepare an outreach',
+          description: 'Email and WhatsApp together, saved as a draft',
+          prompt: 'Prepare an email and WhatsApp outreach for the lead list ',
+          sendImmediately: false,
         },
         {
           icon: Zap,
@@ -1464,7 +1496,7 @@ export function ScalePodsAiDrawer({
                       }}
                       onDecision={handleDecision}
                       onEditAction={(pa) => {
-                        setInput(`Update the staged "${pa.name || pa.campaign_name || pa.type}" action: `);
+                        setInput(`Update the staged "${pa.entity_label || pa.name || pa.campaign_name || pa.type}" action: `);
                         composerInputRef.current?.focus();
                       }}
                       onFeedback={handleFeedback}

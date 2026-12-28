@@ -15,13 +15,21 @@ import {
   Power,
   Brain,
 } from 'lucide-react';
+import { FaWhatsapp } from 'react-icons/fa';
+import { usePersistentState } from '@/lib/saas/store';
+import { BUSINESS_PROFILE_KEY, type BusinessSharing } from '@/lib/ai/business-profile';
 import { WorkspaceAiSettings, DEFAULT_AI_SETTINGS } from '@/lib/email/ai-settings-defaults';
 import { Slider, Select } from '@/components/email/ui';
 import { ScalePodsOrbitalLoader, ScalePodsStatusBeacon } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
 import { AiMark } from '@/components/platform/ai-mark';
 
-export default function SupabaseAiSettingsView() {
+/**
+ * The AI copilot's settings for the whole app (/dashboard/copilot): 'business' is the profile email and
+ * WhatsApp share, 'email' is how email replies are sorted and answered. It stays mounted while another
+ * tab is open, so unsaved changes aren't lost; `part` null hides it.
+ */
+export default function SupabaseAiSettingsView({ part }: { part: 'business' | 'email' | null }) {
   const [settings, setSettings] = useState<WorkspaceAiSettings>({
     workspace_id: '',
     ...DEFAULT_AI_SETTINGS,
@@ -39,6 +47,11 @@ export default function SupabaseAiSettingsView() {
   // last saved copies, so the save bar knows what changed
   const [savedSettings, setSavedSettings] = useState<string>('');
   const [savedMemory, setSavedMemory] = useState<string>('');
+  // whether WhatsApp uses the business profile; null until the team has saved this page once
+  const [sharing, patchSharing, , sharingLoaded] = usePersistentState<BusinessSharing>(BUSINESS_PROFILE_KEY, { whatsapp: null });
+  const [shareDraft, setShareDraft] = useState<boolean | null>(null);
+  const shareWithWhatsApp = shareDraft ?? sharing.whatsapp ?? true;
+  const sharingDirty = sharingLoaded && shareWithWhatsApp !== sharing.whatsapp;
 
   // Load settings & workspace AI memory on mount
   useEffect(() => {
@@ -200,7 +213,9 @@ export default function SupabaseAiSettingsView() {
 
   const settingsDirty = savedSettings !== '' && settingsKey(settings) !== savedSettings;
   const memoryDirty = savedMemory !== '' && JSON.stringify(memoryForm) !== savedMemory;
-  const anyDirty = settingsDirty || memoryDirty;
+  // a never-saved sharing choice can be saved, but isn't an edit they made
+  const edited = settingsDirty || memoryDirty || (shareDraft !== null && shareDraft !== sharing.whatsapp);
+  const anyDirty = edited || sharingDirty;
   const savingAny = isSaving || isSavingMemory;
 
   const handleSaveAll = async () => {
@@ -208,10 +223,22 @@ export default function SupabaseAiSettingsView() {
       const ok = await handleSave();
       if (!ok) return;
     }
-    if (memoryDirty) await handleSaveMemory();
+    if (memoryDirty) {
+      const ok = await handleSaveMemory();
+      if (!ok) return;
+    }
+    if (sharingDirty) {
+      patchSharing({ whatsapp: shareWithWhatsApp });
+      setShareDraft(null);
+      if (!settingsDirty && !memoryDirty) {
+        setToast({ type: 'success', message: shareWithWhatsApp ? 'WhatsApp now uses your business profile.' : 'WhatsApp keeps its own settings only.' });
+        setTimeout(() => setToast(null), 4000);
+      }
+    }
   };
 
   if (isLoading) {
+    if (!part) return null;
     return (
       <div className="p-12 flex items-center justify-center">
         <ScalePodsOrbitalLoader
@@ -249,55 +276,45 @@ export default function SupabaseAiSettingsView() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[880px] space-y-5 pb-10 pt-1 text-fg">
-      {/* Header */}
-      <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
-            <AiMark className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="text-[17px] font-semibold tracking-tight text-fg">AI copilot</h1>
-            <p className="mt-0.5 max-w-xl text-[12.5px] leading-relaxed text-fg-3">
-              Tell the AI about your business, choose how it sorts replies, and decide how much it may answer on its own.
-            </p>
+    <div className="mx-auto w-full max-w-[880px] space-y-5 pb-10 pt-1 text-fg" hidden={!part}>
+      {part === 'email' && (
+        <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+              <AiMark className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold tracking-tight text-fg">Email replies</h2>
+              <p className="mt-0.5 max-w-xl text-[12.5px] leading-relaxed text-fg-3">
+                How the AI sorts email replies and how much it may answer on its own.
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${
-              isCopilotActive ? 'border-transparent bg-success/10 text-success' : 'border-line bg-surface-2 text-fg-3'
-            }`}
-          >
-            <ScalePodsStatusBeacon active={isCopilotActive} color={isCopilotActive ? 'emerald' : 'zinc'} />
-            {isCopilotActive ? 'On' : 'Off'}
-          </span>
-          <button
-            type="button"
-            onClick={handleToggleCopilotActive}
-            disabled={savingAny}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
-              isCopilotActive
-                ? 'border-line bg-surface-2 text-fg-2 hover:border-warning/40 hover:text-warning'
-                : 'border-transparent bg-success/15 text-success hover:bg-success/25'
-            }`}
-          >
-            <Power className="h-3.5 w-3.5" />
-            {isCopilotActive ? 'Turn off' : 'Turn on'}
-          </button>
-          {anyDirty && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${
+                isCopilotActive ? 'border-transparent bg-success/10 text-success' : 'border-line bg-surface-2 text-fg-3'
+              }`}
+            >
+              <ScalePodsStatusBeacon active={isCopilotActive} color={isCopilotActive ? 'emerald' : 'zinc'} />
+              {isCopilotActive ? 'On' : 'Off'}
+            </span>
             <button
               type="button"
-              onClick={() => void handleSaveAll()}
+              onClick={handleToggleCopilotActive}
               disabled={savingAny}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-solid px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-solid-hover disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                isCopilotActive
+                  ? 'border-line bg-surface-2 text-fg-2 hover:border-warning/40 hover:text-warning'
+                  : 'border-transparent bg-success/15 text-success hover:bg-success/25'
+              }`}
             >
-              {savingAny ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              Save changes
+              <Power className="h-3.5 w-3.5" />
+              {isCopilotActive ? 'Turn off' : 'Turn on'}
             </button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
 
       {toast && (
         <div
@@ -313,7 +330,8 @@ export default function SupabaseAiSettingsView() {
 
       <form onSubmit={(e) => { e.preventDefault(); void handleSaveAll(); }} className="space-y-5">
         {/* Brand voice */}
-        <Section icon={Building2} tone="brand" title="Brand voice and offer" description="Used in every reply the AI drafts.">
+        {part === 'business' && (
+        <Section icon={Building2} tone="brand" title="Your business" description="Used by the AI in email replies, WhatsApp and the sidebar assistant.">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Company name">
               <input
@@ -356,8 +374,44 @@ export default function SupabaseAiSettingsView() {
             </Field>
           </div>
         </Section>
+        )}
+
+        {part === 'business' && (
+        <Section
+          icon={FaWhatsapp}
+          tone="success"
+          title="Use on WhatsApp too"
+          description="WhatsApp takes these only where its own field is empty. What you filled in there stays."
+          action={
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <span className="text-xs font-medium text-fg-2">{shareWithWhatsApp ? 'On' : 'Off'}</span>
+              <input
+                type="checkbox"
+                aria-label="Use the business profile on WhatsApp too"
+                checked={shareWithWhatsApp}
+                disabled={!sharingLoaded}
+                onChange={(e) => setShareDraft(e.target.checked)}
+                className="peer sr-only"
+              />
+              <span className="relative h-5 w-9 rounded-full bg-surface-3 transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-brand-solid peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-brand/50" />
+            </label>
+          }
+        >
+          <ul className="list-disc space-y-1 pl-5 text-[12px] leading-relaxed text-fg-3">
+            <li>Company name and booking link go into WhatsApp replies and campaign lines.</li>
+            <li>Offer and business description are used when &ldquo;About your company&rdquo; on WhatsApp is empty.</li>
+            <li>Tone is used until you pick a tone on the WhatsApp replies tab.</li>
+          </ul>
+          {sharingLoaded && sharing.whatsapp === null && (
+            <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-[12px] text-warning">
+              WhatsApp doesn&apos;t use this yet. Press Save changes to start.
+            </p>
+          )}
+        </Section>
+        )}
 
         {/* Auto-triage */}
+        {part === 'email' && (
         <Section
           icon={Sliders}
           tone="success"
@@ -400,8 +454,10 @@ export default function SupabaseAiSettingsView() {
             </div>
           </div>
         </Section>
+        )}
 
         {/* Reply mode */}
+        {part === 'email' && (
         <Section icon={Bot} tone="violet" title="Reply mode" description="How much the AI may answer on its own.">
           <div role="radiogroup" aria-label="Reply mode" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {modes.map((m) => {
@@ -470,13 +526,15 @@ export default function SupabaseAiSettingsView() {
             </div>
           )}
         </Section>
+        )}
 
         {/* Business memory */}
+        {part === 'business' && (
         <Section
           icon={Brain}
           tone="brand"
           title="Business memory"
-          description="Used when the AI writes new sequence copy. It never changes templates you pasted yourself."
+          description="Used when the AI writes new campaign copy. It never changes templates you pasted yourself."
         >
           <div className="space-y-4">
             <Field label="Business description">
@@ -519,11 +577,12 @@ export default function SupabaseAiSettingsView() {
             </div>
           </div>
         </Section>
+        )}
 
         {/* One save bar for the whole page */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
           <span className="text-xs text-fg-3">
-            {anyDirty ? 'You have unsaved changes.' : 'All changes saved.'}
+            {edited ? 'You have unsaved changes.' : anyDirty ? 'Press Save to use these on WhatsApp too.' : 'All changes saved.'}
           </span>
           <button
             type="submit"

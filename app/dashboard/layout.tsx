@@ -69,7 +69,6 @@ const GROUPS: NavGroup[] = [
             { title: "Unibox", href: "/dashboard/email?tab=unibox", icon: Inbox },
             { title: "Reports", href: "/dashboard/email?tab=reports", icon: BarChart2 },
             { title: "AI agents", href: "/dashboard/email?tab=agents", icon: Bot },
-            { title: "AI copilot", href: "/dashboard/email?tab=ai-settings", icon: Sparkles },
             { title: "Email settings", href: "/dashboard/email?tab=settings", icon: Settings2 },
         ],
     },
@@ -90,6 +89,8 @@ const GROUPS: NavGroup[] = [
 ];
 
 const WORKSPACE: NavItem[] = [
+    // one AI copilot for email and WhatsApp
+    { title: "AI copilot", href: "/dashboard/copilot", icon: Sparkles },
     { title: "Credentials", href: "/dashboard/credentials", icon: KeyRound },
     { title: "Billing", href: "/dashboard/billing", icon: CreditCard },
     { title: "Settings", href: "/dashboard/settings", icon: Settings },
