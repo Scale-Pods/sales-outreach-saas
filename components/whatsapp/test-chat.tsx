@@ -12,7 +12,7 @@ import { CreditCoin } from "@/components/platform/credit-coin";
  */
 type Lead = { id: string; first_name: string | null; last_name: string | null; company: string | null };
 type Info = { credits_left: number | null; limits: { person: number; replies: number; test: number } };
-type Result = { outcome: string; note: string; reply: string | null; rule: string | null; sources: string[]; lead: string; credits: number; tests_left: number; credits_left: number | null };
+type Result = { outcome: string; note: string; reply: string | null; rule: string | null; sources: string[]; lead: string; credits: number; saved: boolean; tests_left: number; credits_left: number | null };
 type Line = { from: "customer" | "business"; text: string } | { from: "note"; result: Result };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -30,6 +30,7 @@ export function TestChat({ config }: { config: AiConfig }) {
     const [text, setText] = useState("");
     const [leads, setLeads] = useState<Lead[]>([]);
     const [leadId, setLeadId] = useState("");
+    const [attachment, setAttachment] = useState("");
     const [info, setInfo] = useState<Info | null>(null);
     const [busy, setBusy] = useState(false);
     const list = useRef<HTMLDivElement>(null);
@@ -55,7 +56,7 @@ export function TestChat({ config }: { config: AiConfig }) {
     }, []);
 
     const send = async () => {
-        const message = text.trim();
+        const message = attachment === "voice note" ? "Sent a voice note" : text.trim();
         if (!message || busy) return;
         const at = round.current;
         const next: Line[] = [...lines, { from: "customer", text: message }];
@@ -64,10 +65,11 @@ export function TestChat({ config }: { config: AiConfig }) {
         setBusy(true);
         try {
             const messages = next.flatMap((l) => (l.from === "note" ? [] : [{ from: l.from, text: l.text }])).slice(-12);
-            const result = await api<Result>("/api/whatsapp/ai-test", { method: "POST", body: JSON.stringify({ messages, lead_id: leadId || null, config }) });
+            const result = await api<Result>("/api/whatsapp/ai-test", { method: "POST", body: JSON.stringify({ messages, lead_id: leadId || null, config, attachment: attachment || null }) });
             if (round.current !== at) return;
             setLines([...next, ...(result.reply ? [{ from: "business" as const, text: result.reply }] : []), { from: "note", result }]);
             setInfo((i) => (i ? { ...i, credits_left: result.credits_left } : i));
+            setAttachment("");
         } catch (e: any) {
             if (round.current !== at) return;
             setLines(lines);
@@ -135,16 +137,27 @@ export function TestChat({ config }: { config: AiConfig }) {
                 )}
                 {busy && <p className="text-[12px] text-fg-3">The AI is thinking…</p>}
             </div>
+            {lines.some((l) => l.from === "note" && !l.result.saved) && (
+                <p className="border-t border-tint/[0.08] px-4 py-2.5 text-[12px] text-amber-500 sm:px-5">These settings were never saved, so real chats get no AI reply yet. Save to switch them on.</p>
+            )}
             <div className="flex gap-2 border-t border-tint/[0.08] px-4 py-3 sm:px-5">
+                <Select
+                    aria-label="Send as"
+                    className="w-[130px] shrink-0"
+                    value={attachment}
+                    onChange={(e) => setAttachment(e.target.value)}
+                    options={[{ value: "", label: "Text" }, { value: "photo", label: "With a photo" }, { value: "file", label: "With a file" }, { value: "voice note", label: "Voice note" }]}
+                />
                 <Input
-                    value={text}
+                    value={attachment === "voice note" ? "" : text}
+                    disabled={attachment === "voice note"}
                     maxLength={1000}
-                    placeholder="Write as the customer"
+                    placeholder={attachment === "voice note" ? "A voice note has no words" : "Write as the customer"}
                     aria-label="Write as the customer"
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void send()}
                 />
-                <Button variant="primary" icon={Send} loading={busy} disabled={busy || !text.trim()} onClick={send}>
+                <Button variant="primary" icon={Send} loading={busy} disabled={busy || (!text.trim() && attachment !== "voice note")} onClick={send}>
                     Send
                 </Button>
             </div>

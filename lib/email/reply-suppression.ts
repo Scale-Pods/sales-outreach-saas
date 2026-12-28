@@ -53,7 +53,8 @@ const EXPLICIT_OPTOUT_PATTERNS: RegExp[] = [
   /\bdo\s+not\s+(?:email|contact|message)\s+(?:me|us)\b/i,
   /\bdon'?t\s+(?:email|contact|message)\s+(?:me|us)\b/i,
   /\bno\s+more\s+emails?\b/i,
-  /\bplease\s+stop\b/i,
+  // "please stop by our office" is an invitation, not an opt-out
+  /\bplease\s+stop\b(?!\s+(?:by|over|in|at)\b)/i,
   // Spanish
   /\bdar(?:me)?\s+de\s+baja\b/i,
   /\bcancelar\s+suscripci[oó]n\b/i,

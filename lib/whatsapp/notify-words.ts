@@ -1,5 +1,6 @@
 /** Sorting a reply by its words alone: free, used when no model could be asked. Pure. */
 import { INTENT_HINTS } from "@/lib/saas/reply-triggers";
+import { hasAnyPhrase } from "@/lib/agents/phrases";
 import type { NotificationCategoryKey } from "@/lib/email/notification-recipients";
 
 export type ReplyAlertSubtype = "positive" | "callback" | "meeting" | "question" | "negative" | "ooo";
@@ -22,7 +23,7 @@ export function classifyReply(
     const custom = keywords.split(",").map((k) => k.trim().toLowerCase()).filter(Boolean);
     const hit = custom.find((k) => lower.includes(k));
     if (hit) return { category: "positive", subtype: "positive", matched: hit };
-    const has = (intent: string) => (INTENT_HINTS[intent] ?? []).some((k) => k !== "?" && lower.includes(k));
+    const has = (intent: string) => hasAnyPhrase(lower, (INTENT_HINTS[intent] ?? []).filter((k) => k !== "?"));
     if (NEGATIVE.some(has)) return { category: "negative", subtype: "negative", matched: null };
     if (has("ooo")) return { category: "ooo", subtype: "ooo", matched: null };
     if (CALLBACK_HINTS.some((k) => lower.includes(k))) return { category: "positive", subtype: "callback", matched: null };
