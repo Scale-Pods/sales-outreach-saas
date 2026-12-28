@@ -643,8 +643,11 @@ Taking over pauses the AI and campaign messages for that person, for a number of
 ## Files
 Photos up to 5 MB, video and audio up to 16 MB, documents (PDF, Word, Excel, PowerPoint, text) up to 50 MB. Files only go inside the 24-hour window.
 
+## Find a chat
+Search by number, name, company, e-mail or a word in a message. Use the **All**, **Waiting** and **Interested** tabs, **Filters** (reply tag, campaign, 24-hour window, suggested reply, person, label, number) and the sort menu. **Clear** resets them. **Details** on an open chat shows the lead and campaigns.
+
 ## Team tools
-Assign a chat, add labels, write notes only your team sees, save replies you send often, and filter by "Waiting for a reply".
+Assign a chat, add labels, write notes only your team sees and save replies you send often.
 
 ## Replies not showing?
 Check the number in ${CONNECTION}. If it says **Needs attention**, press **Repair**.`),

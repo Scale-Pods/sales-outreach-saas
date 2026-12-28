@@ -86,7 +86,7 @@ export function WhatsAppOverview() {
     const [tick, setTick] = useState(0);
     const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
     const stats = useJson<Answer>(`/api/whatsapp/analytics?${query}&tz=${encodeURIComponent(tz)}`, tick);
-    const chats = useJson<{ conversations: Chat[] }>("/api/whatsapp/conversations", tick);
+    const chats = useJson<{ conversations: Chat[] }>("/api/whatsapp/conversations?attention=1&limit=200", tick);
     const campaigns = useJson<{ campaigns: Campaign[] }>("/api/whatsapp/campaigns", tick);
     const latest = useJson<Recent>("/api/channels/whatsapp?view=overview", tick);
     const refresh = useCallback(() => setTick((t) => t + 1), []);

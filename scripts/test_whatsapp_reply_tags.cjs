@@ -34,6 +34,8 @@ const get = (row, col) => col.startsWith('meta->>') ? row.meta?.[col.slice(7)] :
 function rest(url, init) {
   const u = new URL(url);
   const name = u.pathname.split('/').pop();
+  // the chat list's own table: as before its database script, so the list is read from the messages
+  if (name === 'whatsapp_chat_summaries' && !tables[name]) return new Response(JSON.stringify({ code: 'PGRST205', message: 'no such table' }), { status: 404 });
   const rows = (tables[name] ||= []);
   const method = init?.method || 'GET';
   const body = init?.body ? JSON.parse(init.body) : null;
@@ -69,7 +71,7 @@ function rest(url, init) {
     out = rows.filter(match);
     const order = u.searchParams.get('order');
     if (order) {
-      const [col, dir] = order.split('.');
+      const [col, dir] = order.split(',')[0].split('.');
       out = [...out].sort((a, b) => String(a[col]).localeCompare(String(b[col])) * (dir === 'desc' ? -1 : 1));
     }
     const select = u.searchParams.get('select') || '';

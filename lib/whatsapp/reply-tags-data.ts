@@ -4,6 +4,7 @@
  * needs 20270122_whatsapp_reply_tags.sql; before it runs tags still show and `ready` is false.
  */
 import { db, eq, SupabaseError } from "@/lib/supabase/admin";
+import { pages } from "@/lib/supabase/pages";
 import { REPLY_GROUPS, looksAutomatic, type ReplyGroup, type SortedReply } from "./reply-groups";
 import { chatTag, type ChatTag, type ManualTag, type ReplyTag, type SortedIn } from "./reply-tags";
 
@@ -21,19 +22,12 @@ const inList = (values: string[]) => `in.(${values.map((v) => `"${encodeURICompo
 
 type ReplyRow = { contact: string; sent_at: string; body: string | null; reply: SortedReply | null };
 
-async function sortedReplies(workspaceId: string, contacts: string[]): Promise<Map<string, SortedIn[]>> {
-    const pages = await Promise.all(
-        // small groups, so one request's row limit can't cut off a quiet chat's replies
-        chunks(contacts, 50).map((some) =>
-            db
-                .get<ReplyRow[]>(
-                    `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.inbound&contact=${inList(some)}&meta->reply=not.is.null&select=contact,sent_at,body,reply:meta->reply&order=sent_at.desc&limit=1000`,
-                )
-                .catch(() => [] as ReplyRow[]),
-        ),
-    );
+const REPLY_COLS = "select=contact,sent_at,body,reply:meta->reply";
+const inboundSorted = (workspaceId: string) => `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.inbound&meta->reply=not.is.null`;
+
+function byContact(rows: ReplyRow[]): Map<string, SortedIn[]> {
     const out = new Map<string, SortedIn[]>();
-    for (const r of pages.flat()) {
+    for (const r of rows) {
         let group = r.reply?.group as ReplyGroup;
         if (!REPLY_GROUPS.includes(group)) continue;
         // a phone's own message is kept as "auto" when it arrives: an away one reads as out of office
@@ -43,6 +37,40 @@ async function sortedReplies(workspaceId: string, contacts: string[]): Promise<M
         out.set(r.contact, list);
     }
     return out;
+}
+
+async function sortedReplies(workspaceId: string, contacts: string[]): Promise<Map<string, SortedIn[]>> {
+    const found = await Promise.all(
+        // small groups, so one request's row limit can't cut off a quiet chat's replies
+        chunks(contacts, 50).map((some) =>
+            db
+                .get<ReplyRow[]>(`${inboundSorted(workspaceId)}&contact=${inList(some)}&${REPLY_COLS}&order=sent_at.desc&limit=1000`)
+                .catch(() => [] as ReplyRow[]),
+        ),
+    );
+    return byContact(found.flat());
+}
+
+/**
+ * Every chat's tag at once, for filtering and counting the whole list: reads all sorted replies, all
+ * corrections and the blocklist page by page instead of asking chat by chat.
+ */
+export async function allReplyTags(workspaceId: string): Promise<(contact: string) => ChatTag> {
+    const [replies, manual, blocked] = await Promise.all([
+        pages<ReplyRow>(`${inboundSorted(workspaceId)}&${REPLY_COLS}&order=sent_at.desc,id.desc`, 30)
+            .then((p) => byContact(p.rows))
+            .catch(() => new Map<string, SortedIn[]>()),
+        pages<{ contact: string; reply_tag: ReplyTag; reply_tag_at: string }>(`whatsapp_chats?workspace_id=${eq(workspaceId)}&reply_tag=not.is.null&select=contact,reply_tag,reply_tag_at&order=contact.asc`)
+            .then((p) => new Map(p.rows.map((r) => [r.contact, { tag: r.reply_tag, at: r.reply_tag_at }])))
+            .catch((e) => {
+                if (!notSetUp(e)) throw e;
+                return new Map<string, ManualTag>();
+            }),
+        pages<{ value: string }>(`global_blocklist?workspace_id=${eq(workspaceId)}&type=eq.phone&resubscribed_at=is.null&select=value&order=value.asc`)
+            .then((p) => new Set(p.rows.map((r) => r.value)))
+            .catch(() => new Set<string>()),
+    ]);
+    return (contact) => chatTag({ replies: replies.get(contact) ?? [], manual: manual.get(contact), optedOut: blocked.has(contact) });
 }
 
 async function manualTags(workspaceId: string, contacts: string[]): Promise<{ ready: boolean; tags: Map<string, ManualTag> }> {

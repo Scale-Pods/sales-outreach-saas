@@ -19,7 +19,7 @@ begin
     if owner is null then
         raise exception 'Put your test workspace id on the "ws uuid" line first.';
     end if;
-    if exists (select 1 from public.channel_messages where workspace_id = ws and channel = 'whatsapp' and coalesce(meta ->> 'seed', '') <> 'reply_tags') then
+    if exists (select 1 from public.channel_messages where workspace_id = ws and channel = 'whatsapp' and coalesce(meta ->> 'seed', '') not in ('reply_tags', 'chat_list')) then
         raise exception 'This workspace already has WhatsApp messages, so it may be live. Use an empty test workspace.';
     end if;
     if exists (select 1 from public.channel_messages where workspace_id = ws and meta ->> 'seed' = 'reply_tags') then
