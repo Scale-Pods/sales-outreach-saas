@@ -15,6 +15,9 @@ type IconType = ComponentType<any>;
 
 /* ───────────────────────── Layout ───────────────────────── */
 
+/** For working screens (tables, editors, boards) that should use the whole window. */
+export const WIDE = "max-w-[1800px]";
+
 export function Page({ children, width = "max-w-6xl" }: { children: ReactNode; width?: string }) {
     return <div className={cx("mx-auto w-full space-y-6 pb-12 sp-rise", width)}>{children}</div>;
 }

@@ -36,7 +36,7 @@ export function WhatsAppEditor({ campaignId, onExit, onSaved, onAddLeads, onDirt
         );
     if (!loaded) return <p className="py-24 text-center text-sm text-fg-3">Opening the WhatsApp editor…</p>;
     return (
-        <div className="wa-editor-frame mx-auto w-full max-w-7xl">
+        <div className="wa-editor-frame w-full">
             <CampaignEditor draft={toDraft(loaded.campaign)} templates={loaded.templates} onClose={onExit} onSaved={onSaved} embedded={{ onAddLeads, onDirty }} />
         </div>
     );

@@ -132,6 +132,7 @@ export function Overview({ data, busy, onOpen, onPause, onResume, onRules }: { d
                     <ChannelCard key={c.id} c={c} total={data.total} running={running} busy={busy} onOpen={() => onOpen(c.channel)} onPause={() => onPause(c.channel)} onResume={() => onResume(c.channel)} />
                 ))}
             </div>
+            <div className={hasWa ? "grid items-start gap-4 xl:grid-cols-2" : ""}>
             <Card title="Rules for the whole outreach" description="A reply or an opt-out on any channel always stops that person's follow-ups, and so does a teammate taking over. Each channel's sending days and hours are in its editor.">
                 <div className="space-y-3">
                     <div className="divide-y divide-line">
@@ -147,6 +148,7 @@ export function Overview({ data, busy, onOpen, onPause, onResume, onRules }: { d
                 </div>
             </Card>
             {hasWa && <WhatsAppGoodPractice />}
+            </div>
         </div>
     );
 }

@@ -196,7 +196,7 @@ export function OutreachDetail() {
     );
 
     return (
-        <div className="mx-auto w-full max-w-7xl space-y-3 pb-10">
+        <div className="w-full space-y-3 pb-10">
             {/* one slim bar, so the editors keep their height; it steps aside in an editor's focus view */}
             <div className="sp-outreach-bar flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button size="sm" variant="ghost" icon={ArrowLeft} href="/dashboard/outreach" aria-label="All outreaches">

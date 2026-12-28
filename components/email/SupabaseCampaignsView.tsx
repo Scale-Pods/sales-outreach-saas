@@ -4265,7 +4265,7 @@ export function SupabaseCampaignsView({
         {/* TAB: SUBSEQUENCES & OOO AUTO-RESUME                                 */}
         {/* =================================================================== */}
         {activeTab === 'subsequences' && (
-          <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter">
+          <div className="max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter">
             {/* Left: Create Subsequence Form */}
             <form
               onSubmit={handleCreateSubsequence}

@@ -636,7 +636,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                     className={cx(
                         "grid items-start gap-3 lg:min-h-[400px] lg:flex-1 lg:basis-0 lg:grid-rows-[minmax(0,1fr)] lg:items-stretch",
                         showPanel ? "lg:grid-cols-[minmax(0,1fr)_340px]" : "lg:grid-cols-[minmax(0,1fr)]",
-                        showTemplates && !locked ? (showPanel ? "xl:grid-cols-[190px_minmax(0,1fr)_390px]" : "xl:grid-cols-[190px_minmax(0,1fr)]") : showPanel ? "xl:grid-cols-[minmax(0,1fr)_390px]" : "xl:grid-cols-[minmax(0,1fr)]",
+                        showTemplates && !locked ? (showPanel ? "xl:grid-cols-[190px_minmax(0,1fr)_390px] 2xl:grid-cols-[240px_minmax(0,1fr)_440px]" : "xl:grid-cols-[190px_minmax(0,1fr)] 2xl:grid-cols-[240px_minmax(0,1fr)]") : showPanel ? "xl:grid-cols-[minmax(0,1fr)_390px] 2xl:grid-cols-[minmax(0,1fr)_440px]" : "xl:grid-cols-[minmax(0,1fr)]",
                     )}
                 >
                     <FlowCanvas

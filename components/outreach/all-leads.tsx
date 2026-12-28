@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Plus, Send, Upload, Users } from "lucide-react";
-import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, Modal, Page, PageHeader, Select, toast } from "@/components/saas/ui";
+import { Badge, Button, Callout, Checkbox, EmptyState, Field, Input, Modal, Page, PageHeader, Select, toast, WIDE } from "@/components/saas/ui";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { usePersistentState } from "@/lib/saas/store";
 import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
@@ -120,7 +120,7 @@ export function AllLeads() {
     const pageAll = rows.length > 0 && rows.every((r) => picked.has(r.id));
 
     return (
-        <Page width="max-w-7xl">
+        <Page width={WIDE}>
             <PageHeader
                 title="Leads"
                 description="Everyone in this workspace. Upload a list, pick people, and add them to a campaign or start an Outreach on email and WhatsApp together."

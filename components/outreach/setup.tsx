@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, PenLine, RotateCcw, Upload } from "lucide-react";
-import { Button, Callout, Card, Checkbox, Field, Input, Page, PageHeader, Select, Stepper, StepperRow, TimeSelect, ToggleRow, toast } from "@/components/saas/ui";
+import { Button, Callout, Card, Checkbox, Field, Input, Page, PageHeader, Select, Stepper, StepperRow, TimeSelect, ToggleRow, toast, WIDE } from "@/components/saas/ui";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { TimezonePicker } from "@/components/email/ui/TimezonePicker";
 import { DayPicker } from "@/components/whatsapp/step-timing";
@@ -272,7 +272,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
     };
 
     return (
-        <Page width="max-w-4xl">
+        <Page width={WIDE}>
             <PageHeader title="New outreach" description="One list of leads, followed up on email, WhatsApp or both. A reply or an opt-out on either stops the rest." actions={
                 <div className="flex gap-2">
                     {(leadIds.length > 0 || step > 0) && <Button variant="ghost" icon={RotateCcw} disabled={busy} onClick={onStartOver}>Start over</Button>}
@@ -316,7 +316,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
 
             {step === 1 && (
                 <Card title="Which channels?" description="Each channel gets its own campaign, which you can also open in its own editor.">
-                    <div className="space-y-5">
+                    <div className="grid items-start gap-5 lg:grid-cols-2">
                         {channels.email && (
                             <div className="space-y-2">
                                 <Checkbox checked={useEmail} onChange={setUseEmail} label="Email" description={preview ? `${preview.email.toLocaleString()} of your leads have an email address` : undefined} />
@@ -362,13 +362,13 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
                                 )}
                             </div>
                         )}
-                        <p className="text-[12.5px] text-fg-3">Voice joins here once its developer connects it.</p>
+                        <p className="text-[12.5px] text-fg-3 lg:col-span-2">Voice joins here once its developer connects it.</p>
                     </div>
                 </Card>
             )}
 
             {step === 2 && (
-                <>
+                <div className="grid items-start gap-6 xl:grid-cols-2">
                     <Card title="When to send">
                         <div className="space-y-4">
                             <Field label="Name">
@@ -390,6 +390,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
                             </div>
                         </div>
                     </Card>
+                    <div className="space-y-6">
                     <Card title="Limits and conditions">
                         <Callout>Always on: a reply or an opt-out on any channel stops that person&apos;s follow-ups, and so does a teammate taking over the conversation.</Callout>
                         <div className="mt-1 divide-y divide-line">
@@ -407,10 +408,10 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
                             {whatsapp && <Button size="sm" href="/dashboard/whatsapp/settings">WhatsApp AI replies and alerts</Button>}
                         </div>
                     </Card>
-                </>
+                    {whatsapp && <WhatsAppGoodPractice />}
+                    </div>
+                </div>
             )}
-
-            {whatsapp && step === 2 && <WhatsAppGoodPractice />}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button variant="ghost" icon={ArrowLeft} disabled={step === 0 || busy} onClick={() => setStep((s) => s - 1)}>
