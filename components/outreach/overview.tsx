@@ -26,7 +26,7 @@ function Timeline({ campaigns, rules, onOpen }: { campaigns: Campaign[]; rules: 
     const days = [...new Set(lanes.flatMap((l) => l.messages.map((m) => m.day)))].sort((a, b) => a - b);
     if (!days.length) days.push(1);
     return (
-        <div className="overflow-x-auto rounded-2xl border p-4" style={{ borderColor: "var(--line)", backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
+        <div className="overflow-x-auto border-b py-4" style={{ borderColor: "var(--line)", backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
             <div className="grid min-w-max items-stretch gap-x-3 gap-y-3" style={{ gridTemplateColumns: `110px repeat(${days.length}, minmax(190px, 230px))` }}>
                 <span />
                 {days.map((d) => (
@@ -76,6 +76,7 @@ function ChannelCard({ c, total, running, busy, onOpen, onPause, onResume }: { c
     const status = c.total === 0 ? "Nobody to message" : c.status === "active" && running ? "Sending" : c.status === "completed" ? "Finished" : c.status === "draft" ? "Not started" : "Paused";
     return (
         <Card
+            flat
             title={CHANNEL_LABEL[c.channel]}
             description={`${status} · ${c.name}`}
             actions={
@@ -133,7 +134,7 @@ export function Overview({ data, busy, onOpen, onPause, onResume, onRules }: { d
                 ))}
             </div>
             <div className={hasWa ? "grid items-start gap-4 xl:grid-cols-2" : ""}>
-            <Card title="Rules for the whole outreach" description="A reply or an opt-out on any channel always stops that person's follow-ups, and so does a teammate taking over. Each channel's sending days and hours are in its editor.">
+            <Card flat className={hasWa ? undefined : "sp-rule"} title="Rules for the whole outreach" description="A reply or an opt-out on any channel always stops that person's follow-ups, and so does a teammate taking over. Each channel's sending days and hours are in its editor.">
                 <div className="space-y-3">
                     <div className="divide-y divide-line">
                         <StepperRow title="Most messages one person gets from this outreach in a day" description="Counts email and WhatsApp together. 0 means no limit." value={rules.daily_limit} min={0} max={5} disabled={busy} onChange={(daily_limit) => onRules({ ...rules, daily_limit })} />

@@ -143,8 +143,9 @@ export function WhatsAppOverview() {
                     </div>
                 )}
                 {d && nothingSent && (
-                    <Card>
+                    <Card flat>
                         <EmptyState
+                            flat
                             icon={BarChart2}
                             title="Nothing sent in these dates"
                             description="Once a campaign sends, you'll see delivery, reads and replies here. Try other dates, or start a campaign."
@@ -155,7 +156,7 @@ export function WhatsAppOverview() {
                 {d && t && !nothingSent && (
                     <div className={cx("space-y-5 transition-opacity", stats.loading && "opacity-60")}>
                         {d.truncated && <Callout tone="blue" title="Showing the newest messages">There are more messages in these dates than this page counts at once. Pick fewer days for exact numbers.</Callout>}
-                        <div className="glass grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg px-1 py-1 md:grid-cols-3 lg:grid-cols-6">
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-tint/[0.08] pb-2 md:grid-cols-3 lg:grid-cols-6">
                             <Tile label="Sent" value={n(t.sent)} now={t.sent} before={before?.sent} />
                             <Tile label="Delivered" value={pct(t.delivered, t.sent)} detail={`${n(t.delivered)} of ${n(t.sent)}`} now={t.delivered} before={before?.delivered} />
                             <Tile label="Read" value={pct(t.read, t.sent)} detail={`${n(t.read)} of ${n(t.sent)}`} now={t.read} before={before?.read} hint="Some people turn off read receipts, so the real number can be higher." />
@@ -166,7 +167,7 @@ export function WhatsAppOverview() {
                         </div>
 
                         <div className="grid gap-5 lg:grid-cols-2">
-                            <Card title="From sent to interested" description="Each bar as a share of what was sent.">
+                            <Card flat title="From sent to interested" description="Each bar as a share of what was sent.">
                                 <Funnel
                                     steps={[
                                         { label: "Sent", count: t.sent, color: "var(--v-sent)" },
@@ -177,7 +178,7 @@ export function WhatsAppOverview() {
                                     ]}
                                 />
                             </Card>
-                            <Card title="What people said" description="Each person once, by what they meant.">
+                            <Card flat title="What people said" description="Each person once, by what they meant.">
                                 {d.groups.length ? (
                                     <Bars rows={[...d.groups].sort((a, b) => b.count - a.count).slice(0, 6).map((g) => ({ key: g.group, label: REPLY_LABEL[g.group], count: g.count }))} color="var(--v-positive)" />
                                 ) : (
@@ -187,16 +188,16 @@ export function WhatsAppOverview() {
                         </div>
 
                         <div className="grid gap-5 lg:grid-cols-2">
-                            <Card title="Messages by day">
+                            <Card flat title="Messages by day">
                                 <Trend data={d.days} series={SENDS} empty="Nothing sent on these days." />
                             </Card>
-                            <Card title="Replies by day">
+                            <Card flat title="Replies by day">
                                 <Trend data={d.days} series={REPLIES} empty="No replies on these days." />
                             </Card>
                         </div>
 
                         {d.failures.length > 0 && (
-                            <Card title="Why messages didn't arrive" description="The most common reasons Meta gave." actions={<More href="/dashboard/whatsapp/analytics">Full analytics</More>}>
+                            <Card flat className="sp-rule" title="Why messages didn't arrive" description="The most common reasons Meta gave." actions={<More href="/dashboard/whatsapp/analytics">Full analytics</More>}>
                                 <Bars rows={d.failures.slice(0, 3).map((f) => ({ key: `${f.category}:${f.reason}`, label: f.reason, note: f.guidance, count: f.count }))} color="var(--v-failed)" />
                             </Card>
                         )}
@@ -205,6 +206,7 @@ export function WhatsAppOverview() {
 
                 <div className="grid gap-5 lg:grid-cols-2">
                     <Card
+                        flat
                         title={waiting.length ? `Waiting for a reply · ${waiting.length}` : "Waiting for a reply"}
                         description={drafts ? `${drafts} AI ${drafts === 1 ? "reply is" : "replies are"} ready for you to check.` : "Chats where the last word is theirs."}
                         actions={<More href="/dashboard/whatsapp/messages">All conversations</More>}
@@ -229,11 +231,11 @@ export function WhatsAppOverview() {
                                 ))}
                             </ul>
                         ) : (
-                            <EmptyState icon={MessageSquare} title="You're caught up" description="New replies from your leads will show here." />
+                            <EmptyState flat icon={MessageSquare} title="You're caught up" description="New replies from your leads will show here." />
                         )}
                     </Card>
 
-                    <Card title="Campaigns" description={list.length ? `${running} running of ${list.length}.` : "Your WhatsApp sequences."} actions={<More href="/dashboard/whatsapp/campaigns">All campaigns</More>}>
+                    <Card flat title="Campaigns" description={list.length ? `${running} running of ${list.length}.` : "Your WhatsApp sequences."} actions={<More href="/dashboard/whatsapp/campaigns">All campaigns</More>}>
                         {!campaigns.data && !campaigns.error ? (
                             <Placeholder className="h-[120px]" />
                         ) : list.length ? (
@@ -266,18 +268,18 @@ export function WhatsAppOverview() {
                                 })}
                             </ul>
                         ) : (
-                            <EmptyState icon={Send} title="No campaigns yet" description="Create one, add leads with a WhatsApp number, then start it." />
+                            <EmptyState flat icon={Send} title="No campaigns yet" description="Create one, add leads with a WhatsApp number, then start it." />
                         )}
                     </Card>
                 </div>
 
-                <Card title="Latest messages" actions={<More href="/dashboard/whatsapp/messages">See all</More>}>
+                <Card flat className="sp-rule" title="Latest messages" actions={<More href="/dashboard/whatsapp/messages">See all</More>}>
                     {!latest.data && !latest.error ? (
                         <Placeholder className="h-[120px]" />
                     ) : latest.data?.recent.length ? (
                         <MessageList items={latest.data.recent} />
                     ) : (
-                        <EmptyState icon={Inbox} title="Nothing here yet" description="Sent messages and replies will appear here." />
+                        <EmptyState flat icon={Inbox} title="Nothing here yet" description="Sent messages and replies will appear here." />
                     )}
                 </Card>
             </div>

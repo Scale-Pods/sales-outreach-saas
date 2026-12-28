@@ -72,7 +72,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
   };
 
   return (
-    <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+    <section className="border-t border-line pt-4 space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="text-xs font-semibold text-fg">Test your agent</div>
@@ -85,7 +85,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
         </button>
       </div>
 
-      <div className="max-h-96 min-h-24 overflow-y-auto space-y-2 rounded-lg bg-canvas border border-tint/[0.06] p-2.5" aria-live="polite">
+      <div className="max-h-96 min-h-24 overflow-y-auto space-y-2 border-y border-line py-2.5" aria-live="polite">
         {!lines.length && <p className="py-6 text-center text-[11px] text-fg-3">Try “How much does it cost?” or “Please stop emailing me”.</p>}
         {lines.map((l, i) =>
           l.from === 'note' ? (

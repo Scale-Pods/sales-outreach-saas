@@ -833,7 +833,7 @@ function DashboardContent() {
 
   return (
     <EmailGuideProvider onNavigateTab={navigateToTab}>
-      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-clip ${activeTab === 'unibox' ? 'lg:rounded-none lg:border-0' : ''}`}>
+      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex overflow-clip`}>
       {/* Navigation lives in the dashboard sidebar (Email group); see app/dashboard/layout.tsx */}
       {/* ======================================================== */}
       {/* 2. MAIN APP CONTENT CONTAINER                            */}
@@ -848,7 +848,7 @@ function DashboardContent() {
         {headerSlot ? (
           createPortal(headerContent, headerSlot)
         ) : (
-          <header className={`${activeTab === 'unibox' ? 'h-12' : 'h-14'} border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 relative z-30`}>
+          <header className={`${activeTab === 'unibox' ? 'h-12' : 'h-14'} border-b border-line bg-canvas flex items-center justify-between shrink-0 relative z-30`}>
             {headerContent}
           </header>
         )}
@@ -893,7 +893,7 @@ function DashboardContent() {
 
         {/* Floating Toast Notification */}
         {notification && (
-          <div className="px-6 pt-4">
+          <div className="pt-4">
             <div
               role="status"
               aria-live="polite"
@@ -922,15 +922,15 @@ function DashboardContent() {
         )}
 
         {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
-        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0 p-2 sm:p-3 lg:p-0' : 'p-4 sm:p-6 pb-24'}`}>
+        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0' : 'pt-5 pb-24'}`}>
           {deepLinkWorkspaceState === 'switching' ? (
-            <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
+            <div className="max-w-lg mx-auto my-12 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin text-primary mx-auto" />
               <p className="text-sm font-medium text-fg">Switching to workspace...</p>
               <p className="text-xs text-fg-3">Aligning your active workspace before opening this conversation.</p>
             </div>
           ) : deepLinkWorkspaceState === 'no_access' ? (
-            <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
+            <div className="max-w-lg mx-auto my-12 text-center space-y-3">
               <Shield className="h-6 w-6 text-danger mx-auto" />
               <p className="text-sm font-semibold text-fg">No access to workspace</p>
               <p className="text-xs text-fg-3">
@@ -1092,7 +1092,7 @@ export default function EmailApp() {
   return (
     <Suspense
       fallback={
-        <div className="email-app bg-canvas p-6 rounded-2xl">
+        <div className="email-app bg-canvas">
           <DynamicSkeleton />
         </div>
       }

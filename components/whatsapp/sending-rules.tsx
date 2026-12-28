@@ -25,7 +25,7 @@ export function SendingRulesCard() {
         toast("Couldn't save", { description: j?.error || "Try again.", tone: "error" });
     };
     return (
-        <Card title="Sending rules" description="They protect your number from being limited by WhatsApp.">
+        <Card flat title="Sending rules" description="They protect your number from being limited by WhatsApp.">
             <div className="space-y-3">
                 <ToggleRow
                     title="Ease off when WhatsApp rates a number poorly"

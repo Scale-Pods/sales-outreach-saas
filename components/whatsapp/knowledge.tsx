@@ -39,6 +39,7 @@ export function WhatsAppKnowledge({ accent }: { accent: string }) {
                 {chars > 6500 ? " For each reply it reads only the parts that match the customer's message." : ""}
             </p>
             <Tabs
+                variant="line"
                 value={tab}
                 onChange={setTab}
                 tabs={[
@@ -50,7 +51,7 @@ export function WhatsAppKnowledge({ accent }: { accent: string }) {
             {tab === "docs" && <Documents docs={docs} note={note} accent={accent} onChange={load} />}
             {tab === "faqs" && <WhatsAppFaqPanel kb={kb} patch={patch} />}
             {tab === "brief" && (
-                <Card title="About your company" description="Who you are, what you sell, who you sell to and what you never promise. The AI always reads this first.">
+                <Card flat title="About your company" description="Who you are, what you sell, who you sell to and what you never promise. The AI always reads this first.">
                     <Textarea
                         rows={10}
                         value={kb.companyBrief}
@@ -102,6 +103,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
 
     return (
         <Card
+            flat
             title="Documents"
             description="Price lists, product sheets, case studies and policies."
             actions={
@@ -155,7 +157,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
                 {docs === null ? (
                     <p className="text-[13px] text-fg-3">Loading…</p>
                 ) : docs.length === 0 ? (
-                    <EmptyState icon={FileText} title="No documents yet" description="Add the facts you want the AI to answer from." />
+                    <EmptyState flat icon={FileText} title="No documents yet" description="Add the facts you want the AI to answer from." />
                 ) : (
                     docs.map((d) => (
                         <div key={d.id} className="flex items-start gap-3 py-3">

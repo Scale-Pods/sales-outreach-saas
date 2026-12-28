@@ -150,6 +150,34 @@ select.sp-input option { background: rgb(var(--surface)); color: rgb(var(--fg));
 .sp-tab:hover { color: rgb(var(--fg)); }
 .sp-tab[data-active="true"] { color: rgb(var(--fg)); background: rgb(var(--surface)); box-shadow: var(--shadow-sm); }
 
+/* ─── Underline tabs: a hairline, with a bar under the chosen tab ─── */
+.sp-tabs-line {
+    position: relative;
+    display: flex;
+    gap: 22px;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    box-shadow: inset 0 -1px 0 var(--line);
+}
+.sp-tabs-line::-webkit-scrollbar { display: none; }
+.sp-tabs-line .sp-tab {
+    flex-shrink: 0;
+    height: 40px;
+    padding: 0 1px;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    font-size: 13px;
+}
+.sp-tabs-line .sp-tab[data-active="true"] { background: none; box-shadow: none; border-bottom-color: rgb(var(--brand)); }
+.sp-tabs-line .sp-tab:focus-visible { outline: 2px solid rgb(var(--brand)); outline-offset: -2px; }
+
+/* ─── Flat sections: no box, a hairline between one and the next ─── */
+.sp-section ~ .sp-section,
+.grid > .sp-section,
+.sp-rule { border-top: 1px solid var(--line); padding-top: 20px; }
+
 /* ─── Typography helpers ─── */
 .sp-label { display: block; font-size: 12.5px; font-weight: 500; color: rgb(var(--fg-2)); margin-bottom: 6px; }
 .sp-hint { font-size: 12px; color: rgb(var(--fg-3)); margin-top: 6px; line-height: 1.5; }

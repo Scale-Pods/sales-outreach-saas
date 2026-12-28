@@ -199,8 +199,8 @@ export function SupabaseBlocklistView({
         </button>
       </div>
 
-      {/* Add New Suppression Card */}
-      <div>
+      {/* Add to the blocklist */}
+      <div className="border-t border-line pt-5">
         <form onSubmit={handleAdd} className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
             <div className="sm:flex-1 sm:min-w-[240px]">
@@ -287,14 +287,14 @@ export function SupabaseBlocklistView({
       </div>
 
       {/* Blocklist Table */}
-      <div className="bg-surface border border-line rounded-xl overflow-hidden">
+      <div className="border-t border-line">
         {isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-fg-3">
             <RefreshCw className="w-5 h-5 animate-spin text-brand" />
             <span>Loading...</span>
           </div>
         ) : filteredItems.length === 0 ? (
-          <div className="py-16 text-center space-y-2">
+          <div className="py-10 text-center space-y-2">
             <Ban className="w-8 h-8 text-fg-4 mx-auto" />
             <h3 className="text-sm font-medium text-fg">No blocked entries</h3>
             <p className="text-xs text-fg-3 max-w-sm mx-auto">
@@ -307,26 +307,26 @@ export function SupabaseBlocklistView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-line bg-surface">
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                <tr className="border-b border-line">
+                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Blocked
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Type
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Added by
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Campaign
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Reason
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Date
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Actions
                   </th>
                 </tr>
@@ -334,7 +334,7 @@ export function SupabaseBlocklistView({
               <tbody className="divide-y divide-line">
                 {filteredItems.map((item) => (
                   <tr key={item.id} className="hover:bg-surface-2 transition-colors">
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-3 first:pl-0">
                       <div className="flex items-center gap-2">
                         {item.type === 'domain' ? (
                           <Globe className="w-3.5 h-3.5 text-brand shrink-0" />
@@ -347,29 +347,29 @@ export function SupabaseBlocklistView({
                       </div>
                     </td>
 
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-3 first:pl-0">
                       <span className="text-xs text-fg-2">{item.type === 'domain' ? 'Company' : 'Email'}</span>
                     </td>
 
-                    <td className="py-3 px-4 text-xs text-fg-2 capitalize whitespace-nowrap">
+                    <td className="py-3 px-3 text-xs text-fg-2 capitalize whitespace-nowrap">
                       {(item.source || 'manual').replace(/_/g, ' ')}
                     </td>
 
-                    <td className="py-3 px-4 text-xs text-fg-3 max-w-[180px] truncate" title={item.campaign_name || ''}>
+                    <td className="py-3 px-3 text-xs text-fg-3 max-w-[180px] truncate" title={item.campaign_name || ''}>
                       {item.campaign_name || '—'}
                     </td>
 
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-3 first:pl-0">
                       <span className="text-xs text-fg-2 whitespace-nowrap">
                         {({ manual: 'Added by you', hard_bounce: 'Email bounced', unsubscribed: 'Unsubscribed', one_click_unsubscribe: 'Unsubscribed' } as Record<string, string>)[item.reason] ?? String(item.reason || '').replace(/_/g, ' ')}
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 text-xs text-fg-3 tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-3 text-xs text-fg-3 tabular-nums whitespace-nowrap">
                       {new Date(item.unsubscribed_at || item.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </td>
 
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 pl-3 text-right">
                       {canDeleteBlocklist ? (
                         <button
                           onClick={() => handleDelete(item.id, item.value)}

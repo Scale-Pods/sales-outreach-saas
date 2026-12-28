@@ -81,8 +81,8 @@ export function TestChat({ config }: { config: AiConfig }) {
     };
 
     return (
-        <div className="glass rounded-lg">
-            <div className="flex flex-wrap items-end justify-between gap-3 px-4 py-4 sm:px-5">
+        <div className="sp-section">
+            <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
                 <div>
                     <h3 className="text-[14px] font-semibold text-fg">Test your AI</h3>
                     <p className="mt-0.5 text-[12.5px] text-fg-3">Write as a customer and see how it answers. Nothing is sent, and it uses the settings on this page.</p>
@@ -103,7 +103,7 @@ export function TestChat({ config }: { config: AiConfig }) {
                     </Button>
                 </div>
             </div>
-            <div ref={list} className="max-h-[420px] min-h-[140px] space-y-2 overflow-y-auto border-t border-tint/[0.08] px-4 py-4 sm:px-5" aria-live="polite">
+            <div ref={list} className="max-h-[420px] min-h-[140px] space-y-2 overflow-y-auto border-t border-tint/[0.08] py-4" aria-live="polite">
                 {!lines.length && <p className="py-8 text-center text-[12.5px] text-fg-3">Try “How much does it cost?” or “Can we talk tomorrow?”</p>}
                 {lines.map((l, i) =>
                     l.from === "note" ? (
@@ -138,9 +138,9 @@ export function TestChat({ config }: { config: AiConfig }) {
                 {busy && <p className="text-[12px] text-fg-3">The AI is thinking…</p>}
             </div>
             {lines.some((l) => l.from === "note" && !l.result.saved) && (
-                <p className="border-t border-tint/[0.08] px-4 py-2.5 text-[12px] text-amber-500 sm:px-5">These settings were never saved, so real chats get no AI reply yet. Save to switch them on.</p>
+                <p className="border-t border-tint/[0.08] py-2.5 text-[12px] text-amber-500">These settings were never saved, so real chats get no AI reply yet. Save to switch them on.</p>
             )}
-            <div className="flex gap-2 border-t border-tint/[0.08] px-4 py-3 sm:px-5">
+            <div className="flex gap-2 border-t border-tint/[0.08] py-3">
                 <Select
                     aria-label="Send as"
                     className="w-[130px] shrink-0"
@@ -162,7 +162,7 @@ export function TestChat({ config }: { config: AiConfig }) {
                 </Button>
             </div>
             {info && (
-                <p className="border-t border-tint/[0.08] px-4 py-3 text-[11.5px] text-fg-3 sm:px-5">
+                <p className="border-t border-tint/[0.08] py-3 text-[11.5px] text-fg-3">
                     {info.credits_left !== null ? `${credits(info.credits_left)} left. ` : ""}
                     Test replies use credits like real ones, up to {info.limits.test} a day. To keep costs under control, the AI writes at most {info.limits.person} replies per person and {info.limits.replies} by itself each day.
                 </p>
