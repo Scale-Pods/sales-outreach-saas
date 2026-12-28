@@ -10,6 +10,7 @@ import { CampaignScheduleInput } from "./campaign-schedule";
 import { activeConnection } from "./connections";
 import { campaignBlockers, joinReasons, trackedButtons, type RawMetaComponent } from "./meta-template";
 import { leadsWithoutOptIn, sendingRules } from "./opt-in";
+import { checkMissingVariableCoverage } from "./variables";
 import { isSendIf, versionB } from "./step-options";
 import { screenLeads } from "@/lib/outreach/screen";
 import { restStore } from "@/lib/outreach/store";
@@ -340,4 +341,45 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
         await db.insert("campaign_leads", rows.slice(i, i + 500), { upsert: "campaign_id,lead_id", ignoreDuplicates: true });
     }
     return { ...out, added: rows.length, same_number: candidates.length - rows.length - out.no_opt_in, already_replied: rows.filter((r) => screened.replied.has(r.lead_id as string)).length };
+}
+
+/** People still waiting for their first message. */
+async function waitingForFirst(campaignId: string): Promise<string[]> {
+    const ids: string[] = [];
+    for (let offset = 0; offset < 50_000; offset += 1000) {
+        const page = await db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(campaignId)}&status=eq.pending&current_step_order=eq.1&select=lead_id&order=id.asc&limit=1000&offset=${offset}`);
+        ids.push(...page.map((r) => r.lead_id));
+        if (page.length < 1000) break;
+    }
+    return ids;
+}
+
+/**
+ * Everything that has to be true before a WhatsApp campaign may start. Throws what's wrong, and returns
+ * { ok: false } when the only thing missing is a record that some people agreed.
+ */
+export async function whatsAppLaunchCheck(workspaceId: string, camp: { id: string; whatsapp_connection_id?: string | null }): Promise<{ ok: true; warnings: string[] } | { ok: false; count: number }> {
+    const id = camp.id;
+    const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=step_order,whatsapp_template,whatsapp_language,whatsapp_params,variants`);
+    if (!steps.length) throw new HttpError(409, "Add at least one step first.");
+    const problems = await templateProblems(workspaceId, steps, camp.whatsapp_connection_id ?? null);
+    if (problems.length) throw new HttpError(409, `Can't start yet: ${problems.join(" ")}`);
+    const enrolled = await db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(id)}&select=lead_id&limit=1000`);
+    if (!enrolled.length) throw new HttpError(409, "Add leads with a WhatsApp number first.");
+    const leadRows = await db
+        .get<any[]>(
+            `leads?workspace_id=${eq(workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,website,city,state,country,custom_fields,custom_variables`,
+        )
+        .catch(() => []);
+    const versions = steps.flatMap((x) => {
+        const b = versionB(x.variants);
+        return b ? [x, { ...x, whatsapp_template: b.template, whatsapp_language: b.language, whatsapp_params: b.params }] : [x];
+    });
+    const coverage = checkMissingVariableCoverage(versions, leadRows);
+    if (coverage.blocking.length) throw new HttpError(409, `Can't start yet: ${coverage.blocking.join(" ")}`);
+    if ((await sendingRules(workspaceId)).requireOptIn) {
+        const unrecorded = await leadsWithoutOptIn(workspaceId, await waitingForFirst(id));
+        if (unrecorded.size) return { ok: false, count: unrecorded.size };
+    }
+    return { ok: true, warnings: coverage.warnings };
 }
