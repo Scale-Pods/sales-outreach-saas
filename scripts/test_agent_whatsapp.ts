@@ -166,6 +166,12 @@ async function main() {
     table("whatsapp_ai_drafts").push({ id: "d1", workspace_id: WS, contact: C, body: "hi", status: "scheduled", send_at: new Date(Date.now() - 1000).toISOString(), created_at: tick() });
     await sendDueDrafts();
     check(!fake.sent.length && table("whatsapp_ai_drafts")[0].status === "pending", "a scheduled reply that comes due outside hours goes back to draft");
+    for (const [change, ai, trigger_id] of [["approve first switched on", { requireApprovalFirst: true }, "t_interested"], ["its rule switched off", { triggers: [{ ...ANY, enabled: false }] }, "t_any"]] as const) {
+        n = setup(ai);
+        table("whatsapp_ai_drafts").push({ id: "d2", workspace_id: WS, contact: C, body: "hi", trigger_id, status: "scheduled", send_at: new Date(Date.now() - 1000).toISOString(), created_at: tick() });
+        await sendDueDrafts();
+        check(!fake.sent.length && table("whatsapp_ai_drafts")[0].status === "pending", `a queued reply waits after ${change}`);
+    }
     const night = { businessHoursOnly: true, hoursStart: "18:00", hoursEnd: "02:00", timezone: "UTC" } as any;
     check(reply.withinHours(night, new Date("2027-01-05T23:00:00Z")) && !reply.withinHours(night, new Date("2027-01-05T12:00:00Z")), "office hours that run past midnight work");
     n = setup({ persona: "Meera", tone: "Very formal", signature: "Meera, Acme", blockedTopics: "refunds", bookingLink: "https://cal.com/acme/demo", systemPrompt: "You are {{persona}} at {{company}}.", triggers: [{ ...ANY, prompt: "Always offer a demo." }] });
