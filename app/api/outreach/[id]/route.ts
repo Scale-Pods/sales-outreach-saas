@@ -1,16 +1,20 @@
 import { z } from "zod";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
-import { deleteOutreach, outreachDetail, pauseOutreach, startOutreach } from "@/lib/outreach/outreach";
+import { RulesInput, deleteOutreach, outreachDetail, pauseOutreach, startOutreach, updateRules } from "@/lib/outreach/outreach";
 
 /**
  *   GET ?page=0                       → the outreach, its channels and a page of its leads
  *   PATCH { action: "start"|"pause", channel? } → start or resume, or pause; every channel or just one
+ *   PATCH { action: "rules", daily_limit, whatsapp_if_email_unopened, whatsapp_start_day? }
  *   DELETE                            → delete one that never started
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const Body = z.object({ action: z.enum(["start", "pause"]), channel: z.enum(["email", "whatsapp"]).optional() });
+const Body = z.union([
+    z.object({ action: z.enum(["start", "pause"]), channel: z.enum(["email", "whatsapp"]).optional() }),
+    RulesInput.extend({ action: z.literal("rules") }),
+]);
 
 export const GET = handle(async (req, ctx) => {
     const s = await requireRealWorkspace();
@@ -24,6 +28,7 @@ export const PATCH = handle(async (req, ctx) => {
     const { id } = await ctx.params;
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, "Choose start or pause.");
+    if (parsed.data.action === "rules") return updateRules(s, id, parsed.data);
     if (parsed.data.action === "pause") {
         await pauseOutreach(s, id, parsed.data.channel);
         return { ok: true };

@@ -27,7 +27,7 @@ const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 type Step = { template: string; language: string; params: string[]; delay_days: number; delay_hours: number } & Omit<StepTiming, "delay_days" | "delay_hours">;
 type Counts = { total: number; finished: number; pending: number; queued: number; sent: number; replied: number; unsubscribed: number; failed: number };
-type Campaign = {
+export type Campaign = {
     id: string;
     name: string;
     status: "draft" | "active" | "paused" | "completed";
@@ -86,6 +86,28 @@ const blank = (): Draft => ({
     schedule: { ...LEAD_TIME, pace: NATURAL },
     steps: [newStep(true)],
 });
+/** A saved campaign in the shape the editor works on. */
+export const toDraft = (c: Campaign, pausedForEdit = false): Draft => ({
+    id: c.id,
+    name: c.name,
+    timezone: c.timezone,
+    send_days: c.send_days,
+    send_window_start: c.send_window_start,
+    send_window_end: c.send_window_end,
+    stop_on_reply: c.stop_on_reply,
+    // only once 9_multiple_numbers.sql has added the column
+    ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
+    // one with no message yet (made by an outreach) opens on an empty first step
+    steps: c.steps.length
+        ? c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], variant_b: versionB(s.variants), send_if: (s.whatsapp_send_if as SendIf | null) ?? "always", delay_days: s.delay_days, delay_hours: s.delay_hours, schedule_mode: s.schedule_mode ?? undefined, allowed_days: s.allowed_days, window_start: s.window_start?.slice(0, 5), window_end: s.window_end?.slice(0, 5), exact_send_at: s.exact_send_at }))
+        : [newStep(true)],
+    ai: c.ai,
+    schedule: c.schedule,
+    status: c.status,
+    hasProgress: c.counts.total > 0,
+    pausedForEdit,
+});
+
 const STATUS_TONE: Record<string, any> = { draft: "slate", active: "green", paused: "amber", completed: "blue" };
 
 export function WhatsAppCampaigns() {
@@ -153,24 +175,7 @@ export function WhatsAppCampaigns() {
             toast("Couldn't delete", { description: e.message, tone: "error" });
         }
     };
-    const edit = (c: Campaign, pausedForEdit = false) =>
-        setEditing({
-            id: c.id,
-            name: c.name,
-            timezone: c.timezone,
-            send_days: c.send_days,
-            send_window_start: c.send_window_start,
-            send_window_end: c.send_window_end,
-            stop_on_reply: c.stop_on_reply,
-            // only once 9_multiple_numbers.sql has added the column
-            ...(c.whatsapp_connection_id !== undefined ? { connection_id: c.whatsapp_connection_id } : {}),
-            steps: c.steps.map((s) => ({ template: s.whatsapp_template, language: s.whatsapp_language || "en", params: s.whatsapp_params || [], variant_b: versionB(s.variants), send_if: (s.whatsapp_send_if as SendIf | null) ?? "always", delay_days: s.delay_days, delay_hours: s.delay_hours, schedule_mode: s.schedule_mode ?? undefined, allowed_days: s.allowed_days, window_start: s.window_start?.slice(0, 5), window_end: s.window_end?.slice(0, 5), exact_send_at: s.exact_send_at })),
-            ai: c.ai,
-            schedule: c.schedule,
-            status: c.status,
-            hasProgress: c.counts.total > 0,
-            pausedForEdit,
-        });
+    const edit = (c: Campaign, pausedForEdit = false) => setEditing(toDraft(c, pausedForEdit));
 
     const pauseAndEdit = async (c: Campaign) => {
         try {

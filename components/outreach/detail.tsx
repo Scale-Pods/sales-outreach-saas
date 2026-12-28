@@ -1,19 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Pause, Play, Plus, Trash2, Upload } from "lucide-react";
-import { Badge, Button, Card, EmptyState, Modal, Page, PageHeader, StatRow, fmtDate, toast } from "@/components/saas/ui";
+import { ArrowLeft, ChevronLeft, ChevronRight, LayoutDashboard, Mail, MessageSquareText, Pause, Play, Plus, Trash2, Upload, Users } from "lucide-react";
+import { Badge, Button, EmptyState, Modal, Page, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { PICKED_KEY, call } from "./add-to-campaign";
-import { CHANNEL_LABEL, STATUS, type OutreachRow } from "./list";
+import { CHANNEL_LABEL, STATUS } from "./list";
+import { EmailEditor } from "./email-editor";
+import { Overview } from "./overview";
+import type { Channel, Detail, Enrolment, StudioTab } from "./types";
+import { WhatsAppEditor } from "./whatsapp-editor";
 
-type Channel = "email" | "whatsapp";
-type Enrolment = { status: string; step: number; next_send_at: string | null; note: string | null } | null;
-type Lead = { id: string; name: string; company: string | null; paused: boolean; has_email: boolean; has_phone: boolean; channels: Partial<Record<Channel, Enrolment>> };
-type Campaign = { id: string; channel: Channel; status: string; total: number; waiting: number; replied: number; unsubscribed: number; failed: number; no_address: number };
-type Detail = { outreach: OutreachRow & { rules: { daily_limit?: number; whatsapp_if_email_unopened?: boolean } }; campaigns: Campaign[]; total: number; page: number; page_size: number; leads: Lead[] };
 type Item = { at: string; channel: Channel; direction: "outbound" | "inbound"; title: string | null; text: string; status: string | null };
 type Timeline = { name: string; email: string | null; phone: string | null; paused: boolean; items: Item[] };
 
@@ -56,6 +55,10 @@ export function OutreachDetail() {
     const [openLead, setOpenLead] = useState<string | null>(null);
     const [timeline, setTimeline] = useState<Timeline | null>(null);
     const [importing, setImporting] = useState(false);
+    const [tab, setTab] = useState<StudioTab>("overview");
+    // an editor stays open behind the other tabs, so nothing half-written is lost
+    const [opened, setOpened] = useState<Partial<Record<Channel, number>>>({});
+    const [waDirty, setWaDirty] = useState(false);
 
     const load = useCallback(() => {
         call<Detail>(`/api/outreach/${id}?page=${page}`)
@@ -66,6 +69,22 @@ export function OutreachDetail() {
             .catch((e: Error) => setError(e.message));
     }, [id, page]);
     useEffect(load, [load]);
+
+    const show = useCallback(
+        (next: StudioTab) => {
+            setTab(next);
+            if (next === "email" || next === "whatsapp") setOpened((o) => ({ ...o, [next]: o[next] ?? 0 }));
+            // what was written in an editor shows on the other tabs
+            else load();
+        },
+        [load],
+    );
+    useEffect(() => {
+        const asked = new URLSearchParams(window.location.search).get("tab");
+        if (asked === "email" || asked === "whatsapp" || asked === "leads") show(asked);
+        // only on arriving
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     useEffect(() => {
         setTimeline(null);
@@ -94,16 +113,31 @@ export function OutreachDetail() {
         }
     };
 
-    const start = (channel?: Channel) =>
-        act(async () => {
+    /** An open editor loads again after the campaign changed under it, unless that would lose unsaved work. */
+    const reopen = () => setOpened((o) => ({ ...o, ...(o.email !== undefined ? { email: o.email + 1 } : {}), ...(o.whatsapp !== undefined && !waDirty ? { whatsapp: o.whatsapp + 1 } : {}) }));
+
+    const start = (channel?: Channel) => {
+        if (waDirty) {
+            show("whatsapp");
+            return toast("Save your WhatsApp messages first", { description: "Press Create or Save in the editor, then start.", tone: "error" });
+        }
+        return act(async () => {
             const out = await call<{ ok: boolean; warnings?: string[] }>(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "start", channel }) });
             toast("Outreach running", { description: out.warnings?.join(" ") || "Messages go out in the sending hours." });
+            reopen();
         }, "It couldn't start");
+    };
+
+    const saveRules = (next: Record<string, unknown>) =>
+        act(async () => {
+            await call(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "rules", ...next }) });
+        }, "Couldn't save the rules");
 
     const pause = (channel?: Channel) =>
         act(async () => {
             await call(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "pause", channel }) });
             toast(channel ? `${CHANNEL_LABEL[channel]} paused.` : "Paused. Nothing more goes out until you resume.");
+            reopen();
         }, "Couldn't pause it");
 
     const remove = async () => {
@@ -122,6 +156,7 @@ export function OutreachDetail() {
         act(async () => {
             const out = await call<{ added: { channel: Channel; added: number; message: string }[] }>(`/api/outreach/${id}/leads`, { method: "POST", body: JSON.stringify({ lead_ids: leadIds.slice(0, 5000) }) });
             toast("Leads added", { description: out.added.map((a) => `${CHANNEL_LABEL[a.channel]}: ${a.added} added. ${a.message}`).join(" ") });
+            reopen();
         }, "Couldn't add them");
 
     const pauseLead = (leadId: string, paused: boolean) =>
@@ -141,85 +176,60 @@ export function OutreachDetail() {
     const o = data.outreach;
     const channels = data.campaigns.map((c) => c.channel).sort();
     const running = o.status === "active";
+    const campaign = (c: Channel) => data.campaigns.find((x) => x.channel === c);
+    const emailCampaign = campaign("email");
+    const waCampaign = campaign("whatsapp");
+    const addLeadsNow = () => setImporting(true);
+    const tabs = [
+        { value: "overview" as const, label: "Overview", icon: LayoutDashboard },
+        ...(emailCampaign ? [{ value: "email" as const, label: "Email", icon: Mail }] : []),
+        ...(waCampaign ? [{ value: "whatsapp" as const, label: "WhatsApp", icon: MessageSquareText }] : []),
+        { value: "leads" as const, label: "Leads", icon: Users },
+    ];
+    const pane = (name: StudioTab, children: ReactNode) => (
+        <div hidden={tab !== name}>{children}</div>
+    );
 
     return (
-        <Page width="max-w-7xl">
-            <PageHeader
-                title={o.name}
-                description={`${data.total.toLocaleString()} leads on ${o.channels.map((c) => CHANNEL_LABEL[c]).join(" + ")}`}
-                actions={
-                    <>
-                        <Button variant="ghost" icon={ArrowLeft} href="/dashboard/outreach">
-                            All
+        <div className="mx-auto w-full max-w-7xl space-y-3 pb-10">
+            {/* one slim bar, so the editors keep their height; it steps aside in an editor's focus view */}
+            <div className="sp-outreach-bar flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Button size="sm" variant="ghost" icon={ArrowLeft} href="/dashboard/outreach" aria-label="All outreaches">
+                    All
+                </Button>
+                <div className="flex min-w-0 items-center gap-2">
+                    <h1 className="truncate text-[16px] font-semibold text-fg">{o.name}</h1>
+                    <Badge tone={STATUS[o.status][0]} dot>
+                        {STATUS[o.status][1]}
+                    </Badge>
+                    {running && o.paused_channels?.length ? <Badge tone="amber">{o.paused_channels.map((c) => CHANNEL_LABEL[c]).join(" and ")} paused</Badge> : null}
+                </div>
+                <Tabs value={tab} onChange={(t) => show(t as StudioTab)} tabs={tabs} />
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <span className="hidden text-[12px] text-fg-3 xl:inline">{data.total.toLocaleString()} leads</span>
+                    <Button size="sm" icon={Upload} disabled={busy} onClick={addLeadsNow}>
+                        Add leads
+                    </Button>
+                    {o.status === "draft" && <Button size="sm" variant="ghost" icon={Trash2} disabled={busy} onClick={remove} aria-label="Delete this outreach">Delete</Button>}
+                    {running ? (
+                        <Button size="sm" icon={Pause} loading={busy} onClick={() => pause()}>
+                            Pause everything
                         </Button>
-                        <Button icon={Upload} disabled={busy} onClick={() => setImporting(true)}>
-                            Upload more
+                    ) : (
+                        <Button size="sm" variant="primary" icon={Play} loading={busy} onClick={() => start()}>
+                            {o.status === "draft" ? "Start outreach" : "Resume"}
                         </Button>
-                        {o.status === "draft" && <Button variant="ghost" icon={Trash2} disabled={busy} onClick={remove}>Delete</Button>}
-                        {running ? (
-                            <Button icon={Pause} loading={busy} onClick={() => pause()}>
-                                Pause everything
-                            </Button>
-                        ) : (
-                            <Button variant="primary" icon={Play} loading={busy} onClick={() => start()}>
-                                {o.status === "draft" ? "Start" : "Resume"}
-                            </Button>
-                        )}
-                    </>
-                }
-            />
-
-            <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-fg-3">
-                <Badge tone={STATUS[o.status][0]} dot>
-                    {STATUS[o.status][1]}
-                </Badge>
-                <span>{o.rules.daily_limit ? `At most ${o.rules.daily_limit} a day per person.` : "No daily limit."}</span>
-                {o.rules.whatsapp_if_email_unopened && <span>WhatsApp only while the email is unopened.</span>}
+                    )}
+                </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-                {data.campaigns.map((c) => (
-                    <Card
-                        key={c.id}
-                        title={CHANNEL_LABEL[c.channel]}
-                        description={c.total === 0 ? "Nobody to message" : c.status === "active" && running ? "Sending" : c.status === "completed" ? "Finished" : c.status === "draft" ? "Not started" : "Paused"}
-                        actions={
-                            <>
-                                {running && c.status === "active" && (
-                                    <Button size="sm" variant="ghost" icon={Pause} disabled={busy} onClick={() => pause(c.channel)}>
-                                        Pause
-                                    </Button>
-                                )}
-                                {running && c.status === "paused" && (
-                                    <Button size="sm" variant="ghost" icon={Play} disabled={busy} onClick={() => start(c.channel)}>
-                                        Resume
-                                    </Button>
-                                )}
-                                <Button size="sm" variant="ghost" iconRight={ExternalLink} href={c.channel === "email" ? `/dashboard/email?tab=campaigns&campaignId=${c.id}` : "/dashboard/whatsapp/campaigns"}>
-                                    Open campaign
-                                </Button>
-                            </>
-                        }
-                    >
-                        {c.no_address > 0 && (
-                            <p className="mb-3 text-[12px] text-amber-500">
-                                {c.no_address === data.total ? "None of these leads has" : `${c.no_address.toLocaleString()} of ${data.total.toLocaleString()} leads don't have`} {c.channel === "email" ? "an email address" : "a phone number"}, so {c.no_address === data.total ? `no ${CHANNEL_LABEL[c.channel]} goes out` : "they're left off this channel"}.
-                            </p>
-                        )}
-                        <StatRow
-                            bare
-                            items={[
-                                { label: "Leads", value: c.total.toLocaleString() },
-                                { label: "Waiting", value: c.waiting.toLocaleString() },
-                                { label: "Replied", value: c.replied.toLocaleString() },
-                                { label: "Opted out", value: c.unsubscribed.toLocaleString() },
-                                { label: "Failed", value: c.failed.toLocaleString() },
-                            ]}
-                        />
-                    </Card>
-                ))}
-            </div>
+            {tab === "overview" && <Overview data={data} busy={busy} onOpen={show} onPause={(c) => pause(c)} onResume={(c) => start(c)} onRules={saveRules} />}
+            {emailCampaign && opened.email !== undefined && pane("email", <EmailEditor key={opened.email} campaignId={emailCampaign.id} onExit={() => show("overview")} onAddLeads={addLeadsNow} />)}
+            {waCampaign && opened.whatsapp !== undefined && pane("whatsapp", <WhatsAppEditor key={opened.whatsapp} campaignId={waCampaign.id} onExit={() => show("overview")} onSaved={load} onAddLeads={addLeadsNow} onDirty={setWaDirty} />)}
 
+            {pane(
+                "leads",
+                <div className="space-y-4">
             <div className="glass overflow-x-auto rounded-2xl">
                 <table className="w-full min-w-[720px] text-left text-[12.5px]">
                     <thead>
@@ -293,6 +303,9 @@ export function OutreachDetail() {
                 Upload or pick leads on the Leads page
             </Button>
 
+                </div>,
+            )}
+
             <Modal
                 open={openLead !== null}
                 onClose={() => setOpenLead(null)}
@@ -336,6 +349,6 @@ export function OutreachDetail() {
                     if (result.leadIds?.length) addLeads(result.leadIds);
                 }}
             />
-        </Page>
+        </div>
     );
 }

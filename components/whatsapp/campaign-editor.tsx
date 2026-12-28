@@ -98,9 +98,11 @@ function firstParams(slots: Slot[], t: EditorTemplate | null | undefined, cols: 
     return { params, guessed };
 }
 
-export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload, initialList }: { draft: EditorInput; templates: EditorTemplate[]; onClose: () => void; onSaved: (id: string) => void; /** start on the upload */ openUpload?: boolean; /** a lead list to start with, like a follow-up list */ initialList?: string | null }) {
+export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload, initialList, embedded }: { draft: EditorInput; templates: EditorTemplate[]; onClose: () => void; onSaved: (id: string) => void; /** start on the upload */ openUpload?: boolean; /** a lead list to start with, like a follow-up list */ initialList?: string | null; /** inside an outreach: its leads are the campaign's, and it starts the campaign */ embedded?: { onAddLeads: () => void; onDirty?: (dirty: boolean) => void } }) {
     const [d, setD] = useState<EditorDraft>(() => ({ ...draft, ai: draft.ai ?? DEFAULT_AI, schedule: draft.schedule ?? CAMPAIGN_TIME, steps: draft.steps.map((s) => ({ ...s, uid: uid() })) }));
     const [dirty, setDirty] = useState(false);
+    const onDirty = embedded?.onDirty;
+    useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
     const [busy, setBusy] = useState<"" | "save" | "resume" | "add">("");
     const [tab, setTab] = useState<Tab>(openUpload ? "leads" : "flow");
     const [selected, setSelected] = useState<FlowSelection>(() => d.steps[0]?.uid ?? "start");
@@ -555,6 +557,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     };
 
     const openUploader = () => {
+        if (embedded) return embedded.onAddLeads();
         setTab("leads");
         setUploading(true);
     };
@@ -570,14 +573,14 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
 
     return (
         // The flow view fills the screen on a wide display, so the page stays put and each column scrolls by itself
-        <div className={cx("space-y-2", tab === "flow" ? cx("lg:-my-3 lg:flex lg:flex-col lg:[&>*]:shrink-0", focused ? "lg:h-[calc(100dvh-24px)]" : "lg:h-[calc(100dvh-80px)]") : "pb-12")}>
+        <div className={cx("space-y-2", tab === "flow" ? cx("lg:-my-3 lg:flex lg:flex-col lg:[&>*]:shrink-0", focused ? "lg:h-[calc(100dvh-24px)]" : embedded ? "lg:h-[calc(100dvh-140px)]" : "lg:h-[calc(100dvh-80px)]") : "pb-12")}>
             {/* header */}
             <div className="glass flex flex-col gap-2 rounded-xl px-3 py-2 md:flex-row md:items-center md:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={async () => {
                             if (!dirty || (await confirmDialog({ title: "Leave without saving?", description: "Your changes to this campaign will be lost.", confirmLabel: "Leave", cancelLabel: "Keep editing", danger: true }))) onClose();
-                        }} aria-label="Back to campaigns">
-                        <span className="hidden sm:inline">Campaigns</span>
+                        }} aria-label={embedded ? "Back to the outreach" : "Back to campaigns"}>
+                        <span className="hidden sm:inline">{embedded ? "Outreach" : "Campaigns"}</span>
                     </Button>
                     <div className="min-w-0 flex-1">
                         <Input className="!h-8" value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Campaign name, like December payment reminders" aria-label="Campaign name" />
@@ -610,12 +613,12 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         { value: "leads", label: "Leads & data", icon: Database },
                     ]}
                 />
-                {(locked || d.hasProgress) && (
+                {(locked || (d.hasProgress && !(embedded && d.status === "draft"))) && (
                     <p role="note" className="flex min-w-0 flex-1 basis-[320px] items-center gap-1.5 text-[12px] leading-snug text-fg-2">
                         {locked ? <TriangleAlert size={13} className="shrink-0 text-warning" /> : <Info size={13} className="shrink-0 text-brand" />}
                         <span>
                             <span className="font-semibold text-fg">{locked ? "This campaign is running." : "Leads are already in this campaign."}</span>{" "}
-                            {locked ? "You can look around, but pause it from the campaign list to change it." : "A changed step applies to leads who haven't reached it yet. Messages already sent stay as they were."}
+                            {locked ? `You can look around, but pause it ${embedded ? "at the top of this outreach" : "from the campaign list"} to change it.` : "A changed step applies to leads who haven't reached it yet. Messages already sent stay as they were."}
                         </span>
                     </p>
                 )}
@@ -678,11 +681,11 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                                     <p className="text-[15px] font-semibold text-fg">Who gets it</p>
                                 </div>
                                 <Field label="Leads to look at" hint="Counts and previews use these leads.">
-                                    <Select value={audience} onChange={(e) => setAudience(e.target.value)} options={audienceOptions} aria-label="Leads to look at" />
+                                    <Select value={audience} onChange={(e) => setAudience(e.target.value)} options={embedded ? audienceOptions.filter((o) => o.value === "campaign") : audienceOptions} aria-label="Leads to look at" />
                                 </Field>
                                 <div className="flex flex-col gap-2">
                                     <Button variant="primary" icon={UploadCloud} onClick={openUploader}>
-                                        Upload your data
+                                        {embedded ? "Add leads to the outreach" : "Upload your data"}
                                     </Button>
                                     <Button variant="ghost" icon={Database} onClick={() => setTab("leads")}>
                                         See every lead and column
@@ -791,12 +794,12 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                     labels={slots.map((s) => s.label)}
                     stepIdx={index}
                     onStep={(i) => setSelected(d.steps[i].uid)}
-                    canAdd={Boolean(d.id) && !inCampaign && d.status !== "completed"}
+                    canAdd={!embedded && Boolean(d.id) && !inCampaign && d.status !== "completed"}
                     adding={busy === "add"}
                     onAdd={addLeads}
                     onLabelsSaved={loadSample}
                     uploading={uploading}
-                    onUploading={setUploading}
+                    onUploading={(on) => (on && embedded ? embedded.onAddLeads() : setUploading(on))}
                     onUploaded={onUploaded}
                     timezone={d.timezone}
                     saved={Boolean(d.id)}

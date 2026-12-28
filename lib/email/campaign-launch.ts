@@ -53,6 +53,16 @@ export async function launchCampaign(
     return { ok: false, status: 404, error: 'Campaign not found' };
   }
 
+  // an outreach makes its email campaign before the email is written; a blank one must not go out
+  if (campBeforeStart.outreach_id) {
+    const blank = (campStepsBeforeStart || []).some((st: any) =>
+      (Array.isArray(st.variants) ? st.variants : []).some(
+        (v: any) => !/<img\b/i.test(String(v?.body || '')) && !String(v?.body || '').replace(/<[^>]*>|&nbsp;/g, '').trim()
+      )
+    );
+    if (blank) return { ok: false, status: 400, error: 'An email here has no text yet. Write it first.' };
+  }
+
   if (opts.requireUsableInbox) {
     const ids = accounts.map((a: any) => a.email_account_id).filter(Boolean);
     const { data: inboxes } = await supabase

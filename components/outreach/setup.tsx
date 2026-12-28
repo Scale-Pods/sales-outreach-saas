@@ -1,32 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Plus, Trash2, Upload } from "lucide-react";
-import { Button, Callout, Card, Checkbox, Field, Input, NumberStepper, Page, PageHeader, Select, Stepper, Textarea, TimeSelect, ToggleRow, toast } from "@/components/saas/ui";
+import { ArrowLeft, ArrowRight, PenLine, Upload } from "lucide-react";
+import { Button, Callout, Card, Checkbox, Field, Input, NumberStepper, Page, PageHeader, Select, Stepper, TimeSelect, ToggleRow, toast } from "@/components/saas/ui";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { TimezonePicker } from "@/components/email/ui/TimezonePicker";
 import { DayPicker } from "@/components/whatsapp/step-timing";
 import { usePersistentState } from "@/lib/saas/store";
 import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
-import { rowSlots, type Slot } from "@/lib/whatsapp/meta-template";
-import { encodeParamWithEmpty } from "@/lib/whatsapp/variables";
 import { PICKED_KEY, call } from "./add-to-campaign";
 import { WhatsAppGoodPractice } from "@/components/whatsapp/good-practice";
 
 type Preview = { total: number; email: number; phone: number; both: number; blocked: number; replied: number; shared_numbers: number };
 type Inbox = { id: string; email: string; is_active: boolean; connection_status?: string | null; status?: string | null };
 type Num = { id: string; status: string; is_default?: boolean; display_phone_number: string | null; verified_name: string | null };
-type Template = { name: string; language: string; status: string; category: string | null; body_text: string | null; components: any; parameter_format: string | null; connection_id: string | null };
-type EmailStep = { day: number; subject: string; body: string };
-type WaStep = { day: number; template: string; values: string[]; fallbacks: string[] };
 type Created = { outreach: { id: string }; added: { channel: "email" | "whatsapp"; added: number; message: string }[] };
-type Started = { ok: boolean; warnings?: string[] };
 
-const STEPS = ["Leads", "Channels", "Messages", "Rules", "Review"];
-const FIELDS = ["first_name", "last_name", "company"];
-const templateId = (t: { name: string; language: string }) => `${t.name}|${t.language}`;
+const STEPS = ["Leads", "Channels", "Timing"];
 
 export function OutreachSetup() {
     const router = useRouter();
@@ -42,10 +34,7 @@ export function OutreachSetup() {
     const [accountIds, setAccountIds] = useState<string[]>([]);
     const [numbers, setNumbers] = useState<Num[] | null>(null);
     const [connectionId, setConnectionId] = useState("");
-    const [templates, setTemplates] = useState<Template[]>([]);
-
-    const [emailSteps, setEmailSteps] = useState<EmailStep[]>([{ day: 1, subject: "", body: "Hi {{first_name}},\n\n" }]);
-    const [waSteps, setWaSteps] = useState<WaStep[]>([{ day: 3, template: "", values: [], fallbacks: [] }]);
+    const [waDay, setWaDay] = useState(3);
 
     const [name, setName] = useState("");
     const [timezone, setTimezone] = useState("Asia/Kolkata");
@@ -55,8 +44,7 @@ export function OutreachSetup() {
     const [dailyLimit, setDailyLimit] = useState(1);
     const [unopened, setUnopened] = useState(false);
 
-    const [busy, setBusy] = useState<"draft" | "start" | null>(null);
-    const [created, setCreated] = useState<Created | null>(null);
+    const [busy, setBusy] = useState(false);
 
     const email = useEmail && channels.email;
     const whatsapp = useWa && channels.whatsapp;
@@ -110,17 +98,8 @@ export function OutreachSetup() {
                     setConnectionId(list.find((n) => n.is_default)?.id ?? list[0]?.id ?? "");
                 })
                 .catch(() => setNumbers([]));
-            call<{ templates: Template[] }>("/api/integrations/whatsapp/templates")
-                .then((d) => setTemplates(d.templates ?? []))
-                .catch(() => setTemplates([]));
         }
     }, [channels.email, channels.whatsapp]);
-
-    const usable = useMemo(
-        () => templates.filter((t) => t.status === "APPROVED" && String(t.category || "").toUpperCase() !== "AUTHENTICATION" && (!t.connection_id || !connectionId || t.connection_id === connectionId)),
-        [templates, connectionId],
-    );
-    const templateOf = useCallback((id: string) => usable.find((t) => templateId(t) === id) ?? null, [usable]);
 
     const loadAll = async (has: string) => {
         try {
@@ -144,24 +123,9 @@ export function OutreachSetup() {
             return null;
         }
         if (i === 2) {
-            const list = [...(email ? [emailSteps] : []), ...(whatsapp ? [waSteps] : [])];
-            if (list.some((l) => l.some((s, k) => k > 0 && s.day <= l[k - 1].day))) return "Each follow-up needs a later day than the message before it.";
-            if (email && !emailSteps[0].subject.trim()) return "The first email needs a subject.";
-            if (email && emailSteps.some((s) => !s.body.trim())) return "Every email needs some text.";
-            if (whatsapp) {
-                for (const s of waSteps) {
-                    const t = templateOf(s.template);
-                    if (!t) return "Choose an approved template for every WhatsApp message.";
-                    if (rowSlots(t).some((slot, k) => !slot.optional && !s.values[k]?.trim())) return `Fill in every blank of the template "${t.name}".`;
-                }
-            }
-            return null;
-        }
-        if (i === 3) {
             if (!name.trim()) return "Give the outreach a name.";
             if (!days.length) return "Pick at least one sending day.";
             if (start === end) return "The sending hours need two different times.";
-            return null;
         }
         return null;
     };
@@ -172,82 +136,48 @@ export function OutreachSetup() {
         setStep((s) => Math.min(STEPS.length - 1, s + 1));
     };
 
-    const body = () => ({
-        name: name.trim(),
-        lead_ids: leadIds.slice(0, 5000),
-        timezone,
-        send_days: days,
-        send_window_start: start,
-        send_window_end: end,
-        ...(email ? { email: { account_ids: accountIds, steps: emailSteps } } : {}),
-        ...(whatsapp
-            ? {
-                  whatsapp: {
-                      connection_id: connectionId || null,
-                      steps: waSteps.map((s) => {
-                          const t = templateOf(s.template)!;
-                          return {
-                              day: s.day,
-                              template: t.name,
-                              language: t.language,
-                              params: rowSlots(t).map((_, k) => (s.fallbacks[k]?.trim() ? encodeParamWithEmpty(s.values[k] ?? "", { mode: "default", value: s.fallbacks[k] }) : (s.values[k] ?? "").trim())),
-                          };
-                      }),
-                  },
-              }
-            : {}),
-        rules: { daily_limit: dailyLimit, whatsapp_if_email_unopened: email && whatsapp && unopened },
-    });
-
-    const open = (id: string) => {
-        try {
-            sessionStorage.removeItem(PICKED_KEY);
-        } catch {
-            /* nothing to clear */
-        }
-        router.push(`/dashboard/outreach/${id}`);
-    };
-
-    const startIt = async (id: string) => {
-        const out = await call<Started>(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "start" }) });
-        toast("Outreach started", { description: out.warnings?.join(" ") || "Messages go out in the sending hours." });
-        open(id);
-    };
-
-    const save = async (andStart: boolean) => {
-        for (let i = 0; i < STEPS.length - 1; i++) {
+    /** The messages are written next, in the email and WhatsApp editors, so none are sent from here. */
+    const create = async () => {
+        for (let i = 0; i < STEPS.length; i++) {
             const why = problem(i);
             if (why) {
                 setStep(i);
                 return toast(why, { tone: "error" });
             }
         }
-        setBusy(andStart ? "start" : "draft");
-        let made = created;
+        setBusy(true);
         try {
-            if (!made) {
-                made = await call<Created>("/api/outreach", { method: "POST", body: JSON.stringify(body()) });
-                setCreated(made);
+            const made = await call<Created>("/api/outreach", {
+                method: "POST",
+                body: JSON.stringify({
+                    name: name.trim(),
+                    lead_ids: leadIds.slice(0, 5000),
+                    timezone,
+                    send_days: days,
+                    send_window_start: start,
+                    send_window_end: end,
+                    ...(email ? { email: { account_ids: accountIds } } : {}),
+                    ...(whatsapp ? { whatsapp: { connection_id: connectionId || null, start_day: waDay } } : {}),
+                    rules: { daily_limit: dailyLimit, whatsapp_if_email_unopened: email && whatsapp && unopened },
+                }),
+            });
+            try {
+                sessionStorage.removeItem(PICKED_KEY);
+            } catch {
+                /* nothing to clear */
             }
-            if (andStart) await startIt(made.outreach.id);
-            else open(made.outreach.id);
+            toast("Saved as a draft", { description: made.added.map((a) => a.message).filter(Boolean).join(" ") || "Now write the messages. Nothing is sent until you press Start." });
+            router.push(`/dashboard/outreach/${made.outreach.id}?tab=${email ? "email" : "whatsapp"}`);
         } catch (e: any) {
-            // the draft exists once created, so trying again starts it rather than making another
-            toast(made ? "Saved as a draft, but it couldn't start" : "Couldn't save it", { description: e.message, tone: "error" });
-            if (made) open(made.outreach.id);
-        } finally {
-            setBusy(null);
+            toast("Couldn't save it", { description: e.message, tone: "error" });
+            setBusy(false);
         }
     };
-
-    const setEmailStep = (i: number, patch: Partial<EmailStep>) => setEmailSteps((l) => l.map((s, k) => (k === i ? { ...s, ...patch } : s)));
-    const setWaStep = (i: number, patch: Partial<WaStep>) => setWaSteps((l) => l.map((s, k) => (k === i ? { ...s, ...patch } : s)));
-    const setAt = (list: string[], i: number, v: string) => Array.from({ length: Math.max(list.length, i + 1) }, (_, k) => (k === i ? v : (list[k] ?? "")));
 
     return (
         <Page width="max-w-4xl">
             <PageHeader title="New outreach" description="One list of leads, followed up on email, WhatsApp or both. A reply or an opt-out on either stops the rest." actions={<Button variant="ghost" icon={ArrowLeft} href="/dashboard/outreach">All outreaches</Button>} />
-            <Stepper steps={STEPS} current={step} onStep={created ? undefined : (i) => i < step && setStep(i)} />
+            <Stepper steps={STEPS} current={step} onStep={(i) => i < step && setStep(i)} />
 
             {step === 0 && (
                 <Card title="Who is this for?" description="Upload a list, take leads you already have, or pick them on the Leads page.">
@@ -337,66 +267,6 @@ export function OutreachSetup() {
 
             {step === 2 && (
                 <>
-                    {email && (
-                        <Card title="Emails" description="Day 1 is the day you start. You can use {{first_name}}, {{company}} and your own columns. An unsubscribe link is added for you.">
-                            <div className="space-y-4">
-                                {emailSteps.map((s, i) => (
-                                    <div key={i} className="glass-inset space-y-3 rounded-xl p-3">
-                                        <StepHead label={`Email ${i + 1}`} day={s.day} onDay={(day) => setEmailStep(i, { day })} onRemove={i > 0 ? () => setEmailSteps((l) => l.filter((_, k) => k !== i)) : undefined} />
-                                        <Input aria-label="Subject" placeholder={i > 0 ? "Leave empty to reply in the same thread" : "Subject"} value={s.subject} onChange={(e) => setEmailStep(i, { subject: e.target.value })} />
-                                        <Textarea aria-label="Message" rows={6} value={s.body} onChange={(e) => setEmailStep(i, { body: e.target.value })} />
-                                    </div>
-                                ))}
-                                {emailSteps.length < 10 && (
-                                    <Button size="sm" icon={Plus} onClick={() => setEmailSteps((l) => [...l, { day: l[l.length - 1].day + 3, subject: "", body: "" }])}>
-                                        Add a follow-up
-                                    </Button>
-                                )}
-                            </div>
-                        </Card>
-                    )}
-                    {whatsapp && (
-                        <Card title="WhatsApp messages" description="WhatsApp only lets you start a conversation with a template Meta has approved.">
-                            <div className="space-y-4">
-                                {usable.length === 0 && (
-                                    <Callout tone="amber">
-                                        No approved template on this number yet. <Link className="underline" href="/dashboard/whatsapp/settings">Make one in Settings, Templates</Link>, then come back.
-                                    </Callout>
-                                )}
-                                {waSteps.map((s, i) => {
-                                    const t = templateOf(s.template);
-                                    return (
-                                        <div key={i} className="glass-inset space-y-3 rounded-xl p-3">
-                                            <StepHead label={`Message ${i + 1}`} day={s.day} onDay={(day) => setWaStep(i, { day })} onRemove={i > 0 ? () => setWaSteps((l) => l.filter((_, k) => k !== i)) : undefined} />
-                                            <Select value={s.template} placeholder="Choose a template" onChange={(e) => setWaStep(i, { template: e.target.value, values: [], fallbacks: [] })} options={usable.map((x) => ({ value: templateId(x), label: `${x.name} (${x.language})` }))} />
-                                            {t?.body_text && <p className="whitespace-pre-wrap rounded-lg border border-tint/10 px-3 py-2 text-[12.5px] leading-relaxed text-fg-2">{t.body_text}</p>}
-                                            {t &&
-                                                rowSlots(t).map((slot: Slot, k: number) => (
-                                                    <div key={slot.key} className="grid gap-2 sm:grid-cols-[1fr_200px]">
-                                                        <Field label={`${slot.label}${slot.optional ? " (optional)" : ""}`} aside={<FieldPicks onPick={(f) => setWaStep(i, { values: setAt(s.values, k, `{{${f}}}`) })} />}>
-                                                            <Input value={s.values[k] ?? ""} placeholder="Text, or a field like {{first_name}}" onChange={(e) => setWaStep(i, { values: setAt(s.values, k, e.target.value) })} />
-                                                        </Field>
-                                                        <Field label="If a lead has none">
-                                                            <Input value={s.fallbacks[k] ?? ""} placeholder="e.g. there" onChange={(e) => setWaStep(i, { fallbacks: setAt(s.fallbacks, k, e.target.value) })} />
-                                                        </Field>
-                                                    </div>
-                                                ))}
-                                        </div>
-                                    );
-                                })}
-                                {waSteps.length < 10 && (
-                                    <Button size="sm" icon={Plus} onClick={() => setWaSteps((l) => [...l, { day: l[l.length - 1].day + 3, template: "", values: [], fallbacks: [] }])}>
-                                        Add a follow-up
-                                    </Button>
-                                )}
-                            </div>
-                        </Card>
-                    )}
-                </>
-            )}
-
-            {step === 3 && (
-                <>
                     <Card title="When to send">
                         <div className="space-y-4">
                             <Field label="Name">
@@ -424,6 +294,11 @@ export function OutreachSetup() {
                             <Field label="Most messages one person gets from this outreach in a day" hint="Counts email and WhatsApp together. 0 means no limit.">
                                 <NumberStepper value={dailyLimit} min={0} max={5} onChange={setDailyLimit} aria-label="Messages per person per day" />
                             </Field>
+                            {whatsapp && (
+                                <Field label="WhatsApp starts on day" hint="Day 1 is the day you press Start. Email starts on day 1; you can change its wait in the editor.">
+                                    <NumberStepper value={waDay} min={1} max={90} onChange={setWaDay} aria-label="Day WhatsApp starts" />
+                                </Field>
+                            )}
                             {email && whatsapp && (
                                 <ToggleRow title="Send WhatsApp only while the email is unopened" description="Turns on open tracking for the emails. Some mail apps hide or fake opens, so treat this as a guide." checked={unopened} onChange={setUnopened} />
                             )}
@@ -439,37 +314,10 @@ export function OutreachSetup() {
                 </>
             )}
 
-            {step === 4 && (
-                <Card title={name} description="Check it, then start. Nothing is sent until you do.">
-                    <div className="space-y-4 text-[13px] text-fg-2">
-                        <p>
-                            <span className="font-semibold text-fg">{leadIds.length.toLocaleString()} leads</span>
-                            {preview ? `, ${preview.blocked} of them opted out and left out.` : "."}
-                        </p>
-                        <ul className="space-y-1">
-                            {[
-                                ...(email ? emailSteps.map((s, i) => ({ day: s.day, text: `Email: ${s.subject.trim() || (i > 0 ? "reply in the same thread" : "")}` })) : []),
-                                ...(whatsapp ? waSteps.map((s) => ({ day: s.day, text: `WhatsApp: ${templateOf(s.template)?.name ?? ""}` })) : []),
-                            ]
-                                .sort((a, b) => a.day - b.day)
-                                .map((x, i) => (
-                                    <li key={i} className="flex gap-3">
-                                        <span className="w-14 shrink-0 font-semibold text-fg">Day {x.day}</span>
-                                        <span>{x.text}</span>
-                                    </li>
-                                ))}
-                        </ul>
-                        <p>
-                            {days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ")}, {start} to {end} ({timezone}). {dailyLimit ? `At most ${dailyLimit} a day per person.` : "No daily limit."}
-                            {email && whatsapp && unopened ? " WhatsApp only while the email is unopened." : ""}
-                        </p>
-                        {whatsapp && <WhatsAppGoodPractice />}
-                    </div>
-                </Card>
-            )}
+            {whatsapp && step === 2 && <WhatsAppGoodPractice />}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button variant="ghost" icon={ArrowLeft} disabled={step === 0 || Boolean(created)} onClick={() => setStep((s) => s - 1)}>
+                <Button variant="ghost" icon={ArrowLeft} disabled={step === 0 || busy} onClick={() => setStep((s) => s - 1)}>
                     Back
                 </Button>
                 {step < STEPS.length - 1 ? (
@@ -477,14 +325,9 @@ export function OutreachSetup() {
                         Next
                     </Button>
                 ) : (
-                    <div className="flex flex-wrap gap-2">
-                        <Button loading={busy === "draft"} disabled={busy !== null} onClick={() => save(false)}>
-                            Save as draft
-                        </Button>
-                        <Button variant="primary" loading={busy === "start"} disabled={busy !== null} onClick={() => save(true)}>
-                            Start outreach
-                        </Button>
-                    </div>
+                    <Button variant="primary" icon={PenLine} loading={busy} onClick={create}>
+                        Write the messages
+                    </Button>
                 )}
             </div>
 
@@ -502,27 +345,3 @@ export function OutreachSetup() {
 }
 
 const usableInbox = (a: Inbox) => a.is_active && a.connection_status !== "needs_reconnect" && a.status !== "needs_reconnect";
-
-function StepHead({ label, day, onDay, onRemove }: { label: string; day: number; onDay: (d: number) => void; onRemove?: () => void }) {
-    return (
-        <div className="flex items-center gap-3">
-            <span className="text-[13px] font-semibold text-fg">{label}</span>
-            <span className="flex-1" />
-            <span className="text-[12px] text-fg-3">Day</span>
-            <NumberStepper value={day} min={1} max={90} onChange={onDay} aria-label={`${label}: day`} />
-            {onRemove && <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Remove ${label}`} onClick={onRemove} />}
-        </div>
-    );
-}
-
-function FieldPicks({ onPick }: { onPick: (field: string) => void }) {
-    return (
-        <span className="flex gap-2">
-            {FIELDS.map((f) => (
-                <button key={f} type="button" className="text-[11.5px] text-fg-3 underline hover:text-fg" onClick={() => onPick(f)}>
-                    {f.replace("_", " ")}
-                </button>
-            ))}
-        </span>
-    );
-}
