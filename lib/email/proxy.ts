@@ -69,6 +69,9 @@ const BROWSER_CSP = [
   "form-action 'self'",
 ].join('; ');
 
+/** The app attaches its button handlers from code, so handlers written into HTML never need to run. */
+const NO_INLINE_HANDLERS = "script-src-attr 'none'";
+
 const STRICT_API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
 export function applySecurityHeaders(res: NextResponse, pathname: string): NextResponse {
@@ -92,7 +95,8 @@ export function applySecurityHeaders(res: NextResponse, pathname: string): NextR
   if (isApiRoute && !isHtmlInvoiceEndpoint && !isHtmlUnsubscribeEndpoint && !isMediaStreamEndpoint) {
     res.headers.set('Content-Security-Policy', STRICT_API_CSP);
   } else {
-    res.headers.set('Content-Security-Policy', BROWSER_CSP);
+    // the printable invoice page has one such button
+    res.headers.set('Content-Security-Policy', isHtmlInvoiceEndpoint ? BROWSER_CSP : `${BROWSER_CSP}; ${NO_INLINE_HANDLERS}`);
   }
   const isAdminRoute =
     pathname === '/admin' ||
