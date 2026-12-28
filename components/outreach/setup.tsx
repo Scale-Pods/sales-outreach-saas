@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, PenLine, Upload } from "lucide-react";
-import { Button, Callout, Card, Checkbox, Field, Input, NumberStepper, Page, PageHeader, Select, Stepper, TimeSelect, ToggleRow, toast } from "@/components/saas/ui";
+import { Button, Callout, Card, Checkbox, Field, Input, Page, PageHeader, Select, Stepper, StepperRow, TimeSelect, ToggleRow, toast } from "@/components/saas/ui";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { TimezonePicker } from "@/components/email/ui/TimezonePicker";
 import { DayPicker } from "@/components/whatsapp/step-timing";
@@ -289,16 +289,10 @@ export function OutreachSetup() {
                         </div>
                     </Card>
                     <Card title="Limits and conditions">
-                        <div className="space-y-4">
-                            <Callout>Always on: a reply or an opt-out on any channel stops that person&apos;s follow-ups, and so does a teammate taking over the conversation.</Callout>
-                            <Field label="Most messages one person gets from this outreach in a day" hint="Counts email and WhatsApp together. 0 means no limit.">
-                                <NumberStepper value={dailyLimit} min={0} max={5} onChange={setDailyLimit} aria-label="Messages per person per day" />
-                            </Field>
-                            {whatsapp && (
-                                <Field label="WhatsApp starts on day" hint="Day 1 is the day you press Start. Email starts on day 1; you can change its wait in the editor.">
-                                    <NumberStepper value={waDay} min={1} max={90} onChange={setWaDay} aria-label="Day WhatsApp starts" />
-                                </Field>
-                            )}
+                        <Callout>Always on: a reply or an opt-out on any channel stops that person&apos;s follow-ups, and so does a teammate taking over the conversation.</Callout>
+                        <div className="mt-1 divide-y divide-line">
+                            <StepperRow title="Most messages one person gets from this outreach in a day" description="Counts email and WhatsApp together. 0 means no limit." value={dailyLimit} min={0} max={5} onChange={setDailyLimit} />
+                            {whatsapp && <StepperRow title="WhatsApp starts on day" description="Day 1 is the day you press Start. Email starts on day 1; you can change its wait in the editor." value={waDay} min={1} max={90} onChange={setWaDay} />}
                             {email && whatsapp && (
                                 <ToggleRow title="Send WhatsApp only while the email is unopened" description="Turns on open tracking for the emails. Some mail apps hide or fake opens, so treat this as a guide." checked={unopened} onChange={setUnopened} />
                             )}
