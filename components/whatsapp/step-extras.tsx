@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FlaskConical, Send } from "lucide-react";
+import { AlertTriangle, Check, FlaskConical, Send } from "lucide-react";
 import { Button, Field, Input, Select, cx, toast } from "@/components/saas/ui";
 import { SEND_IF, type SendIf } from "@/lib/whatsapp/step-options";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
@@ -66,9 +66,23 @@ const NUMBER_KEY = "sp.whatsapp.testNumber";
 export function TestSend({ template, language, params, leadId, connectionId, campaignId, ai }: { template: string; language: string; params: string[]; leadId?: string; connectionId: string | null; campaignId?: string; ai: CampaignAi }) {
     const [to, setTo] = useState("");
     const [busy, setBusy] = useState(false);
+    // said beside the button, where the person is looking: a pop-up at the foot of the screen is easy to miss
+    const [result, setResult] = useState<{ ok: boolean; text: string; key: string } | null>(null);
+    const [justSent, setJustSent] = useState(false);
     useEffect(() => setTo(window.localStorage.getItem(NUMBER_KEY) ?? ""), []);
+    // what was last reported belongs to the message and number it was about
+    const key = [to.trim(), template, language, params.join("\u0001"), leadId ?? ""].join("\u0002");
+    useEffect(() => {
+        if (!justSent) return;
+        // a few seconds of "Sent", so a second press doesn't send the same test again by accident
+        const timer = setTimeout(() => setJustSent(false), 15_000);
+        return () => clearTimeout(timer);
+    }, [justSent]);
+    useEffect(() => setJustSent(false), [key]);
+    const shown = result?.key === key ? result : null;
     const send = async () => {
         setBusy(true);
+        setResult(null);
         try {
             const res = await fetch("/api/whatsapp/campaigns/test", {
                 method: "POST",
@@ -78,8 +92,12 @@ export function TestSend({ template, language, params, leadId, connectionId, cam
             const j = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
             window.localStorage.setItem(NUMBER_KEY, to.trim());
+            const at = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+            setResult({ ok: true, key, text: `Test sent to ${to.trim()} at ${at}. It usually arrives within a minute.` });
+            setJustSent(true);
             toast("Test sent", { description: "Check WhatsApp on that phone." });
         } catch (e: any) {
+            setResult({ ok: false, key, text: `Not sent. ${e.message}` });
             toast("Test not sent", { description: e.message, tone: "error" });
         } finally {
             setBusy(false);
@@ -90,10 +108,16 @@ export function TestSend({ template, language, params, leadId, connectionId, cam
             <p className="text-[13px] font-semibold text-fg">Send a test to your phone</p>
             <div className="flex items-center gap-2">
                 <Input className="min-w-0 flex-1" inputMode="tel" value={to} placeholder="+91 98765 43210" aria-label="Your WhatsApp number" onChange={(e) => setTo(e.target.value)} />
-                <Button size="sm" variant="secondary" icon={Send} loading={busy} disabled={busy || to.replace(/\D/g, "").length < 8} onClick={send}>
-                    Send test
+                <Button size="sm" variant="secondary" icon={justSent ? Check : Send} loading={busy} disabled={busy || justSent || to.replace(/\D/g, "").length < 8} onClick={send}>
+                    {busy ? "Sending…" : justSent ? "Sent" : shown?.ok ? "Send again" : "Send test"}
                 </Button>
             </div>
+            {shown && (
+                <p role={shown.ok ? "status" : "alert"} className="flex items-start gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] leading-relaxed text-fg" style={{ borderColor: shown.ok ? "#10B981" : "#EF4444" }}>
+                    {shown.ok ? <Check size={14} className="mt-0.5 shrink-0" style={{ color: "#10B981" }} /> : <AlertTriangle size={14} className="mt-0.5 shrink-0" style={{ color: "#EF4444" }} />}
+                    <span className="min-w-0 break-words">{shown.text}</span>
+                </p>
+            )}
             <p className="text-[11.5px] text-fg-3">Filled in as the previewed lead would get it. Meta charges it like any other message.</p>
         </div>
     );
