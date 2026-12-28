@@ -73,6 +73,11 @@ export function OutreachDetail() {
     const show = useCallback(
         (next: StudioTab) => {
             setTab(next);
+            // the address remembers the tab, so Back from another page returns to it
+            const url = new URL(window.location.href);
+            if (next === "overview") url.searchParams.delete("tab");
+            else url.searchParams.set("tab", next);
+            window.history.replaceState(window.history.state, "", url);
             if (next === "email" || next === "whatsapp") setOpened((o) => ({ ...o, [next]: o[next] ?? 0 }));
             // what was written in an editor shows on the other tabs
             else load();

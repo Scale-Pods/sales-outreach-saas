@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, PenLine, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, PenLine, RotateCcw, Upload } from "lucide-react";
 import { Button, Callout, Card, Checkbox, Field, Input, Page, PageHeader, Select, Stepper, StepperRow, TimeSelect, ToggleRow, toast } from "@/components/saas/ui";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { TimezonePicker } from "@/components/email/ui/TimezonePicker";
@@ -20,7 +20,64 @@ type Created = { outreach: { id: string }; added: { channel: "email" | "whatsapp
 
 const STEPS = ["Leads", "Channels", "Timing"];
 
+/** The half-finished setup, kept for this browser tab so a look at another page doesn't lose it. */
+const DRAFT_KEY = "outreach.setup";
+type Draft = {
+    /** what the Leads page had handed over when this was saved; a different one is a new choice */
+    picked: string | null;
+    step: number;
+    leadIds: string[];
+    useEmail: boolean;
+    useWa: boolean;
+    accountIds: string[];
+    connectionId: string;
+    waDay: number;
+    name: string;
+    timezone: string;
+    days: string[];
+    start: string;
+    end: string;
+    dailyLimit: number;
+    unopened: boolean;
+};
+
+const stored = (key: string) => {
+    try {
+        return sessionStorage.getItem(key);
+    } catch {
+        return null;
+    }
+};
+const forget = (...keys: string[]) => {
+    try {
+        for (const key of keys) sessionStorage.removeItem(key);
+    } catch {
+        /* nothing to clear */
+    }
+};
+function readDraft(): Draft | null {
+    try {
+        const d = JSON.parse(stored(DRAFT_KEY) || "null");
+        return d && Array.isArray(d.leadIds) && Array.isArray(d.days) && Array.isArray(d.accountIds) ? (d as Draft) : null;
+    } catch {
+        return null;
+    }
+}
+
 export function OutreachSetup() {
+    const [round, setRound] = useState(0);
+    return (
+        <SetupForm
+            key={round}
+            onStartOver={() => {
+                forget(DRAFT_KEY, PICKED_KEY);
+                setRound((n) => n + 1);
+            }}
+        />
+    );
+}
+
+function SetupForm({ onStartOver }: { onStartOver: () => void }) {
     const router = useRouter();
     const [channels] = usePersistentState(CHANNELS_KEY, ALL_CHANNELS);
     const [step, setStep] = useState(0);
@@ -45,24 +102,63 @@ export function OutreachSetup() {
     const [unopened, setUnopened] = useState(false);
 
     const [busy, setBusy] = useState(false);
+    const [ready, setReady] = useState(false);
+    /** The leads that came back with a kept setup: their channel ticks are the person's, not the count's. */
+    const keptLeads = useRef<string[] | null>(null);
 
     const email = useEmail && channels.email;
     const whatsapp = useWa && channels.whatsapp;
 
     useEffect(() => {
+        const draft = readDraft();
+        const raw = stored(PICKED_KEY);
+        let picked: string[] = [];
         try {
-            const picked = JSON.parse(sessionStorage.getItem(PICKED_KEY) || "[]");
-            if (Array.isArray(picked) && picked.length) setLeadIds(picked.filter((x) => typeof x === "string"));
+            const list = JSON.parse(raw || "[]");
+            if (Array.isArray(list)) picked = list.filter((x) => typeof x === "string");
         } catch {
             /* the leads are picked here instead */
         }
-        try {
-            setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata");
-        } catch {
-            /* keeps the default */
+        const newChoice = picked.length > 0 && raw !== draft?.picked;
+        if (draft) {
+            if (!newChoice) {
+                keptLeads.current = draft.leadIds;
+                setLeadIds(draft.leadIds);
+                setStep(draft.leadIds.length ? Math.min(STEPS.length - 1, Math.max(0, draft.step)) : 0);
+            }
+            setUseEmail(draft.useEmail);
+            setUseWa(draft.useWa);
+            setAccountIds(draft.accountIds);
+            setConnectionId(draft.connectionId);
+            setWaDay(draft.waDay);
+            setName(draft.name);
+            setTimezone(draft.timezone);
+            setDays(draft.days);
+            setStart(draft.start);
+            setEnd(draft.end);
+            setDailyLimit(draft.dailyLimit);
+            setUnopened(draft.unopened);
+        } else {
+            try {
+                setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata");
+            } catch {
+                /* keeps the default */
+            }
+            setName(`Outreach ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`);
         }
-        setName(`Outreach ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`);
+        if (newChoice) setLeadIds(picked);
+        setReady(true);
     }, []);
+
+    useEffect(() => {
+        if (!ready) return;
+        const draft: Draft = { picked: stored(PICKED_KEY), step, leadIds: leadIds.slice(0, 5000), useEmail, useWa, accountIds, connectionId, waDay, name, timezone, days, start, end, dailyLimit, unopened };
+        try {
+            sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+        } catch {
+            /* too big to keep: the setup still works, it just isn't remembered */
+        }
+    }, [ready, step, leadIds, useEmail, useWa, accountIds, connectionId, waDay, name, timezone, days, start, end, dailyLimit, unopened]);
 
     useEffect(() => {
         if (!leadIds.length) return setPreview(null);
@@ -72,6 +168,7 @@ export function OutreachSetup() {
                 if (!current) return;
                 setPreview(p);
                 // a channel that reaches none of them starts unticked
+                if (leadIds === keptLeads.current) return;
                 setUseEmail(p.email > 0);
                 setUseWa(p.phone > 0);
             })
@@ -87,7 +184,11 @@ export function OutreachSetup() {
                 .then((d) => {
                     const list = d.accounts ?? [];
                     setInboxes(list);
-                    setAccountIds(list.filter(usableInbox).map((a) => a.id));
+                    const usable = list.filter(usableInbox).map((a) => a.id);
+                    setAccountIds((chosen) => {
+                        const kept = chosen.filter((id) => usable.includes(id));
+                        return kept.length ? kept : usable;
+                    });
                 })
                 .catch(() => setInboxes([]));
         if (channels.whatsapp) {
@@ -95,7 +196,7 @@ export function OutreachSetup() {
                 .then((d) => {
                     const list = (d.connections ?? []).filter((c) => c.status === "active");
                     setNumbers(list);
-                    setConnectionId(list.find((n) => n.is_default)?.id ?? list[0]?.id ?? "");
+                    setConnectionId((chosen) => (list.some((n) => n.id === chosen) ? chosen : (list.find((n) => n.is_default)?.id ?? list[0]?.id ?? "")));
                 })
                 .catch(() => setNumbers([]));
         }
@@ -161,11 +262,7 @@ export function OutreachSetup() {
                     rules: { daily_limit: dailyLimit, whatsapp_if_email_unopened: email && whatsapp && unopened },
                 }),
             });
-            try {
-                sessionStorage.removeItem(PICKED_KEY);
-            } catch {
-                /* nothing to clear */
-            }
+            forget(DRAFT_KEY, PICKED_KEY);
             toast("Saved as a draft", { description: made.added.map((a) => a.message).filter(Boolean).join(" ") || "Now write the messages. Nothing is sent until you press Start." });
             router.push(`/dashboard/outreach/${made.outreach.id}?tab=${email ? "email" : "whatsapp"}`);
         } catch (e: any) {
@@ -176,7 +273,12 @@ export function OutreachSetup() {
 
     return (
         <Page width="max-w-4xl">
-            <PageHeader title="New outreach" description="One list of leads, followed up on email, WhatsApp or both. A reply or an opt-out on either stops the rest." actions={<Button variant="ghost" icon={ArrowLeft} href="/dashboard/outreach">All outreaches</Button>} />
+            <PageHeader title="New outreach" description="One list of leads, followed up on email, WhatsApp or both. A reply or an opt-out on either stops the rest." actions={
+                <div className="flex gap-2">
+                    {(leadIds.length > 0 || step > 0) && <Button variant="ghost" icon={RotateCcw} disabled={busy} onClick={onStartOver}>Start over</Button>}
+                    <Button variant="ghost" icon={ArrowLeft} href="/dashboard/outreach">All outreaches</Button>
+                </div>
+            } />
             <Stepper steps={STEPS} current={step} onStep={(i) => i < step && setStep(i)} />
 
             {step === 0 && (
@@ -298,7 +400,7 @@ export function OutreachSetup() {
                             )}
                         </div>
                     </Card>
-                    <Card title="When someone replies" description="The AI agent and the alerts are set per channel, and this outreach uses what you already have.">
+                    <Card title="When someone replies" description="The AI agent and the alerts are set per channel, and this outreach uses what you already have. What you filled in here is kept while you look: come back with your browser's Back button or New outreach.">
                         <div className="flex flex-wrap gap-2">
                             {email && <Button size="sm" href="/dashboard/email?tab=agents">Email AI agents</Button>}
                             {email && <Button size="sm" variant="ghost" href="/dashboard/email?tab=settings">Email alerts</Button>}
