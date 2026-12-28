@@ -1,6 +1,6 @@
 import { handle, UUID, HttpError } from "@/lib/platform/api";
 import { auth, db, eq } from "@/lib/supabase/admin";
-import { requirePlatformAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 import { readRange, rangeFilter } from "@/lib/date-range";
 
 const MISSING = /analytics_|cookie_consent_log|PGRST20[25]|42P01|42883/;
@@ -12,7 +12,7 @@ const DEVICES = ["desktop", "tablet", "mobile"];
  * ?view=person&user=<id> | &visitor=<id> — what one person did, newest first.
  */
 export const GET = handle(async (req) => {
-    await requirePlatformAdmin();
+    await requirePortalAdmin();
     const q = new URL(req.url).searchParams;
     const range = readRange(q);
     const view = q.get("view");

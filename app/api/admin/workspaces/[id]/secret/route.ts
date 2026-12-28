@@ -1,12 +1,12 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { requirePlatformAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /** Full (unmasked) key for support: ?provider=vapi|twilio|webhook. Logged to audit_logs. */
 export const GET = handle(async (req, ctx: Ctx) => {
-    const admin = await requirePlatformAdmin();
+    const admin = await requirePortalAdmin();
     const id = (await ctx.params).id;
     const provider = new URL(req.url).searchParams.get("provider") ?? "";
     let value: unknown = null;

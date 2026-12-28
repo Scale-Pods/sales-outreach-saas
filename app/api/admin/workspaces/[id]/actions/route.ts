@@ -1,7 +1,8 @@
 import { after } from "next/server";
 import { HttpError, handle } from "@/lib/platform/api";
 import { auth, db, eq } from "@/lib/supabase/admin";
-import { auditAdmin, requirePlatformAdmin } from "@/lib/admin/server";
+import { auditAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 import { crawlKnowledgeSource } from "@/lib/voice/engine/knowledge-crawler";
 import { analyseCall } from "@/lib/voice/engine/call-analysis";
 import { getRuntime } from "@/lib/voice/engine/call-events";
@@ -38,7 +39,7 @@ type Body = { action?: string; attemptId?: string; sourceId?: string; callId?: s
  *   reset_workspace             erase all data and keys so the account starts fresh (plan and billing are kept)
  */
 export const POST = handle(async (req, ctx: Ctx) => {
-    const admin = await requirePlatformAdmin();
+    const admin = await requirePortalAdmin();
     const ws = (await ctx.params).id;
     if (!UUID.test(ws)) throw new HttpError(404, "Workspace not found");
     if (!(await db.get<{ id: string }[]>(`workspaces?id=${eq(ws)}&select=id`))[0]) throw new HttpError(404, "Workspace not found");

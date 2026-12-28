@@ -24,6 +24,11 @@ const isEmailPath = (p: string) =>
     p.startsWith('/admin/email/') ||
     EMAIL_PUBLIC_PAGES.some((x) => p === x || p.startsWith(x.endsWith('/') ? x : `${x}/`));
 
+/** Developer portal pages (not the voice ones) read the email sign-in for the authenticator step. */
+const isPortalPage = (p: string) =>
+    (p === '/admin' || p.startsWith('/admin/')) &&
+    !['/admin/voice', '/admin/maqsam', '/admin/dialnexa'].some((x) => p === x || p.startsWith(`${x}/`));
+
 /** Supabase Auth session cookie (sb-<project>-auth-token[.n]) that the email channel needs. */
 const hasSupabaseSession = (request: NextRequest) => request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'));
 
@@ -74,6 +79,7 @@ async function route(request: NextRequest, preview: boolean) {
     const { pathname } = request.nextUrl;
 
     if (isEmailPath(pathname)) return emailProxy(request);
+    if (isPortalPage(pathname) && hasSupabaseSession(request)) return emailProxy(request); // keeps that sign-in refreshed
 
     // Skip static files, images, favicon, etc.
     if (

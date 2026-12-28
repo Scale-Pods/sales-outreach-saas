@@ -1,11 +1,11 @@
 import { rangeFilter, readRange } from "@/lib/date-range";
 import { handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { requirePlatformAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 
 /** Latest audit_logs rows across the platform (?workspace=<id> for one workspace, ?admin=1 for developer actions only). */
 export const GET = handle(async (req) => {
-    await requirePlatformAdmin();
+    await requirePortalAdmin();
     const u = new URL(req.url);
     const ws = u.searchParams.get("workspace");
     const filters = [ws ? `workspace_id=${eq(ws)}` : "", u.searchParams.get("admin") === "1" ? "action=like.admin.*" : ""].filter(Boolean).join("&");
