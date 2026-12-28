@@ -76,6 +76,8 @@ const BECAUSE: Record<NeedsPersonWhy, { label: string; text: string }> = {
     limit: { label: "wrote and the AI couldn't answer", text: "The AI didn't reply: your AI credits or today's AI limit are used up. Open the conversation and reply yourself." },
     failed: { label: "wrote and the AI couldn't answer", text: "The AI couldn't write or send a reply. Open the conversation and reply yourself." },
     unsure: { label: "got an AI reply that waits for you", text: "The AI wasn't sure of the answer, or they seem to want a person, so nothing was sent. Check its reply, edit it and send it, or answer yourself." },
+    template: { label: "wrote and a template couldn't be sent", text: "A rule in your AI replies tried to use a template, and it couldn't: it isn't approved for this number, it has a value this person doesn't have, or it couldn't be kept for your approval. Reply yourself and check the rule." },
+    followup_due: { label: "has a follow-up that waits for you", text: "A follow-up is due and waits for your OK. Open the conversation to send or remove it." },
     stopped: { label: "was stopped by your AI rules", text: "The AI and campaigns stopped messaging them. If that's wrong, open the conversation and resume it." },
 };
 

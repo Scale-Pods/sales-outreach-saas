@@ -28,6 +28,7 @@ import { pickTrigger } from "./triggers";
 import type { ReplySort } from "./replies";
 import { expireOpenDrafts, saveDraft } from "./ai-drafts";
 import { knowledgeFiles, knowledgeFor, type WhatsAppKbFile } from "./knowledge";
+import { resolveRuleTemplate, ruleReady } from "./rule-actions";
 import { detectPromptInjectionAttempt, isLowInformationReply } from "@/lib/email/reply-agent-guards";
 import { BUSINESS_PROFILE_KEY, businessProfileFrom, withBusinessProfile, type BusinessProfile } from "@/lib/ai/business-profile";
 
@@ -280,7 +281,8 @@ export type ReplyPlan =
     | { kind: "quiet"; reason: "low_information" | "automated_message" | "no_trigger" | "action_not_on_whatsapp"; trigger?: string }
     | { kind: "handoff"; why: string; trigger: string | null }
     | { kind: "stop"; trigger: string }
-    | { kind: "write"; trigger: ReplyTrigger; asDraft: boolean };
+    | { kind: "write"; trigger: ReplyTrigger; asDraft: boolean }
+    | { kind: "template"; trigger: ReplyTrigger; asDraft: boolean };
 
 /**
  * What the settings say to do with one incoming message, before any reply is written. Live chats and
@@ -297,6 +299,7 @@ export async function planReply(config: AiConfig, inboundText: string, ctx: { wo
     if (!trigger) return { kind: "quiet", reason: "no_trigger" };
     if (trigger.action === "handoff") return { kind: "handoff", why: trigger.name, trigger: trigger.name };
     if (trigger.action === "stop") return { kind: "stop", trigger: trigger.name };
+    if (trigger.action === "template" && ruleReady(trigger)) return { kind: "template", trigger, asDraft: config.requireApprovalFirst };
     const asDraft = trigger.action === "draft" || (AUTO_ACTIONS.has(trigger.action) && config.requireApprovalFirst);
     if (!asDraft && !AUTO_ACTIONS.has(trigger.action)) return { kind: "quiet", reason: "action_not_on_whatsapp", trigger: trigger.name };
     return { kind: "write", trigger, asDraft };
@@ -337,7 +340,7 @@ async function newerMessageWaiting(workspaceId: string, contact: string, message
     for (const r of rows) {
         if (!WRITTEN.has(r.message_type || "") || !r.body || !arrivedBefore(mine, r) || isAck(r.body) || overAndOver(r, rows)) continue;
         const { trigger } = await pickTrigger(r.body, triggers, { useClassifier: false });
-        if (trigger && (trigger.action === "draft" || AUTO_ACTIONS.has(trigger.action))) return true;
+        if (trigger && (trigger.action === "draft" || AUTO_ACTIONS.has(trigger.action) || ruleReady(trigger))) return true;
     }
     return false;
 }
@@ -365,7 +368,7 @@ export type AutoReplyOutcome = {
     trigger?: string | null;
 };
 
-export type NeedsPersonWhy = "no_rule" | "attachment" | "paused" | "limit" | "failed" | "unsure" | "stopped";
+export type NeedsPersonWhy = "no_rule" | "attachment" | "paused" | "limit" | "failed" | "unsure" | "stopped" | "template" | "followup_due";
 
 /** Messages no rule answers that the team already hears about, or that need nobody. */
 const NEEDS_NOBODY = new Set(["not_interested", "wrong_person", "opted_out", "ooo", "auto"]);
@@ -380,7 +383,9 @@ const HANDOFF_DAYS = 7;
  *   draft              → a reply waits for approval in the conversation
  *   auto_reply / book_meeting → sent now, or after the trigger's delay; a draft instead while
  *                        "approve first" is on
- *   template / schedule_followup → nothing on WhatsApp yet; left for a person
+ *   template           → the chosen approved template; a draft while "approve first" is on (rule-actions.ts).
+ *                        With no template chosen, left for a person
+ *   schedule_followup  → nothing on WhatsApp yet; left for a person
  * Before a reply is written: a short wait so several messages get one answer, business hours, the
  * per-contact cap for 24 hours, opt-out, the window, credits and the daily ceilings (ai-limits.ts).
  */
@@ -424,12 +429,11 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
     const { trigger } = plan;
     // the AI can't see what they attached, so a person checks the reply
     const asDraft = plan.asDraft || Boolean(attachment);
+    if (plan.kind === "template") return sendRuleTemplate({ workspaceId, contact, leadId, inboundMessageId, config, trigger, asDraft, superseded: () => waitForMore(workspaceId, contact, inboundMessageId, config.triggers) });
     const name = trigger.name;
 
-    const { waitSeconds } = aiLimits();
     const superseded = () => (inboundMessageId ? newerMessageWaiting(workspaceId, contact, inboundMessageId, config.triggers) : Promise.resolve(false));
-    if (inboundMessageId && waitSeconds > 0) await new Promise((done) => setTimeout(done, waitSeconds * 1000));
-    if (await superseded()) return { sent: false, reason: "newer_message", trigger: name };
+    if (await waitForMore(workspaceId, contact, inboundMessageId, config.triggers)) return { sent: false, reason: "newer_message", trigger: name };
 
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
     const [recentAi, optedOut, lastIn] = await Promise.all([
@@ -469,13 +473,7 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
     if (!withinHours(config, sendAt)) return (await keep()) ? { sent: false, reason: "outside_hours", needsPerson: "draft", trigger: name } : notSaved;
     if (delay > 0) return (await keep(sendAt.toISOString())) ? { sent: false, reason: "scheduled", trigger: name } : notSaved;
     // someone on the team may have taken the chat, or answered, while the reply was being written
-    const [held, answered] = await Promise.all([
-        activeHold(workspaceId, contact),
-        db
-            .get<{ id: string }[]>(`channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&campaign_id=is.null&meta->>ai=is.null&sent_at=gte.${encodeURIComponent(startedAt)}&select=id&limit=1`)
-            .catch(() => []),
-    ]);
-    if (held || answered.length) return { sent: false, reason: "person_handling", trigger: name };
+    if (await teamHasIt(workspaceId, contact, startedAt)) return { sent: false, reason: "person_handling", trigger: name };
     const res = await sendWhatsApp({
         workspaceId,
         to: contact,
@@ -485,6 +483,76 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
         prechecked: { optedOut: false, windowOpen: true },
     });
     return res.ok ? { sent: true, reason: "sent", trigger: name } : { sent: false, reason: `send_failed:${res.code}`, needsPerson: "unanswered", why: "failed", trigger: name };
+}
+
+/** The short wait that lets several messages in a row get one answer; true when a newer one will get it. */
+async function waitForMore(workspaceId: string, contact: string, inboundMessageId: string | null, triggers: ReplyTrigger[]): Promise<boolean> {
+    if (!inboundMessageId) return false;
+    const { waitSeconds } = aiLimits();
+    if (waitSeconds > 0) await new Promise((done) => setTimeout(done, waitSeconds * 1000));
+    return newerMessageWaiting(workspaceId, contact, inboundMessageId, triggers);
+}
+
+/** What the AI sent this person in the last 24 hours has reached the limit in the settings. */
+async function aiRepliesToday(workspaceId: string, contact: string, max: number): Promise<number> {
+    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const rows = await db.get<{ id: string }[]>(
+        `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&meta->>ai=eq.true&sent_at=gte.${encodeURIComponent(since)}&select=id&limit=${Math.max(1, max || 0) + 1}`,
+    );
+    return rows.length;
+}
+
+/**
+ * The "send a template" rule. A template costs no AI call and needs no 24-hour window, but it is still a
+ * message sent by itself: approve first, office hours, the rule's wait, opt-out and the daily count hold.
+ */
+async function sendRuleTemplate(input: {
+    workspaceId: string;
+    contact: string;
+    leadId: string | null;
+    inboundMessageId: string | null;
+    config: AiConfig;
+    trigger: ReplyTrigger;
+    asDraft: boolean;
+    superseded: () => Promise<boolean>;
+}): Promise<AutoReplyOutcome> {
+    const { workspaceId, contact, leadId, inboundMessageId, config, trigger } = input;
+    const name = trigger.name;
+    const startedAt = new Date().toISOString();
+    if (await input.superseded()) return { sent: false, reason: "newer_message", trigger: name };
+    if (await isPhoneOptedOut(workspaceId, contact)) return { sent: false, reason: "opted_out" };
+    const sent = input.asDraft ? 0 : await aiRepliesToday(workspaceId, contact, config.maxAutoReplies);
+    if (!input.asDraft && sent >= Math.max(0, config.maxAutoReplies || 0)) {
+        await setHold({ workspaceId, contact, days: HANDOFF_DAYS, reason: `AI handed off: ${sent} AI replies in 24 hours`, leadId }).catch(() => undefined);
+        return { sent: false, reason: "handoff", needsPerson: "handoff", trigger: name };
+    }
+    const cant: AutoReplyOutcome = { sent: false, reason: "template_failed", needsPerson: "unanswered", why: "template", trigger: name };
+    const found = await resolveRuleTemplate({ workspaceId, contact, trigger, leadId });
+    if (!found.ok) {
+        console.error("[whatsapp/ai-reply] template rule:", found.problem);
+        return cant;
+    }
+    const meta = { id: trigger.id, name, action: trigger.action };
+    const keep = (sendAt?: string) => saveDraft({ workspaceId, contact, leadId, inboundMessageId, trigger: meta, body: found.preview, template: found.template, sendAt });
+    if (input.asDraft) return (await keep()) ? { sent: false, reason: "draft_waiting", needsPerson: "draft", trigger: name } : cant;
+    const delay = Math.max(0, trigger.delayMinutes || 0);
+    const sendAt = new Date(Date.now() + delay * 60_000);
+    if (!withinHours(config, sendAt)) return (await keep()) ? { sent: false, reason: "outside_hours", needsPerson: "draft", trigger: name } : cant;
+    if (delay > 0) return (await keep(sendAt.toISOString())) ? { sent: false, reason: "scheduled", trigger: name } : cant;
+    if (await teamHasIt(workspaceId, contact, startedAt)) return { sent: false, reason: "person_handling", trigger: name };
+    const res = await sendWhatsApp({ workspaceId, to: contact, template: found.template, connectionId: found.template.connectionId, leadId, meta: { ai: true, trigger: trigger.id } });
+    return res.ok ? { sent: true, reason: "sent", trigger: name } : { sent: false, reason: `send_failed:${res.code}`, needsPerson: "unanswered", why: "failed", trigger: name };
+}
+
+/** Someone on the team took the chat, or answered, while this was being got ready. */
+async function teamHasIt(workspaceId: string, contact: string, since: string): Promise<boolean> {
+    const [held, answered] = await Promise.all([
+        activeHold(workspaceId, contact),
+        db
+            .get<{ id: string }[]>(`channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&campaign_id=is.null&meta->>ai=is.null&sent_at=gte.${encodeURIComponent(since)}&select=id&limit=1`)
+            .catch(() => []),
+    ]);
+    return Boolean(held) || answered.length > 0;
 }
 
 /** How the AI treats new messages in this workspace: off (not set up), approval (drafts only) or auto (sends). */
