@@ -10,7 +10,7 @@ import { resolveSender } from "./connections";
 import { rowSlots, sendBlockers, joinReasons, type RawMetaComponent } from "./meta-template";
 import { sendingRules } from "./opt-in";
 import { ratingOf, roomLeft, sharedLimit, sharingLimit } from "./protection";
-import { fillTemplate, isAiParam, resolveParamValue, type LeadLike } from "./variables";
+import { fillTemplate, isAiParam, leadNames, resolveParamValue, type LeadLike } from "./variables";
 import { writtenTo } from "./written-to";
 
 /** A template as kept with a waiting draft: what was shown is what goes, from the number it was checked on. */
@@ -21,6 +21,12 @@ export const TEXT_FOLLOWUP_MAX_MINUTES = 24 * 60 - 5;
 export const FOLLOWUP_MAX_MINUTES = 30 * 24 * 60;
 
 export const RULE_DRAFT_ACTIONS = ["template", "schedule_followup"];
+
+/** "30 minutes", "5 hours", "3 days". */
+export function waitWords(minutes: number): string {
+    const [n, unit] = minutes >= 1440 && minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes >= 60 && minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
+    return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
 
 /**
  * Whether the rule has what it needs. One that doesn't (the starting "follow up later" rules have no
@@ -44,6 +50,13 @@ type TemplateRow = {
     parameter_format: string | null;
 };
 
+async function profileFirstName(workspaceId: string, contact: string): Promise<string> {
+    const [msg] = await db
+        .get<{ contact_name: string | null }[]>(`channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.inbound&contact=${eq(contact)}&contact_name=not.is.null&select=contact_name&order=sent_at.desc&limit=1`)
+        .catch(() => []);
+    return msg?.contact_name?.trim().split(/\s+/)[0]?.slice(0, 60) ?? "";
+}
+
 export type ResolvedTemplate = { ok: true; template: RuleTemplate; preview: string } | { ok: false; problem: string };
 
 /**
@@ -56,6 +69,8 @@ export async function resolveRuleTemplate(input: {
     trigger: Pick<ReplyTrigger, "templateName" | "templateLanguage" | "templateParams">;
     leadId?: string | null;
     connectionId?: string | null;
+    /** a name to use when the team's list has none; else the one on their WhatsApp profile */
+    fallbackName?: string;
 }): Promise<ResolvedTemplate> {
     const { workspaceId, contact, trigger } = input;
     const name = trigger.templateName?.trim();
@@ -73,17 +88,23 @@ export async function resolveRuleTemplate(input: {
         if (blockers.length) return { ok: false, problem: `The template “${name}” can't be sent from this app, because ${joinReasons(blockers)}.` };
     }
 
-    const [lead] =
+    const [found] =
         input.leadId || contact
             ? await db.get<LeadLike[]>(`leads?workspace_id=${eq(workspaceId)}&${input.leadId ? `id=${eq(input.leadId)}` : `phone_e164=${eq(contact!)}`}&select=*&limit=1`)
             : [];
+    let lead: LeadLike = found ?? {};
+    const names = leadNames(lead);
+    if (!names.first && !names.last) {
+        const first = input.fallbackName || (contact ? await profileFirstName(workspaceId, contact) : "");
+        if (first) lead = { ...lead, first_name: first };
+    }
     const slots = rowSlots(row);
     const params = slots.map((_, i) => String(trigger.templateParams?.[i] ?? ""));
     const values: string[] = [];
     for (const [i, slot] of slots.entries()) {
         // a line the AI writes belongs to campaigns, where a person can preview it first
         if (isAiParam(params[i])) return { ok: false, problem: `The template “${name}” has an AI line, which reply rules don't write.` };
-        const r = resolveParamValue(params[i], lead ?? {}, params);
+        const r = resolveParamValue(params[i], lead, params);
         const value = r.ok ? r.value : "";
         if (!value && !slot.optional) return { ok: false, problem: `There's nothing to put in ${slot.label} of “${name}” for this person.` };
         values.push(value);

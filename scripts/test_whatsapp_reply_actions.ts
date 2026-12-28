@@ -19,6 +19,7 @@ async function main() {
     const { settleDeferred } = await import("../lib/whatsapp/defer");
     const { sendDueDrafts, decideDraft } = await import("../lib/whatsapp/ai-drafts");
     const { setHold } = await import("../lib/whatsapp/holds");
+    const { runTestChat } = await import("../lib/whatsapp/test-chat");
     const { __resetCreditCache } = await import("../lib/credits/charge");
     const { encryptSecret } = await import("../lib/whatsapp/connections");
 
@@ -113,6 +114,95 @@ async function main() {
     await arrives(text("How much does it cost?"));
     await arrives(text("What is the price again?"));
     check(templates().length === 1 && table("contact_holds").length === 1, "the daily limit of automatic replies holds for templates too");
+
+    /* ── follow up later ── */
+    const LATER = rule("not_now", "schedule_followup", { ...PRICES, delayMinutes: 3 * 1440 });
+    const due = () => open()[0] && Math.round((Date.parse(open()[0].send_at) - Date.now()) / 86_400_000);
+    setup([LATER]);
+    await arrives(text("Not now, maybe later"));
+    check(enrolment() === "replied" && !templates().length && !fake.sent.length, "not now: the campaign stops and nothing is sent at once");
+    check(open().length === 1 && open()[0].status === "scheduled" && due() === 3, "the follow-up is kept for three days on");
+    await sendDueDrafts();
+    check(!templates().length, "and doesn't go early");
+    await comesDue();
+    check(templates().length === 1 && /here are our prices|sales_prices/.test(templates()[0].body) && !open().length, "when due, the template goes, although the 24 hours have their own limit");
+
+    setup([LATER], { requireApprovalFirst: true });
+    await arrives(text("Not now, maybe later"));
+    check(open()[0]?.status === "scheduled", "approve first: still kept for its day");
+    await comesDue();
+    check(!templates().length && open()[0]?.status === "pending", "when due it waits for a person instead of going");
+    const okd = await decideDraft({ workspaceId: WS, id: open()[0].id, send: true, email: "me@acme.test" });
+    check(okd.ok && templates().length === 1, "and goes on their OK");
+
+    for (const [what, message] of [["another message", text("Can you send details today?")], ["a plain thanks", text("thanks")], ["a voice note", { type: "audio", audio: { id: "v1", mime_type: "audio/ogg" } }], ["STOP", text("STOP")]] as const) {
+        setup([LATER]);
+        await arrives(text("Not now, maybe later"));
+        await arrives(message);
+        await comesDue();
+        check(!templates().length && !open().length, `${what} drops a waiting follow-up`);
+    }
+    setup([LATER]);
+    await arrives(text("Not now, maybe later"));
+    await arrives({ type: "reaction", reaction: { message_id: "wamid.x", emoji: "👍" } });
+    table("channel_messages").at(-1)!.sent_at = new Date(Date.now() + 1000).toISOString();
+    await comesDue();
+    check(templates().length === 1, "a thumbs-up doesn't drop it");
+
+    setup([LATER], { requireApprovalFirst: true });
+    await arrives(text("Not now, maybe later"));
+    await comesDue();
+    await arrives(text("STOP"));
+    check(!open().length, "STOP also removes one waiting for approval");
+
+    setup([LATER]);
+    await arrives(text("Not now, maybe later"));
+    await setHold({ workspaceId: WS, contact: C, days: 7, reason: "Taken over in Conversations", leadId: null });
+    await comesDue();
+    check(!templates().length, "a teammate taking the chat stops it");
+
+    setup([LATER]);
+    await arrives(text("Not now, maybe later"));
+    table("global_blocklist").push({ id: "b1", workspace_id: WS, value: C, type: "phone", resubscribed_at: null });
+    await comesDue();
+    check(!templates().length && !open().length, "an opt-out recorded elsewhere stops it");
+
+    setup([LATER], {}, { email: "priya@zeta.test" });
+    await arrives(text("Not now, maybe later"));
+    table("contact_events").push({ id: "e1", workspace_id: WS, address: "priya@zeta.test", kind: "reply", channel: "email", occurred_at: new Date(Date.now() + 1000).toISOString() });
+    await comesDue();
+    check(!templates().length, "a reply by e-mail stops it too");
+
+    setup([LATER]);
+    await arrives(text("Not now, maybe later"));
+    table("whatsapp_connections")[0].messaging_limit_tier = "TIER_1";
+    table("channel_messages").push({ id: "other", workspace_id: WS, channel: "whatsapp", direction: "outbound", message_type: "template", status: "sent", contact: "+919800000009", connection_id: `conn-${phone}`, sent_at: new Date().toISOString() });
+    table("channel_messages").find((m) => m.direction === "inbound")!.sent_at = new Date(Date.now() - 30 * HOUR).toISOString();
+    await comesDue();
+    check(!templates().filter((m) => m.contact === C).length && open()[0]?.status === "scheduled" && Date.parse(open()[0].send_at) > Date.now(), "outside 24 hours with today's limit used up, it waits and tries again");
+
+    const TEXT = rule("not_now", "schedule_followup", { delayMinutes: 240 });
+    setup([TEXT]);
+    fake.answer = "Hi Priya, checking back as promised.";
+    await arrives(text("Not now, maybe later"));
+    check(!fake.sent.length && open()[0]?.body === "Hi Priya, checking back as promised." && /goes 4 hours from now/.test(fake.prompts[0]?.system), "without a template the AI writes the follow-up for later");
+    await comesDue();
+    check(fake.sent.length === 1 && /checking back/.test(fake.sent[0].text), "and it goes when due");
+
+    setup([rule("not_now", "schedule_followup", { delayMinutes: 3 * 1440 })]);
+    await arrives(text("Not now, maybe later"));
+    check(!open().length && !fake.sent.length && !fake.prompts.length, "three days with no template can't be delivered, so nothing is kept");
+    setup([rule("not_now", "schedule_followup")]);
+    await arrives(text("Not now, maybe later"));
+    check(!open().length && !fake.sent.length && !fake.prompts.length && enrolment() === "replied", "the starting rule with no wait behaves as before");
+
+    /* ── the test chat says the same ── */
+    setup([LATER, ...price]);
+    let t = await runTestChat({ workspaceId: WS, transcript: [{ from: "customer", text: "Not now, maybe later" }] });
+    check(t.ok && t.outcome === "later" && /Hi \{\{1\}\}|your team/.test(t.reply ?? "") && /due in 3 days/.test(t.note), "test chat: follow-up");
+    t = await runTestChat({ workspaceId: WS, transcript: [{ from: "customer", text: "How much does it cost?" }] });
+    check(t.ok && t.outcome === "send" && /here are our prices/.test(t.reply ?? ""), "test chat: template");
+    check(!templates().length && !open().length, "the test chat sends and keeps nothing");
 
     done();
 }
