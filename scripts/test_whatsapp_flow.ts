@@ -33,12 +33,19 @@ const UNIQUE: Record<string, string[][]> = {
     leads: [["workspace_id", "email"]],
 };
 const parseVal = (v: string) => (v === "null" ? null : v === "true" ? true : v === "false" ? false : v);
+/** An ilike pattern the way PostgREST reads it: % or * is any run, _ is one character, \\ escapes, any case. */
+const likePattern = (pattern: string) =>
+    new RegExp(
+        `^${pattern.replace(/\\(.)|([%*])|(_)|([.+?^${}()|[\]\\])/g, (_m, escaped, run, one, special) => (escaped !== undefined ? escaped.replace(/[.*+?^${}()|[\]\\]/, "\\$&") : run ? ".*" : one ? "." : `\\${special}`))}$`,
+        "i",
+    );
 function matches(row: Row, sp: URLSearchParams) {
     for (const [k, raw] of sp) {
         if (["select", "order", "limit", "on_conflict", "offset"].includes(k)) continue;
         const [op, ...rest] = raw.split(".");
         const val = rest.join(".");
         const cell = (k.includes("->>") ? row[k.split("->>")[0]]?.[k.split("->>")[1]] : row[k]) ?? null;
+        if (op === "ilike" && !(cell !== null && likePattern(val).test(String(cell)))) return false;
         if (op === "eq" && String(cell) !== String(parseVal(val))) return false;
         if (op === "neq" && String(cell) === String(parseVal(val))) return false;
         if (op === "gte" && !(cell !== null && String(cell) >= val)) return false;

@@ -34,7 +34,7 @@ const supa = createFakeSupabase({
   global_blocklist: [{ id: 'b1', workspace_id: WS, type: 'phone', value: '919000000003', reason: 'opted_out', resubscribed_at: null }],
   email_accounts: [{ id: INBOX, workspace_id: WS, email: 'me@example.com', is_active: true, connection_status: 'connected', status: 'active' }],
   workspace_settings: [{ workspace_id: WS, key: 'whatsapp.sending', value: { requireOptIn: false, protectRating: true } }],
-  whatsapp_templates: [{ id: 't1', workspace_id: WS, connection_id: null, name: 'hello', language: 'en', status: 'APPROVED', category: 'MARKETING', body_text: 'Hello there', components: [{ type: 'BODY', text: 'Hello there' }] }],
+  whatsapp_templates: [{ id: 't1', workspace_id: WS, connection_id: null, name: 'sales_hello', language: 'en', status: 'APPROVED', category: 'MARKETING', body_text: 'Hello there', components: [{ type: 'BODY', text: 'Hello there' }] }],
 });
 mock('lib/email/supabase/admin.ts', { createAdminClient: () => supa });
 
@@ -92,7 +92,7 @@ const draft = (name, leadIds) => ({
   send_window_start: '10:00',
   send_window_end: '18:00',
   email: { account_ids: [INBOX], steps: [{ day: 1, subject: 'Hello', body: 'Hi {{first_name}},\n\nA <note> for you.' }, { day: 4, subject: '', body: 'Following up.' }] },
-  whatsapp: { connection_id: null, steps: [{ day: 3, template: 'hello', language: 'en', params: [] }] },
+  whatsapp: { connection_id: null, steps: [{ day: 3, template: 'sales_hello', language: 'en', params: [] }] },
   rules: { daily_limit: 1, whatsapp_if_email_unopened: false },
 });
 
