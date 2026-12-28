@@ -16,7 +16,7 @@ export interface FindingFix {
 
 export interface DiagnosisFinding {
   id: string;
-  area: 'engine' | 'inboxes' | 'campaigns' | 'queue' | 'webhooks' | 'jobs' | 'replies' | 'credits';
+  area: 'engine' | 'inboxes' | 'numbers' | 'templates' | 'campaigns' | 'queue' | 'webhooks' | 'jobs' | 'replies' | 'credits';
   severity: FindingSeverity;
   title: string;
   detail: string;
@@ -40,7 +40,8 @@ export type AdminFixAction =
   | 'webhook.pause'
   | 'verification.retry'
   | 'campaign.pause'
-  | 'lead.requeue';
+  | 'lead.requeue'
+  | 'number.clear_error';
 
 type Db = { from: (table: string) => any };
 
@@ -172,7 +173,7 @@ export async function diagnoseWorkspace(
   // 3. Campaigns: active with no inbox, and leads overdue.
   await run('campaigns', async () => {
     const campaigns = must<Array<any>>(
-      await db.from('campaigns').select('id, name, status, timezone, send_window_start, send_window_end').eq('workspace_id', workspaceId).eq('status', 'active')
+      await db.from('campaigns').select('id, name, status, timezone, send_window_start, send_window_end').eq('workspace_id', workspaceId).eq('status', 'active').neq('channel', 'whatsapp')
     );
     if (campaigns.length === 0) return;
     const ids = campaigns.map((c) => c.id);

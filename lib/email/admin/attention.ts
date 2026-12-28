@@ -119,7 +119,7 @@ export async function getPlatformAttention(db: Db, opsDb: Db | null, now: Date =
       // Only leads in active campaigns are late; paused or draft campaigns are waiting on purpose.
       const ids = Array.from(new Set(late.map((r) => r.campaign_id).filter(Boolean)));
       if (ids.length === 0) return;
-      const active = await rows('overdue', db.from('campaigns').select('id').in('id', ids).eq('status', 'active'));
+      const active = await rows('overdue', db.from('campaigns').select('id').in('id', ids).eq('status', 'active').neq('channel', 'whatsapp'));
       const activeIds = new Set(active.map((c) => c.id));
       for (const r of late) if (activeIds.has(r.campaign_id)) bump(r.workspace_id, 'leads_overdue');
     }),
@@ -172,7 +172,7 @@ export async function getPlatformAttention(db: Db, opsDb: Db | null, now: Date =
 
   // Active campaigns with no working inbox (needs the inbox list from above).
   await run('campaigns', async () => {
-    const campaigns = await rows('campaigns', db.from('campaigns').select('id, workspace_id').eq('status', 'active').limit(ROW_CAP));
+    const campaigns = await rows('campaigns', db.from('campaigns').select('id, workspace_id').eq('status', 'active').neq('channel', 'whatsapp').limit(ROW_CAP));
     if (campaigns.length === 0) return;
     const links = await rows('campaigns', db.from('campaign_accounts').select('campaign_id, email_account_id').in('campaign_id', campaigns.map((c) => c.id)).limit(ROW_CAP));
     const usable = new Set(
