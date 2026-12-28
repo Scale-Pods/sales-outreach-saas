@@ -17,6 +17,7 @@ import {
   resolveLeadGreeting,
   crmStatusesProtectedFrom,
 } from './reply-agent-guards';
+import { stripQuotedHistoryAndSignature } from './notification-template';
 import {
   evaluateAgentAudience,
   getAgentDailyAiRunCount,
@@ -1333,6 +1334,30 @@ export async function executeReplyAgentForInbound(
     firstName: (leadBrandRow as { first_name?: string | null } | null)?.first_name,
     fullName: input.prospectName,
   });
+
+  // nothing typed: an attachment or a picture on its own. The AI can't read it, so it isn't guessed at
+  if (!stripQuotedHistoryAndSignature(input.inboundBody).excerpt.trim()) {
+    await markMessage('needs_review', 'no_text_to_read');
+    await log({
+      workspaceId: input.workspaceId,
+      agentId: agent.id,
+      campaignId: input.campaignId,
+      leadId: input.leadId,
+      threadKey: input.threadKey,
+      inboundMessageId: inboundMsgKey || null,
+      outcome: 'skipped_negative',
+      tokensUsed: classifierTokens,
+      summary: 'No text to read (attachment or picture only): left for a person',
+    });
+    const escalated = await alert({
+      agent,
+      input,
+      dedupKeyOverride: `agent-esc-empty:${agent.id}:${inboundMsgKey || input.threadKey}`,
+      reason: 'They sent something with no text, like an attachment or a picture',
+      aiActionSummary: 'Nothing was drafted or sent',
+    });
+    return { handled: true, agentId: agent.id, outcome: 'skipped_negative', needsReview: true, escalated, wouldAlert, triage };
+  }
 
   // 3a. Low-information reply guard ("ok", "?", "thanks", "k", lone emoji)
   if (isLowInformationReply(input.inboundBody)) {
