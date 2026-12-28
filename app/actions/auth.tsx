@@ -83,6 +83,15 @@ async function sendVerification(userId: string, email: string) {
     });
 }
 
+/** A one-time link to choose the password. Only whoever reads this mailbox can use it. */
+async function sendPasswordLink(userId: string, email: string, mail: { subject: string; heading: string; intro: string; note: string }) {
+    const nonce = crypto.randomUUID();
+    await auth.patchMetadata(userId, { pw_reset: hashTokenNonce(nonce) });
+    const token = await signLink('password-reset', { sub: userId, email, nonce }, '30m');
+    const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
+    return sendLink(email, mail.subject, { heading: mail.heading, intro: mail.intro, button: 'Choose a new password', url, note: mail.note });
+}
+
 export async function login(prevState: any, formData: FormData) {
     const email = String(formData.get('email') || '').trim().toLowerCase();
     const password = String(formData.get('password') || '');
@@ -155,9 +164,16 @@ export async function signup(prevState: any, formData: FormData) {
             const existing = await auth.findUserByEmail(email);
             const full = existing && (await auth.getUser(existing.id));
             if (!full || full.email_confirmed_at) return { error: 'An account with this email already exists — sign in instead.' };
-            // signed up before but never confirmed: take the new details and send a fresh link
-            userId = full.id;
-            await auth.updateUser(userId, { password, user_metadata: { ...full.user_metadata, name, company } });
+            // signed up before but never confirmed: this form can't change that account. The mailbox gets a
+            // link to choose the password, which also confirms the address.
+            const sent = await sendPasswordLink(full.id, email, {
+                subject: 'Finish your ScalePods account',
+                heading: 'Finish creating your account',
+                intro: 'This address already has a ScalePods account that was never confirmed. Choose your password to finish.',
+                note: 'This link works once, for 30 minutes. If you did not sign up, you can safely ignore this email.',
+            });
+            if (!sent) return { error: 'We could not send the confirmation email. Please try again in a few minutes.' };
+            return { success: true, verify: email };
         }
         await saveConsents(userId, { ...acceptedTerms('signup-form'), marketing: formData.get('marketing') === 'on' });
         await ensureWorkspace(userId, company || `${name}'s workspace`);
@@ -243,15 +259,10 @@ export async function forgotPassword(prevState: any, formData: FormData) {
     try {
         const found = await auth.findUserByEmail(email);
         if (found) {
-            const nonce = crypto.randomUUID();
-            await auth.patchMetadata(found.id, { pw_reset: hashTokenNonce(nonce) });
-            const token = await signLink('password-reset', { sub: found.id, email, nonce }, '30m');
-            const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
-            await sendLink(email, 'Reset your ScalePods password', {
+            await sendPasswordLink(found.id, email, {
+                subject: 'Reset your ScalePods password',
                 heading: 'Reset your password',
                 intro: 'We received a request to reset the password for your ScalePods account. Use the button below to choose a new one.',
-                button: 'Choose a new password',
-                url,
                 note: 'This link works once, for 30 minutes. If you did not ask for it, ignore this email and your password stays the same.',
             });
         }
