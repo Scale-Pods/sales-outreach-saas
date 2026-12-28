@@ -4,6 +4,7 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { setWorkspaceCookie } from '@/lib/email/cookies';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
 import { appSessionCookie } from '@/lib/platform/app-session';
+import { linkAuthSession } from '@/lib/auth/sessions';
 import { checkAdmission } from '@/lib/platform/domain-admission';
 import { acceptedTerms, rememberBrowserCookieChoice, saveConsents } from '@/lib/platform/consent';
 import { CONSENT_COOKIE } from '@/lib/analytics/shared';
@@ -92,7 +93,10 @@ export async function GET(request: NextRequest) {
       const { domain: _omit, ...rest } = options || {};
       response.cookies.set(cookie, value, { ...rest, path: rest.path || '/', sameSite: (rest.sameSite as 'lax') || 'lax', secure: process.env.NODE_ENV === 'production' ? true : rest.secure });
     }
-    const session = await appSessionCookie({ userId: user.id, email, name, workspaceId, remember: params.get('remember') === '1' });
+    const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || request.headers.get('x-real-ip');
+    const session = await appSessionCookie({ userId: user.id, email, name, workspaceId, remember: params.get('remember') === '1', userAgent: request.headers.get('user-agent'), ip });
+    const { data: opened } = await supabase.auth.getSession();
+    await linkAuthSession(session.sid, opened.session?.access_token);
     await rememberBrowserCookieChoice(user.id, request.cookies.get(CONSENT_COOKIE)?.value);
     response.cookies.set(session.name, session.value, session.options);
     setWorkspaceCookie(response, workspaceId);

@@ -4,7 +4,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import {
   buildEmailImagePath,
   EMAIL_IMAGE_MAX_BYTES,
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'email_image_upload',
       limit: 20,
       windowMs: 60_000,

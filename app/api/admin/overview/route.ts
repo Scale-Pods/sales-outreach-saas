@@ -1,6 +1,7 @@
 import { handle } from "@/lib/platform/api";
 import { auth, db } from "@/lib/supabase/admin";
-import { isPlatformAdmin, requirePlatformAdmin } from "@/lib/admin/server";
+import { isPlatformAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 import { createAdminClient } from "@/lib/email/supabase/admin";
 import { PLAN_LIMITS, TIER_OF_SLUG } from "@/lib/platform/plan-limits";
 
@@ -9,7 +10,7 @@ const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ?
 
 /** Every workspace, user and recent problem across the platform (developer admins only). */
 export const GET = handle(async () => {
-    const admin = await requirePlatformAdmin();
+    const admin = await requirePortalAdmin();
     const safe = <T,>(p: Promise<T>, fb: T) => p.catch(() => fb);
     const day = encodeURIComponent(new Date(Date.now() - 864e5).toISOString());
     const [workspaces, users, members, live, attempts, agentErrors, kbErrors, calls24, tickets, sent24, inboxErrors] = await Promise.all([

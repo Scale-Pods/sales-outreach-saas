@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import {
   startVerificationJob,
   pollPendingVerificationJobs,
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'verification_jobs_create',
       limit: 10,
       windowMs: 60_000,

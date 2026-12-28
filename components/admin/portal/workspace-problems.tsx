@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Bot, CheckCircle2, ClipboardList, KeyRound, LifeBuoy, LogIn, Mail, Phone, RotateCcw, Workflow } from "lucide-react";
+import { AlertTriangle, Bot, CheckCircle2, ClipboardList, KeyRound, LifeBuoy, LogIn, Mail, MessageCircle, Phone, RotateCcw, Workflow } from "lucide-react";
 import { Badge, Button, Card, fmtDate } from "@/components/saas/ui";
 import { AdminDiagnosePanel } from "@/components/email/admin/AdminDiagnosePanel";
 import { Err, LinkBtn, Mono } from "./kit";
@@ -15,7 +15,7 @@ type Act = (key: string, body: Record<string, unknown>) => Promise<void>;
 const ICON = { call: Phone, agent: Bot, knowledge: ClipboardList, credential: KeyRound, workflow: Workflow };
 
 /**
- * Problems tab of a workspace in the developer portal: everything that's broken, voice and email, with the
+ * Problems tab of a workspace in the developer portal: everything that's broken (voice, email and WhatsApp), with the
  * safe fixes next to it, the open tickets and the latest activity. Email checks are the same as the email
  * inspector's Diagnose (lib/email/admin/diagnose.ts).
  */
@@ -72,6 +72,17 @@ export function WorkspaceProblems({ id, d, act, busy, onEnter, onTab }: { id: st
                     getAuditMeta={(reason) => ({ ticketId: "", reason })}
                     onRequireStepUp={() => {
                         window.location.href = `/admin/email/workspaces/${id}`;
+                    }}
+                />
+            </Card>
+
+            <Card title="WhatsApp" description="Numbers, templates, campaigns, failed leads, replies and credits." icon={MessageCircle} accent="#22C55E">
+                <AdminDiagnosePanel
+                    workspaceId={id}
+                    apiBase="/api/email/admin/whatsapp/workspaces"
+                    getAuditMeta={(reason) => ({ ticketId: "", reason })}
+                    onRequireStepUp={() => {
+                        window.location.href = `/admin/whatsapp/workspaces/${id}`;
                     }}
                 />
             </Card>

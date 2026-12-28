@@ -17,6 +17,9 @@ import { stripQuotedHistoryAndSignature } from './notification-template';
 import { detectSystemMail, isNoLongerAtCompany, removeListFooterText } from './system-mail';
 import { getDecisionModelCandidates, toOpenRouterModel, type GeminiDecisionModel, type OpenRouterDecisionModel } from './decision-models';
 
+/** How long to wait for the AI before giving up. */
+const AI_WAIT_MS = 45_000;
+
 export const DEFAULT_REPLY_CLASSIFIER_MODEL = 'gemini-decision-2';
 
 export function getConfiguredClassifierModel(): string {
@@ -672,6 +675,7 @@ Return ONLY valid JSON with:
         Authorization: `Bearer ${openAiKey}`,
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(AI_WAIT_MS),
     });
 
     if (res.ok) {

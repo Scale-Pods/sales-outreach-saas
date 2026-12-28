@@ -8,6 +8,10 @@ import { createHmac } from "crypto";
 import { NextResponse } from "next/server";
 import { SupabaseError, db, ensureWorkspace, eq, supabaseConfigured } from "@/lib/supabase/admin";
 import { getJwtSecretKey, getJwtSecretString } from '@/lib/auth/jwt-secret';
+import { sessionAllowed } from '@/lib/auth/sessions';
+import { refusedCrossSite } from '@/lib/auth/same-origin';
+
+const SIGNED_OUT = "You were signed out. Sign in again.";
 
 
 export class HttpError extends Error {
@@ -20,12 +24,14 @@ export class HttpError extends Error {
 export async function requireSession(): Promise<string> {
     const token = (await cookies()).get("auth_token")?.value;
     if (!token) throw new HttpError(401, "Not signed in");
+    let payload: Record<string, unknown>;
     try {
-        const { payload } = await jwtVerify(token, getJwtSecretKey());
-        return String(payload.email || payload.sub || "unknown");
+        payload = (await jwtVerify(token, getJwtSecretKey())).payload as Record<string, unknown>;
     } catch {
         throw new HttpError(401, "Session expired — sign in again");
     }
+    if (!(await sessionAllowed(payload))) throw new HttpError(401, SIGNED_OUT);
+    return String(payload.email || payload.sub || "unknown");
 }
 
 /** Legacy tenant id for demo mode without Supabase (HMAC of the login). */
@@ -76,6 +82,7 @@ export async function requireWorkspace(): Promise<SessionWorkspace> {
     } catch {
         throw new HttpError(401, "Session expired — sign in again");
     }
+    if (!(await sessionAllowed(payload))) throw new HttpError(401, SIGNED_OUT);
     const email = String(payload.email || "");
     const userId = typeof payload.userId === "string" && UUID.test(payload.userId) ? payload.userId : null;
     if (typeof payload.workspaceId === "string" && UUID.test(payload.workspaceId)) {
@@ -115,6 +122,7 @@ export function handle(fn: (req: Request, ctx: any) => Promise<unknown>) {
         const soft = req.headers.get("x-sp-soft") === "1";
         const fail = (body: Record<string, unknown>, status: number) =>
             soft ? NextResponse.json(body, { status: 200, headers: { "x-sp-status": String(status) } }) : NextResponse.json(body, { status });
+        if (refusedCrossSite(req)) return fail({ error: "This request did not come from the app." }, 403);
         try {
             const out = await fn(req, ctx);
             return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });

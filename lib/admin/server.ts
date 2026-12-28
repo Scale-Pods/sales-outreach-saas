@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { HttpError } from "@/lib/platform/api";
 import { getAuthSecret } from "@/lib/demo-auth";
+import { sessionAllowed } from "@/lib/auth/sessions";
 import { supabaseConfigured } from "@/lib/supabase/admin";
 
 export const adminEmails = () =>
@@ -31,7 +32,8 @@ export async function payload(): Promise<Record<string, unknown> | null> {
     const token = (await cookies()).get("auth_token")?.value;
     if (!token) return null;
     try {
-        return (await jwtVerify(token, getAuthSecret())).payload as Record<string, unknown>;
+        const claims = (await jwtVerify(token, getAuthSecret())).payload as Record<string, unknown>;
+        return (await sessionAllowed(claims)) ? claims : null;
     } catch {
         return null;
     }
@@ -67,7 +69,8 @@ export async function requirePlatformAdmin(): Promise<AdminSession> {
 /** Re-issues the admin's session cookie, optionally pointing it at another workspace ("view as"). */
 export async function setAdminSession(s: AdminSession, target: { workspaceId: string; name: string } | null) {
     const home = s.homeWorkspaceId;
-    const claims: Record<string, unknown> = { userId: s.userId, email: s.email, name: s.name };
+    const sid = (await payload())?.sid;
+    const claims: Record<string, unknown> = { userId: s.userId, email: s.email, name: s.name, ...(typeof sid === "string" ? { sid } : {}) };
     if (target && target.workspaceId !== home) {
         claims.workspaceId = target.workspaceId;
         claims.homeWorkspaceId = home;

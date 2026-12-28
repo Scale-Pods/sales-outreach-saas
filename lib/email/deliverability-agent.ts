@@ -19,6 +19,9 @@ import {
   postSlackWebhook,
 } from './slack-alerts';
 
+/** How long to wait for the AI before giving up. */
+const AI_WAIT_MS = 45_000;
+
 let dnsResolvers: DnsResolvers = {
   resolveTxt: (host) => dns.promises.resolveTxt(host),
   resolve4: (host) => dns.promises.resolve4(host),
@@ -474,6 +477,7 @@ ${JSON.stringify(findings.slice(0, 12))}`;
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(AI_WAIT_MS),
         });
         if (res.ok) {
           const json = await res.json();

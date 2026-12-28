@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Up to 50 paid AI calls per request: cap how often one user can run it.
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'leads_score',
       limit: 6,
       windowMs: 60_000,

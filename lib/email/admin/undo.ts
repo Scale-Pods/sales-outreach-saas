@@ -35,7 +35,7 @@ export interface AuditLogRow {
   created_at: string;
 }
 
-export type UndoTable = 'email_accounts' | 'webhooks' | 'campaigns';
+export type UndoTable = 'email_accounts' | 'webhooks' | 'campaigns' | 'whatsapp_connections';
 
 export interface UndoPlan {
   logId: string;
@@ -62,7 +62,11 @@ const FIX_FIELDS: Record<string, { table: UndoTable; fields: string[]; label: st
   'inbox.resume': { table: 'email_accounts', fields: ['is_active', 'pause_reason'], label: 'Pause the inbox again', sendsAgain: false },
   'inbox.clear_error': { table: 'email_accounts', fields: ['last_error', 'last_sync_error'], label: 'Put the inbox error back', sendsAgain: false },
   'webhook.pause': { table: 'webhooks', fields: ['is_active'], label: 'Turn the webhook back on', sendsAgain: false },
+  'number.clear_error': { table: 'whatsapp_connections', fields: ['last_error'], label: 'Put the number error back', sendsAgain: false },
 };
+
+/** Fix entries from the email and WhatsApp tools hold the same before and after shape. */
+const FIX_LOG_ACTIONS = ['admin.workspace.fix', 'admin.whatsapp.fix'];
 
 /** null and undefined are the same; objects and arrays compare by value. */
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -81,7 +85,7 @@ export function planUndo(log: AuditLogRow, now: Date = new Date()): UndoCheck {
   const at = Date.parse(log.created_at);
   const workspaceId = log.target_workspace_id || '';
 
-  if (log.action === 'admin.workspace.fix') {
+  if (FIX_LOG_ACTIONS.includes(log.action)) {
     const fixAction = String(log.after_state?.action || log.before_state?.action || '');
     const spec = FIX_FIELDS[fixAction];
     if (!spec) {
@@ -111,7 +115,7 @@ export function planUndo(log: AuditLogRow, now: Date = new Date()): UndoCheck {
     if (spec.fields.every((f) => sameValue(restore[f], expectCurrent[f]))) {
       return { ok: false, code: 'NO_CHANGE', message: 'This fix changed nothing, so there is nothing to undo' };
     }
-    const name = String(before.email || before.name || '').trim();
+    const name = String(before.email || before.name || before.display_phone_number || '').trim();
     return {
       ok: true,
       plan: {
@@ -233,7 +237,7 @@ export function describeUndo(
   undoneIds: Set<string>,
   now: Date = new Date()
 ): { undoable: boolean; label?: string; reason?: string; turnsSendingBackOn?: boolean; undone?: boolean } | null {
-  if (log.action !== 'admin.workspace.fix' && log.action !== 'admin.campaign.update') return null;
+  if (!FIX_LOG_ACTIONS.includes(log.action) && log.action !== 'admin.campaign.update') return null;
   if (undoneIds.has(log.id)) return { undoable: false, undone: true, reason: 'Already undone' };
   const check = planUndo(log, now);
   if (!check.ok) return { undoable: false, reason: check.message };

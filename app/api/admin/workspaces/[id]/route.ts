@@ -1,7 +1,8 @@
 import { trashWorkspaceSheets } from "@/lib/voice/sheets/workspace";
 import { HttpError, handle } from "@/lib/platform/api";
 import { SupabaseError, auth, db, eq, storage } from "@/lib/supabase/admin";
-import { mask, maskSecrets, requirePlatformAdmin } from "@/lib/admin/server";
+import { mask, maskSecrets } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 
 type Ctx = { params: Promise<{ id: string }> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -16,7 +17,7 @@ async function workspace(ctx: Ctx) {
 
 /** Everything about one workspace: members, keys (masked), settings, agents, campaigns, recent calls and errors. */
 export const GET = handle(async (_req, ctx: Ctx) => {
-    await requirePlatformAdmin();
+    await requirePortalAdmin();
     const w = await workspace(ctx);
     const q = (path: string) => db.get<any[]>(path).catch(() => []);
     const week = encodeURIComponent(new Date(Date.now() - 7 * 864e5).toISOString());
@@ -79,7 +80,7 @@ export const GET = handle(async (_req, ctx: Ctx) => {
 
 /** { name?, voice: { enabled?, paused? } } — the plan is changed at ./plan. */
 export const PATCH = handle(async (req, ctx: Ctx) => {
-    await requirePlatformAdmin();
+    await requirePortalAdmin();
     const w = await workspace(ctx);
     const b = (await req.json().catch(() => ({}))) as { name?: string; voice?: { enabled?: boolean; paused?: boolean } };
     const patch: Record<string, unknown> = {};
@@ -97,7 +98,7 @@ export const PATCH = handle(async (req, ctx: Ctx) => {
  * ?users=1 also deletes the logins that belong to no other workspace.
  */
 export const DELETE = handle(async (req, ctx: Ctx) => {
-    const admin = await requirePlatformAdmin();
+    const admin = await requirePortalAdmin();
     const w = await workspace(ctx);
     if (w.id === admin.homeWorkspaceId || w.id === admin.workspaceId) throw new HttpError(400, "You can't delete the workspace you are signed in to (or viewing). Switch back first.");
     const alsoUsers = new URL(req.url).searchParams.get("users") === "1";

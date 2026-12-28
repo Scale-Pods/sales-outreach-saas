@@ -54,6 +54,9 @@ import {
   resolveBusinessTimezone,
 } from './reply-agent-settings';
 
+/** How long to wait for the AI before giving up. */
+const AI_WAIT_MS = 45_000;
+
 export interface ReplyAgentRecord {
   id: string;
   workspace_id: string;
@@ -1569,14 +1572,20 @@ ${promptInbound}
       payload.max_tokens = maxReplyTokens;
     }
 
-    const res = await emailLlmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(payload),
-    });
+    let res: Response;
+    try {
+      res = await emailLlmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(AI_WAIT_MS),
+      });
+    } catch (e) {
+      return couldNotWrite(`OpenAI did not answer: ${(e as Error).message.slice(0, 140)}`, 'ai_draft_failed');
+    }
 
     if (res.ok) {
       const json = await res.json();

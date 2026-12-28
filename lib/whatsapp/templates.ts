@@ -5,6 +5,9 @@
  */
 import { metaConfig, redactSecrets } from "./meta";
 
+/** How long to wait for Meta before giving up. */
+const META_WAIT_MS = 20_000;
+
 /** Meta's paging links carry access_token in the query; the token is sent in the header instead. */
 function stripTokenFromUrl(url: string | undefined): string | undefined {
   if (!url) return undefined;
@@ -193,6 +196,7 @@ async function fetchMetaTemplatesForWaba(
     const res = await fetch(nextUrl, {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(META_WAIT_MS),
     });
 
     if (!res.ok) {
@@ -270,6 +274,7 @@ async function fetchSingleMetaTemplateByName(
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(META_WAIT_MS),
     });
     if (!res.ok) return null;
     const json = (await res.json()) as { data?: MetaTemplateApiItem[] };
@@ -384,6 +389,7 @@ async function postTemplateWithRetry(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(META_WAIT_MS),
     });
     lastRes = res;
     if (res.ok || (res.status !== 429 && res.status < 500)) {

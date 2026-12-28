@@ -11,7 +11,7 @@ import { ACCENT } from "./kit";
 import { ThemeToggle } from "@/components/platform/theme";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Item = { href: string; label: string; icon: ComponentType<any>; exact?: boolean; badge?: number };
+type Item = { href: string; label: string; icon: ComponentType<any>; exact?: boolean; also?: string; badge?: number };
 
 /** Developer portal frame: its own sidebar (not the customer dashboard), voice + email ops in one place. */
 export function PortalShell({ email, viewingAs, openTickets, children }: { email: string; viewingAs: string | null; openTickets: number; children: ReactNode }) {
@@ -25,7 +25,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
             items: [
                 { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
                 { href: "/admin/workspaces", label: "Workspaces", icon: Building2 },
-                { href: "/admin/email", label: "Health & problems", icon: HeartPulse, exact: true },
+                { href: "/admin/email", label: "Health & problems", icon: HeartPulse, exact: true, also: "/admin/whatsapp" },
                 { href: "/admin/support", label: "Support tickets", icon: LifeBuoy, badge: openTickets },
                 { href: "/admin/maqsam", label: "Maqsam rates", icon: Phone },
                 { href: "/admin/dialnexa", label: "Dialnexa rates", icon: Phone },
@@ -51,7 +51,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
             ],
         },
     ];
-    const active = (i: Item) => (i.exact ? path === i.href : path === i.href || path.startsWith(`${i.href}/`));
+    const active = (i: Item) => (!!i.also && path.startsWith(i.also)) || (i.exact ? path === i.href : path === i.href || path.startsWith(`${i.href}/`));
 
     const nav = (
         <nav className="flex h-full flex-col">

@@ -18,6 +18,7 @@
  */
 import { jwtVerify } from 'jose';
 import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
+import { sessionAllowed } from '@/lib/auth/sessions';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
 
@@ -56,6 +57,7 @@ export async function developerViewFromToken(token: string | null | undefined): 
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, getJwtSecretKey());
+    if (!(await sessionAllowed(payload as Record<string, unknown>))) return null;
     const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
     const workspaceId = typeof payload.workspaceId === 'string' ? payload.workspaceId.trim() : '';
     const viewingAs = typeof payload.viewingAs === 'string' ? payload.viewingAs : null;

@@ -19,8 +19,11 @@ export function AdminDiagnosePanel({
   getAuditMeta,
   onRequireStepUp,
   onChanged,
+  apiBase,
 }: {
   workspaceId: string;
+  /** Where the checks and fixes live; the email ones unless the WhatsApp view passes its own. */
+  apiBase?: string;
   getAuditMeta: (reason: string) => { ticketId: string; reason: string };
   onRequireStepUp: (retry: () => Promise<void>, label: string) => void;
   onChanged?: () => void;
@@ -32,13 +35,14 @@ export function AdminDiagnosePanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [runningKey, setRunningKey] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const base = `${apiBase || '/api/email/admin/workspaces'}/${encodeURIComponent(workspaceId)}`;
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       setNeedsCode(false);
-      const res = await fetch(`/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}/diagnose`, { cache: 'no-store' });
+      const res = await fetch(`${base}/diagnose`, { cache: 'no-store' });
       const json = await res.json().catch(() => ({}));
       // Shown inside the developer portal too: the email checks need the authenticator at sign-in once.
       if (res.status === 401 || json.code === 'MFA_REQUIRED' || json.code === 'STEP_UP_MFA_REQUIRED') {
@@ -52,7 +56,7 @@ export function AdminDiagnosePanel({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [base]);
 
   useEffect(() => {
     load();
@@ -70,7 +74,7 @@ export function AdminDiagnosePanel({
       try {
         setRunningKey(key);
         setBanner(null);
-        const res = await fetch(`/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}/fix`, {
+        const res = await fetch(`${base}/fix`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -129,7 +133,7 @@ export function AdminDiagnosePanel({
 
       {needsCode && (
         <div className="text-xs rounded-lg px-3.5 py-2.5 border bg-warning/10 border-warning/20 text-warning">
-          The email checks need your authenticator code once per sign-in.{' '}
+          These checks need your authenticator code once per sign-in.{' '}
           <a href={`/admin/email/workspaces/${encodeURIComponent(workspaceId)}`} className="underline font-semibold">
             Enter it in the email tools
           </a>

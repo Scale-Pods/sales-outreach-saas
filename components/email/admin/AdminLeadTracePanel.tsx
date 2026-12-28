@@ -26,10 +26,13 @@ function when(iso: string | null | undefined) {
 export function AdminLeadTracePanel({
   workspaceId,
   getAuditMeta,
+  channel = 'email',
 }: {
   workspaceId: string;
   getAuditMeta: (reason: string) => { ticketId: string; reason: string };
+  channel?: 'email' | 'whatsapp';
 }) {
+  const wa = channel === 'whatsapp';
   const [email, setEmail] = useState('');
   const [trace, setTrace] = useState<LeadTrace | null>(null);
   const [loading, setLoading] = useState(false);
@@ -58,7 +61,7 @@ export function AdminLeadTracePanel({
       setBusy(null);
     }
   };
-  const base = `/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}`;
+  const base = `/api/email/admin/${wa ? 'whatsapp/' : ''}workspaces/${encodeURIComponent(workspaceId)}`;
 
   const run = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -66,10 +69,10 @@ export function AdminLeadTracePanel({
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`/api/email/admin/workspaces/${encodeURIComponent(workspaceId)}/lead-trace`, {
+      const res = await fetch(`${base}/lead-trace`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...getAuditMeta('Trace why a lead did or did not get its email'), email: email.trim() }),
+        body: JSON.stringify({ ...getAuditMeta(`Trace why a lead did or did not get its ${wa ? 'WhatsApp message' : 'email'}`), email: email.trim() }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) throw new Error(json.error || `Trace failed (${res.status})`);
@@ -93,16 +96,18 @@ export function AdminLeadTracePanel({
       <div className="min-w-0">
         <h2 className="text-xs font-semibold text-fg truncate">Trace a lead</h2>
         <p className="text-[11px] text-fg-3">
-          Type the lead&apos;s email the customer asked about. You&apos;ll see where its email stands in each campaign and why.
+          {wa
+            ? "Type the lead's phone number the customer asked about, with the country code. You'll see where its message stands in each campaign and why."
+            : "Type the lead's email the customer asked about. You'll see where its email stands in each campaign and why."}
         </p>
       </div>
 
       <form onSubmit={run} className="flex items-center gap-2 min-w-0">
         <input
-          type="email"
+          type={wa ? 'tel' : 'email'}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="lead@company.com"
+          placeholder={wa ? '+91 98000 00000' : 'lead@company.com'}
           className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg placeholder:text-fg-3"
         />
         <button
@@ -121,7 +126,7 @@ export function AdminLeadTracePanel({
         <div className="space-y-2">
           {trace.engine.stale && (
             <div className="text-[11px] rounded-lg px-3 py-2 border bg-danger/10 border-danger/20 text-danger">
-              The email engine last ran {trace.engine.lastTickAt ? when(trace.engine.lastTickAt) : 'at an unknown time'}, so nothing is sending right now.
+              The {wa ? 'sending' : 'email'} engine last ran {trace.engine.lastTickAt ? when(trace.engine.lastTickAt) : 'at an unknown time'}, so nothing is sending right now.
             </div>
           )}
           {notice && (
@@ -131,7 +136,7 @@ export function AdminLeadTracePanel({
           )}
           {trace.suppressed && (
             <div className="text-[11px] rounded-lg px-3 py-2 border bg-warning/10 border-warning/20 text-warning break-words">
-              On the do-not-contact list as &quot;{trace.suppressed.value}&quot;{trace.suppressed.at ? ` since ${when(trace.suppressed.at)}` : ''}.
+              {wa ? 'A teammate took over the chat with ' : 'On the do-not-contact list as '}&quot;{trace.suppressed.value}&quot;{trace.suppressed.at ? ` since ${when(trace.suppressed.at)}` : ''}.
             </div>
           )}
           {trace.checksFailed.length > 0 && (
@@ -141,7 +146,7 @@ export function AdminLeadTracePanel({
           )}
           {!trace.leadFound ? (
             <div className="py-6 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
-              No lead with this address in this workspace. Check the spelling, or that the customer imported it here.
+              {wa ? 'No lead with this number in this workspace. Check the country code, or that the customer imported it here.' : 'No lead with this address in this workspace. Check the spelling, or that the customer imported it here.'}
             </div>
           ) : trace.enrollments.length === 0 ? (
             <div className="py-6 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
@@ -179,7 +184,7 @@ export function AdminLeadTracePanel({
                       {copied === en.campaignLeadId ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                       {copied === en.campaignLeadId ? 'Copied' : 'Copy message'}
                     </button>
-                    {['failed', 'queued', 'pending'].includes(en.leadStatus) && (
+                    {(wa ? en.leadStatus === 'failed' || ((en.leadStatus === 'pending' || en.leadStatus === 'sent') && !!en.nextSendAt) : ['failed', 'queued', 'pending'].includes(en.leadStatus)) && (
                       <button
                         type="button"
                         disabled={busy !== null}
@@ -189,7 +194,7 @@ export function AdminLeadTracePanel({
                         className="ml-1.5 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-[11px] text-fg disabled:opacity-50"
                       >
                         {busy === `retry:${en.campaignLeadId}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
-                        {en.leadStatus === 'pending' ? 'Send next' : 'Retry now'}
+                        {en.leadStatus === 'failed' || en.leadStatus === 'queued' ? 'Retry now' : 'Send next'}
                       </button>
                     )}
                     {en.campaignStatus === 'active' ? (
@@ -202,7 +207,7 @@ export function AdminLeadTracePanel({
                         {busy === `pause:${en.campaignId}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Pause className="w-3 h-3" />}
                         Pause campaign
                       </button>
-                    ) : (en.campaignStatus === 'paused' || en.campaignStatus === 'draft') ? (
+                    ) : !wa && (en.campaignStatus === 'paused' || en.campaignStatus === 'draft') ? (
                       <button
                         type="button"
                         disabled={busy !== null}

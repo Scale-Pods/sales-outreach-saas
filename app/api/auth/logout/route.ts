@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { endSupabaseSession } from "@/lib/platform/supabase-session";
+import { endThisDevice } from "@/lib/auth/current-session";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
  * and the e-mail channel's Supabase session. POST from the sign-out button; always succeeds.
  */
 export async function POST() {
+    await endThisDevice().catch(() => undefined);
     await endSupabaseSession().catch(() => undefined);
     const store = await cookies();
     store.delete("auth_token");

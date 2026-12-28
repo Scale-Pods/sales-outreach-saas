@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 import { applySecurityHeaders, emailProxy } from '@/lib/email/proxy';
 import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
+import { isSignedOutToken } from '@/lib/auth/sessions';
 
 
 /** Pages and APIs of the email channel: guarded by lib/email/proxy.ts (Supabase session, CSRF, size caps). */
@@ -23,6 +24,11 @@ const isEmailPath = (p: string) =>
     p === '/admin/email' ||
     p.startsWith('/admin/email/') ||
     EMAIL_PUBLIC_PAGES.some((x) => p === x || p.startsWith(x.endsWith('/') ? x : `${x}/`));
+
+/** Developer portal pages (not the voice ones) read the email sign-in for the authenticator step. */
+const isPortalPage = (p: string) =>
+    (p === '/admin' || p.startsWith('/admin/')) &&
+    !['/admin/voice', '/admin/maqsam', '/admin/dialnexa'].some((x) => p === x || p.startsWith(`${x}/`));
 
 /** Supabase Auth session cookie (sb-<project>-auth-token[.n]) that the email channel needs. */
 const hasSupabaseSession = (request: NextRequest) => request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'));
@@ -58,7 +64,17 @@ async function isHeatmapPreview(request: NextRequest) {
     }
 }
 
+/** This device was signed out elsewhere: carry on as a visitor and drop its cookies. */
+async function signedOut(request: NextRequest) {
+    const gone = request.cookies.getAll().map((c) => c.name).filter((n) => n === 'auth_token' || n.startsWith('sb-'));
+    gone.forEach((n) => request.cookies.delete(n));
+    const response = await route(request, false);
+    gone.forEach((n) => response.cookies.delete(n));
+    return response;
+}
+
 export async function proxy(request: NextRequest) {
+    if (await isSignedOutToken(request.cookies.get('auth_token')?.value)) return signedOut(request);
     const preview = await isHeatmapPreview(request);
     const response = await route(request, preview);
     if (preview) {
@@ -74,6 +90,7 @@ async function route(request: NextRequest, preview: boolean) {
     const { pathname } = request.nextUrl;
 
     if (isEmailPath(pathname)) return emailProxy(request);
+    if (isPortalPage(pathname) && hasSupabaseSession(request)) return emailProxy(request); // keeps that sign-in refreshed
 
     // Skip static files, images, favicon, etc.
     if (

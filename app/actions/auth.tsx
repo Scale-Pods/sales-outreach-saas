@@ -5,6 +5,8 @@ import { cookies, headers } from 'next/headers';
 import { SupabaseError, auth, ensureWorkspace, supabaseConfigured } from '@/lib/supabase/admin';
 import { emailSignInConfigured, endSupabaseSession, serverClient, startSupabaseSession } from '@/lib/platform/supabase-session';
 import { appSessionCookie } from '@/lib/platform/app-session';
+import { endAllSessions } from '@/lib/auth/sessions';
+import { endThisDevice } from '@/lib/auth/current-session';
 import { canDeliverLinks, readLink, sendLink, signLink } from '@/lib/platform/auth-mail';
 import { checkAdmission } from '@/lib/platform/domain-admission';
 import { acceptedTerms, rememberBrowserCookieChoice, saveConsents } from '@/lib/platform/consent';
@@ -50,8 +52,11 @@ async function allowed(namespace: string, limit: number, minutes: number, email 
 }
 
 async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string; remember?: boolean }) {
-    const c = await appSessionCookie(p);
+    const h = await headers();
+    const ip = (h.get('x-forwarded-for') || '').split(',')[0].trim() || h.get('x-real-ip');
+    const c = await appSessionCookie({ ...p, userAgent: h.get('user-agent'), ip });
     (await cookies()).set(c.name, c.value, c.options);
+    return c.sid;
 }
 
 const isDuplicate = (e: unknown) => e instanceof SupabaseError && (e.status === 422 || /already|registered|exists/i.test(e.message));
@@ -76,6 +81,15 @@ async function sendVerification(userId: string, email: string) {
         url,
         note: 'This link works for 24 hours. If you did not sign up, you can safely ignore this email.',
     });
+}
+
+/** A one-time link to choose the password. Only whoever reads this mailbox can use it. */
+async function sendPasswordLink(userId: string, email: string, mail: { subject: string; heading: string; intro: string; note: string }) {
+    const nonce = crypto.randomUUID();
+    await auth.patchMetadata(userId, { pw_reset: hashTokenNonce(nonce) });
+    const token = await signLink('password-reset', { sub: userId, email, nonce }, '30m');
+    const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
+    return sendLink(email, mail.subject, { heading: mail.heading, intro: mail.intro, button: 'Choose a new password', url, note: mail.note });
 }
 
 export async function login(prevState: any, formData: FormData) {
@@ -106,8 +120,8 @@ export async function login(prevState: any, formData: FormData) {
         const access = await checkAdmission(user.email, user.id);
         if (!access.allowed) return { error: access.reason || 'This account cannot sign in.' };
         const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
-        await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId, remember: formData.get('remember') === 'on' });
-        await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
+        const sid = await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId, remember: formData.get('remember') === 'on' });
+        await startSupabaseSession(email, password, workspaceId, sid); // email channel (Supabase Auth)
         await rememberBrowserCookieChoice(user.id, (await cookies()).get(CONSENT_COOKIE)?.value);
         return { success: true };
     } catch (err) {
@@ -150,9 +164,16 @@ export async function signup(prevState: any, formData: FormData) {
             const existing = await auth.findUserByEmail(email);
             const full = existing && (await auth.getUser(existing.id));
             if (!full || full.email_confirmed_at) return { error: 'An account with this email already exists — sign in instead.' };
-            // signed up before but never confirmed: take the new details and send a fresh link
-            userId = full.id;
-            await auth.updateUser(userId, { password, user_metadata: { ...full.user_metadata, name, company } });
+            // signed up before but never confirmed: this form can't change that account. The mailbox gets a
+            // link to choose the password, which also confirms the address.
+            const sent = await sendPasswordLink(full.id, email, {
+                subject: 'Finish your ScalePods account',
+                heading: 'Finish creating your account',
+                intro: 'This address already has a ScalePods account that was never confirmed. Choose your password to finish.',
+                note: 'This link works once, for 30 minutes. If you did not sign up, you can safely ignore this email.',
+            });
+            if (!sent) return { error: 'We could not send the confirmation email. Please try again in a few minutes.' };
+            return { success: true, verify: email };
         }
         await saveConsents(userId, { ...acceptedTerms('signup-form'), marketing: formData.get('marketing') === 'on' });
         await ensureWorkspace(userId, company || `${name}'s workspace`);
@@ -222,6 +243,7 @@ export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'l
 }
 
 export async function logout() {
+    await endThisDevice();
     (await cookies()).delete('auth_token');
     await endSupabaseSession();
     return { success: true };
@@ -237,15 +259,10 @@ export async function forgotPassword(prevState: any, formData: FormData) {
     try {
         const found = await auth.findUserByEmail(email);
         if (found) {
-            const nonce = crypto.randomUUID();
-            await auth.patchMetadata(found.id, { pw_reset: hashTokenNonce(nonce) });
-            const token = await signLink('password-reset', { sub: found.id, email, nonce }, '30m');
-            const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
-            await sendLink(email, 'Reset your ScalePods password', {
+            await sendPasswordLink(found.id, email, {
+                subject: 'Reset your ScalePods password',
                 heading: 'Reset your password',
                 intro: 'We received a request to reset the password for your ScalePods account. Use the button below to choose a new one.',
-                button: 'Choose a new password',
-                url,
                 note: 'This link works once, for 30 minutes. If you did not ask for it, ignore this email and your password stays the same.',
             });
         }
@@ -284,6 +301,8 @@ export async function resetPassword(prevState: any, formData: FormData) {
             user_metadata: { ...user.user_metadata, pw_reset: null },
             ...(confirm ? { email_confirm: true } : {}),
         });
+        // whoever was signed in with the old password has to sign in again
+        await endAllSessions(user.id, 'password reset').catch((e) => console.error('Reset password, sign-out:', e?.message));
         return { success: true, message: 'Password updated successfully. Redirecting to login…' };
     } catch (err) {
         console.error('Reset password error:', (err as Error)?.message || 'unknown');

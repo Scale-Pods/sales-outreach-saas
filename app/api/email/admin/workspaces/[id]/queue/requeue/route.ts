@@ -63,8 +63,13 @@ export async function POST(
         stuckQuery = stuckQuery.eq('campaign_id', campaignId);
       }
 
+      // email only: WhatsApp leads have their own retry rules (lib/whatsapp/admin/fixes.ts)
+      const { data: whatsapp, error: chErr } = await publicDb.from('campaigns').select('id').eq('workspace_id', id).eq('channel', 'whatsapp');
+      if (chErr) throw new Error(`Campaign lookup failed: ${chErr.message}`);
+      const skip = new Set((whatsapp || []).map((c: any) => c.id));
+
       const [failedRes, stuckRes] = await Promise.all([failedQuery, stuckQuery]);
-      const targets = [...(failedRes.data || []), ...(stuckRes.data || [])] as Array<{
+      const targets = [...(failedRes.data || []), ...(stuckRes.data || [])].filter((t: any) => !skip.has(t.campaign_id)) as Array<{
         id: string;
         campaign_id: string;
         status: string;
