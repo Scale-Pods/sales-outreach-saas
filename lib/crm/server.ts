@@ -2,6 +2,7 @@
  * Server side of the one CRM: finding people by name or number, saying which channel a deal came from,
  * and reading one person's WhatsApp messages next to their email. Only reads.
  */
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { fetchAllRows, queryInChunks } from '@/lib/email/chunked-supabase';
 import { orIlikeContains, quotePostgrestValue } from '@/lib/email/postgrest-filter';
 import { findPerson, type Person, type PersonRef } from '@/lib/outreach/person';
@@ -51,7 +52,7 @@ export async function withDealFacts<T extends Record<string, any>>(admin: any, w
     const lead = d.lead_id ? leadById.get(d.lead_id) : null;
     return {
       ...d,
-      contact_phone: d.contact_phone || lead?.phone_e164 || lead?.phone || null,
+      contact_phone: shownPhone(d.contact_phone) ?? shownPhone(lead?.phone_e164) ?? shownPhone(lead?.phone),
       channel: dealChannel(d, campaignByEnrolment.get(d.campaign_lead_id)),
     };
   });

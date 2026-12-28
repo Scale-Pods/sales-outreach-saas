@@ -858,10 +858,10 @@ export function Toaster() {
     );
 }
 
-/** Sticky save bar used by every settings page. */
-export function SaveBar({ onSave, onReset, saving, note }: { onSave: () => void; onReset?: () => void; saving?: boolean; note?: string }) {
+/** Save bar used by every settings page. It stays at the bottom of the screen unless `floating` is false. */
+export function SaveBar({ onSave, onReset, saving, note, floating = true }: { onSave: () => void; onReset?: () => void; saving?: boolean; note?: string; floating?: boolean }) {
     return (
-        <div className="glass-strong sticky bottom-0 z-20 flex flex-col gap-3 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between lg:mr-[76px]">
+        <div className={cx("glass-strong flex flex-col gap-3 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between lg:mr-[76px]", floating && "sticky bottom-0 z-20")}>
             <p className="hidden text-[12px] sm:block" style={{ color: "var(--text-3)" }}>{note ?? "Changes apply to this workspace."}</p>
             <div className="flex items-center justify-end gap-2">
                 {onReset && (

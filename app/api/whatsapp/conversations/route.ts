@@ -1,3 +1,4 @@
+import { shownPhone } from "@/lib/leads/shown-phone";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
@@ -89,7 +90,7 @@ export const GET = handle(async (req) => {
         return {
             contact,
             lead: lead[0]
-                ? { id: lead[0].id, first_name: lead[0].first_name, last_name: lead[0].last_name, company: lead[0].company, job_title: lead[0].job_title, email: lead[0].email, phone: lead[0].phone ?? null, whatsapp_status: lead[0].whatsapp_status ?? null }
+                ? { id: lead[0].id, first_name: lead[0].first_name, last_name: lead[0].last_name, company: lead[0].company, job_title: lead[0].job_title, email: lead[0].email, phone: shownPhone(lead[0].phone), whatsapp_status: lead[0].whatsapp_status ?? null }
                 : null,
             hold,
             // "auto": the AI answers by itself; "approval": it drafts; "off": not set up. A hold means a person has it.

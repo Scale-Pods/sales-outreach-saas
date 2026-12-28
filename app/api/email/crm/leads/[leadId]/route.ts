@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -15,7 +16,7 @@ import {
 import { ilikeExact } from '@/lib/email/postgrest-filter';
 import { crmSettings } from '@/lib/crm/auto-deal';
 import { contactPerson, ownPhones, whatsappMessages } from '@/lib/crm/server';
-import { contactLabel } from '@/lib/crm/shared';
+import { campaignChannel, contactLabel } from '@/lib/crm/shared';
 import { clientStore } from '@/lib/outreach/store';
 
 export const dynamic = 'force-dynamic';
@@ -295,11 +296,13 @@ export async function GET(
 
     for (const cl of clRes.data || []) {
       if (cl.sent_at && !(msgRes.data || []).some((m: any) => m.direction === 'outbound' && m.campaign_id === cl.campaign_id)) {
-        const campName = Array.isArray(cl.campaigns) ? cl.campaigns[0]?.name : (cl.campaigns as any)?.name;
+        const campaign: any = Array.isArray(cl.campaigns) ? cl.campaigns[0] : cl.campaigns;
+        const campName = campaign?.name;
+        const channel = campaignChannel(campaign);
         timeline.push({
           id: `cl_sent_${cl.id}`,
-          channel: 'email',
-          kind: 'email_sent',
+          channel,
+          kind: channel === 'email' ? 'email_sent' : 'message_sent',
           title: `Outreach sent${campName ? ` via ${campName}` : ''}`,
           timestamp: cl.sent_at,
           direction: 'outbound',
@@ -350,7 +353,7 @@ export async function GET(
         assigned_to_user_id: primaryCl?.assigned_to_user_id || primaryDeal?.owner_user_id || null,
         primary_campaign_lead_id: primaryCl?.id || null,
         display_name: contactLabel(lead),
-        phone: lead.phone || lead.phone_e164,
+        phone: shownPhone(lead.phone) ?? shownPhone(lead.phone_e164),
         is_dnc: (blockRes.data || []).length > 0 || (phoneBlockRes.data || []).length > 0,
         email_blocked: (blockRes.data || []).length > 0,
         phone_blocked: (phoneBlockRes.data || []).length > 0,

@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -197,7 +198,7 @@ export async function GET(request: NextRequest) {
         last_name: l.last_name,
         company: l.company,
         job_title: l.job_title,
-        phone: l.phone_e164 || l.phone,
+        phone: shownPhone(l.phone_e164) ?? shownPhone(l.phone),
         campaign_names: campaigns.map((c: any) => c.name).filter(Boolean),
         channels: DEAL_CHANNELS.filter((ch) => campaigns.some((c: any) => dealChannel({}, c) === ch)),
         location: null,

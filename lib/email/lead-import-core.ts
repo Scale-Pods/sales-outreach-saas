@@ -14,6 +14,7 @@ import { queryInChunks, writeInChunks } from '@/lib/email/chunked-supabase';
 import { detectPhoneSlot } from '@/lib/email/lead-importer';
 import { readPhone, toCountry } from '@/lib/leads/phone';
 import { isUnlimitedQuota } from '@/lib/email/billing/format';
+import { shownPhone } from '@/lib/leads/shown-phone';
 
 export type LeadImportOutcome = { status: number; body: Record<string, any> };
 
@@ -33,7 +34,7 @@ const DEFAULT_COUNTRY = 'IN';
  * isn't used to work out the lead's time zone.
  */
 function phoneFields(item: any): { phone: string | null; phone_e164: string | null } {
-  const raw = textField(item?.phone) || textField(item?.whatsapp);
+  const raw = shownPhone(textField(item?.phone)) ?? shownPhone(textField(item?.whatsapp));
   if (!raw) return { phone: null, phone_e164: null };
   const country = toCountry(item?.country);
   const own = readPhone(raw, country ?? DEFAULT_COUNTRY);

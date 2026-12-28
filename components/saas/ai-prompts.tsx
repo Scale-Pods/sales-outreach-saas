@@ -70,16 +70,17 @@ function Part({ title, text, children }: { title: string; text?: ReactNode; chil
     );
 }
 
-export function AiPrompts() {
+/** `floatingSave={false}` puts the save bar at the end of the page, for pages with other settings tabs that do. */
+export function AiPrompts({ floatingSave = true }: { floatingSave?: boolean }) {
     const [profile, , , ready] = usePersistentState<BusinessSharing>(BUSINESS_PROFILE_KEY, { whatsapp: null });
     // the form starts once we know whether the business profile fills its gaps
     if (!ready) return <p className="text-[13px] text-fg-3">Loading…</p>;
-    return <ReplySettings shared={profile.whatsapp === true} />;
+    return <ReplySettings shared={profile.whatsapp === true} floatingSave={floatingSave} />;
 }
 
 const FROM_PROFILE = { value: "", label: "Same as Your business" };
 
-function ReplySettings({ shared }: { shared: boolean }) {
+function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave: boolean }) {
     const starting = defaultAiConfig("whatsapp");
     const { draft, set, save, reset, dirty } = useDraft<AiConfig>("whatsapp.ai", shared ? { ...starting, tone: "" } : starting);
     const tones = shared || !draft.tone ? [FROM_PROFILE, ...TONES.map((t) => ({ value: t, label: t }))] : TONES;
@@ -215,6 +216,7 @@ function ReplySettings({ shared }: { shared: boolean }) {
             <TestChat config={draft} />
 
             <SaveBar
+                floating={floatingSave}
                 onSave={() => {
                     save();
                     toast("Saved", { description: "The AI uses these from the next message." });

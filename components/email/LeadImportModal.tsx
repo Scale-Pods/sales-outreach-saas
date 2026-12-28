@@ -196,6 +196,20 @@ export function LeadImportModal({
     setUploadProgress(null);
   };
 
+  // Cancel and the close button throw the entries away. A click outside the window or Escape keeps
+  // them, so a long paste isn't lost by accident.
+  const discardAndClose = () => {
+    setManualText('');
+    setSingleEmail('');
+    setSingleFirstName('');
+    setSingleLastName('');
+    setSingleCompany('');
+    setSheetUrl('');
+    resetLoadedFile();
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    onOpenChange(false);
+  };
+
   const processSelectedFile = async (file: File) => {
     setIsParsingFile(true);
     setParseError(null);
@@ -717,7 +731,7 @@ export function LeadImportModal({
             </button>
             <button
               type="button"
-              onClick={() => onOpenChange(false)}
+              onClick={discardAndClose}
               className="p-1 rounded-md text-fg-3 hover:text-fg ml-1"
               aria-label="Close Add Leads modal"
             >
@@ -1239,7 +1253,7 @@ export function LeadImportModal({
         <DialogFooter>
           <button
             type="button"
-            onClick={() => onOpenChange(false)}
+            onClick={discardAndClose}
             className="px-3.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg-2 hover:text-fg transition-colors"
           >
             {uploadSummary && !uploadSummary.error ? 'Done' : 'Cancel'}

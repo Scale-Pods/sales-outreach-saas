@@ -1,3 +1,4 @@
+import { shownPhone } from "@/lib/leads/shown-phone";
 import { handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { cleanEmail } from "@/lib/outreach/person";
@@ -58,7 +59,7 @@ export const GET = handle(async (req) => {
             name: [r.first_name, r.last_name].filter(Boolean).join(" "),
             company: r.company ?? null,
             email: cleanEmail(r.email),
-            phone: r.phone_e164 ?? r.phone ?? null,
+            phone: shownPhone(r.phone_e164) ?? shownPhone(r.phone),
             blocked: screened.blocked.has(r.id),
             replied: screened.replied.has(r.id),
             campaigns: enrolments

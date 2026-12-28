@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { mergeWithStoredLeads, upsertLeadRows } from '@/lib/email/lead-merge';
 import { withLeadLocationFields } from '@/lib/email/lead-timezone';
 import { stepOneNextSendAtForLead } from '@/lib/email/lead-schedule';
@@ -280,7 +281,7 @@ export async function GET(
                 first_name: r.leads?.first_name || '',
                 last_name: r.leads?.last_name || '',
                 company: r.leads?.company || '',
-                phone: r.leads?.phone || '',
+                phone: shownPhone(r.leads?.phone) || '',
                 job_title: r.leads?.job_title || '',
                 website: r.leads?.website || '',
                 custom_fields: r.leads?.custom_fields || {},
@@ -431,7 +432,7 @@ export async function POST(
                 first_name: item.first_name?.trim() || null,
                 last_name: item.last_name?.trim() || null,
                 company: item.company?.trim() || null,
-                phone: item.phone?.trim() || null,
+                phone: shownPhone(item.phone),
                 job_title: item.job_title?.trim() || null,
                 website: item.website?.trim() || null,
                 custom_fields:

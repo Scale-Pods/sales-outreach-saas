@@ -1,3 +1,5 @@
+import { shownPhone } from '../leads/shown-phone';
+
 /**
  * What the one Sales CRM needs on both channels. No server or browser code, so the routes, the screens
  * and the tests share it.
@@ -23,6 +25,12 @@ export const CRM_SCRIPT = 'supabase/migrations/shared/20270124_shared_crm.sql';
  * Which channel a deal came from: what it was saved with, else its campaign, else an email thread.
  * Null when nothing says (a deal added by hand).
  */
+/** The channel a campaign sends on. */
+export function campaignChannel(campaign?: { channel?: string | null; voice_enabled?: boolean | null } | null): 'email' | 'whatsapp' | 'voice' {
+  if (campaign?.voice_enabled) return 'voice';
+  return campaign?.channel === 'whatsapp' ? 'whatsapp' : 'email';
+}
+
 export function dealChannel(
   deal: { source_channel?: string | null; thread_key?: string | null },
   campaign?: { channel?: string | null; voice_enabled?: boolean | null } | null
@@ -67,7 +75,7 @@ export function matchesContact(c: SearchableContact, search: string, extra: (str
 /** A person's name, else what we can reach them on. Never "null" for a lead with a phone and no email. */
 export function contactLabel(c: SearchableContact): string {
   const name = [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || String(c.contact_name || '').trim();
-  return name || c.email || c.phone_e164 || c.contact_phone || c.phone || 'Contact';
+  return name || c.email || shownPhone(c.phone_e164) || shownPhone(c.contact_phone) || shownPhone(c.phone) || 'Contact';
 }
 
 export function dealTitle(c: SearchableContact): string {

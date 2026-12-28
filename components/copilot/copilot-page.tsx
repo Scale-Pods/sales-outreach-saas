@@ -46,7 +46,7 @@ export function CopilotPage() {
             <div className="email-app text-fg" style={{ background: "transparent" }} hidden={tab === "whatsapp"}>
                 <SupabaseAiSettingsView part={tab === "whatsapp" ? null : tab} />
             </div>
-            {tab === "whatsapp" && <AiPrompts />}
+            {tab === "whatsapp" && <AiPrompts floatingSave={false} />}
         </div>
     );
 }
