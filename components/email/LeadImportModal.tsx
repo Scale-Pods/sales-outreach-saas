@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   AlertCircle,
   AlertTriangle,
-  ShieldCheck,
   X,
   UploadCloud,
   FileCheck2,
@@ -19,6 +18,7 @@ import { ScalePodsMicroLoader } from '@/components/email/ui/animations';
 import { detectPasteFirstColumn, MAX_CUSTOM_VARIABLES, parseLeadImportFile } from '@/lib/email/lead-importer';
 import { buildLeadRows, customCount as countCustom, guessMapping, leadsToSave, remap, tableFromPaste, type LeadMapping, type LeadTarget } from '@/lib/leads/lead-rows';
 import { countryOfTimezone, countryOptions, guessCountry } from '@/lib/leads/phone';
+import { checkCost, uploadCheck } from '@/lib/leads/upload-check';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
 import { MAX } from '@/lib/validation/limits';
 import { CreditCoin } from '@/components/platform/credit-coin';
@@ -415,7 +415,16 @@ export function LeadImportModal({
     };
   }, [open, candidateLeads]);
 
+  // The email check costs credits, so it is a new choice for every upload: the tick never carries
+  // over to another time the window is opened, another tab or another file.
+  useEffect(() => {
+    setVerifyOnUpload(false);
+  }, [open, tab, parsedImportRows]);
+  const check = uploadCheck(candidateLeads, { ticked: verifyOnUpload, rate: verifyRate, balance: creditBalance });
+
   const executeImport = async (sliceToRemainingQuota = false) => {
+    // what the box showed when the button was pressed
+    const runCheck = check.run;
     if (mode === 'campaign' && !campaignId) return;
     if (candidateLeads.length === 0) {
       setUploadSummary({
@@ -585,8 +594,9 @@ export function LeadImportModal({
       setImportFileFormat('');
       setCsvColumnMap({});
       setQuotaPreview(null);
+      setVerifyOnUpload(false);
 
-      if (verifyOnUpload && allLeadIds.length > 0) {
+      if (runCheck && allLeadIds.length > 0) {
         try {
           const verRes = await fetch('/api/email/verification/jobs', {
             method: 'POST',
@@ -613,9 +623,11 @@ export function LeadImportModal({
               'error',
               `Insufficient workspace credits (${verData.requiredCredits ?? 0} cr required, ${verData.availableCredits ?? 0} cr available). Visit Billing to top up.`
             );
+          } else {
+            notify('error', `The leads were added, but the email check did not run: ${verData.message || verData.error || 'try it from the Leads page.'}`);
           }
         } catch {
-          // non-fatal
+          notify('error', 'The leads were added, but the email check could not be confirmed. Look at the Leads page before running it again.');
         }
       }
     } catch (err: any) {
@@ -1135,49 +1147,36 @@ export function LeadImportModal({
             </div>
           )}
 
-          {/* Verify Emails Before Sending Card */}
-          {!(uploadSummary && !uploadSummary.error) && tab !== 'manual' && parsedImportRows.length > 0 && (() => {
-            const cost = Math.round(parsedImportRows.length * verifyRate * 100) / 100;
-            const avail = creditBalance ?? 0;
-            const hasEnough = creditBalance === null || avail >= cost;
-            return (
-              <div className="p-3.5 rounded-xl border border-tint/[0.08] bg-surface-2 space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-success mt-0.5 shrink-0" />
-                    <div>
-                      <div className="text-xs font-semibold text-fg">
-                        Check emails on upload
-                      </div>
-                      <ul className="mt-1 space-y-0.5 text-[11px] text-fg-3">
-                        <li>• Prevents high bounce rates &amp; protects domain reputation</li>
-                        <li>• Avoids automatic campaign pauses from invalid/disposable addresses</li>
-                        <li>• Improves primary inbox placement across Google &amp; Microsoft</li>
-                      </ul>
-                    </div>
-                  </div>
-                  <Checkbox
-                    checked={verifyOnUpload && hasEnough}
-                    disabled={!hasEnough}
-                    onCheckedChange={(v) => setVerifyOnUpload(Boolean(v))}
-                  />
-                </div>
-                <div className="flex items-center justify-between pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
-                  <span className="text-fg-2">
-                    <CreditCoin size={14} className="mr-1.5" />
-                    {verifyRate.toLocaleString()} credits per lead · Total:{' '}
-                    <strong className="text-fg">{cost.toLocaleString()} credits</strong>{' '}
-                    <span className="text-fg-3">
-                      (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
-                    </span>
+          {/* Optional paid email check: off until ticked, on all three tabs */}
+          {!(uploadSummary && !uploadSummary.error) && check.count > 0 && (
+            <div className="p-3.5 rounded-xl border border-line bg-surface-2 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <Checkbox
+                  id="lead-import-email-check"
+                  className="mt-px"
+                  checked={check.run}
+                  disabled={!check.affordable || isImporting}
+                  onCheckedChange={setVerifyOnUpload}
+                />
+                <label htmlFor="lead-import-email-check" className={check.affordable ? 'cursor-pointer' : ''}>
+                  <span className="block text-xs font-semibold text-fg">Check these emails (optional, paid)</span>
+                  <span className="mt-0.5 block text-[11px] text-fg-3">
+                    Finds invalid and throwaway addresses before you send, so fewer emails bounce.
                   </span>
-                  {!hasEnough && (
-                    <span className="text-danger font-medium">Insufficient credits</span>
-                  )}
-                </div>
+                </label>
               </div>
-            );
-          })()}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
+                <span className="text-fg-2">
+                  <CreditCoin size={14} className="mr-1.5" />
+                  Up to <strong className="text-fg">{check.cost.toLocaleString()} credits</strong> ({verifyRate.toLocaleString()} per email){' '}
+                  <span className="text-fg-3">
+                    (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
+                  </span>
+                </span>
+                {!check.affordable && <span className="text-danger font-medium">Insufficient credits</span>}
+              </div>
+            </div>
+          )}
 
           {/* Multi-Stage Lead Upload Progress Bar & Summary */}
           {uploadProgress && (
@@ -1265,7 +1264,10 @@ export function LeadImportModal({
               className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
-              <span>Import First {quotaPreview.remaining_leads.toLocaleString()} Leads</span>
+              <span>
+                Import First {quotaPreview.remaining_leads.toLocaleString()} Leads
+                {check.run && ` and check emails (up to ${checkCost(Math.min(check.count, quotaPreview.remaining_leads + (quotaPreview.existing_leads || 0)), verifyRate).toLocaleString()} credits)`}
+              </span>
             </button>
           ) : (
             <button
@@ -1283,6 +1285,7 @@ export function LeadImportModal({
               {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
               <span>
                 Import {candidateLeads.length > 0 ? `${candidateLeads.length.toLocaleString()} ` : ''}Leads
+                {check.run && ` and check emails (up to ${check.cost.toLocaleString()} credits)`}
               </span>
             </button>
           )}
