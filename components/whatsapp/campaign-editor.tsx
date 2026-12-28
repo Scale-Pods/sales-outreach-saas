@@ -289,7 +289,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     // leads remember their place by step number, so a new order changes what is next for them
     const reorderOk = useRef(false);
     const mayReorder = async (title = "Change the order?", confirmLabel = "Change it") => {
-        if (!d.hasProgress || reorderOk.current) return true;
+        if (!d.hasProgress || d.status === "draft" || reorderOk.current) return true;
         reorderOk.current = await confirmDialog({ title, description: "Leads already in this campaign go on from the step number they've reached. Some could miss a message or get one twice.", confirmLabel, cancelLabel: "Keep it as it is" });
         return reorderOk.current;
     };

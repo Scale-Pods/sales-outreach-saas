@@ -2534,11 +2534,10 @@ export function SupabaseCampaignsView({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {embedded && currentCampaign.status !== 'active' && (
+            {embedded && currentCampaign.status !== 'active' ? (
               <span className="text-xs text-fg-3">Start it with the outreach, at the top</span>
-            )}
+            ) : (
             <button
-              hidden={Boolean(embedded) && currentCampaign.status !== 'active'}
               data-guide="email-launch-campaign"
               onClick={(e) => handleToggleStatus(currentCampaign, e)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-colors ${
@@ -2559,6 +2558,7 @@ export function SupabaseCampaignsView({
                 </>
               )}
             </button>
+            )}
           </div>
         </div>
 
