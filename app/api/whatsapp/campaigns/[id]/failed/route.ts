@@ -5,7 +5,6 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { ownCampaign } from "@/lib/whatsapp/campaign-admin";
 import { updateEnrolment } from "@/lib/whatsapp/campaigns";
 import { enrolmentReason } from "@/lib/whatsapp/failures";
-import { leadsWithoutOptIn, sendingRules } from "@/lib/whatsapp/opt-in";
 import { readInput } from '@/lib/validation/input';
 
 /**
@@ -70,12 +69,7 @@ export const POST = handle(async (req, ctx) => {
     const rows = await db.get<any[]>(
         `campaign_leads?campaign_id=${eq(id)}&status=eq.failed&select=*${ids?.length ? `&id=in.(${ids.map(encodeURIComponent).join(",")})` : ""}${category ? `&failure_category=${eq(category)}` : ""}&limit=500`,
     );
-    let retry = rows.filter((r) => !NEVER_RETRY.has(enrolmentReason(r).category));
-    // a retry sends again, so it needs the same record of agreeing as a start does
-    if ((await sendingRules(s.workspaceId)).requireOptIn) {
-        const unrecorded = await leadsWithoutOptIn(s.workspaceId, retry.filter((r) => r.current_step_order === 1).map((r) => r.lead_id));
-        retry = retry.filter((r) => !unrecorded.has(r.lead_id));
-    }
+    const retry = rows.filter((r) => !NEVER_RETRY.has(enrolmentReason(r).category));
     const at = new Date(Date.now() + after_hours * 3600_000).toISOString();
     const now = new Date().toISOString();
     for (const r of retry) {

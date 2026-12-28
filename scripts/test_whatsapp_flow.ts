@@ -76,8 +76,6 @@ function uniqueClash(table: string, row: Row, except?: Row) {
     return null;
 }
 let inboundDown = false;
-/** the workspaces' own rule when a test hasn't saved one: the older checks don't record who agreed */
-let askForOptIn = false;
 /** numbers Meta answers "not on WhatsApp" for */
 const offWhatsApp = ["919800000999"];
 const stored: Record<string, { bytes: Uint8Array; type: string }> = {};
@@ -121,7 +119,6 @@ function rest(url: URL, init: RequestInit) {
     const json = (status: number, body: unknown) => new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (method === "GET" || method === "HEAD") {
         let rows = T(table).filter((r) => matches(r, sp));
-        if (table === "workspace_settings" && sp.get("key") === "eq.whatsapp.sending" && !rows.length) rows = [{ value: { requireOptIn: askForOptIn, protectRating: true } }];
         if (method === "HEAD") return new Response(null, { status: 200, headers: { "content-range": `0-${Math.max(0, rows.length - 1)}/${rows.length}` } });
         const order = sp.get("order");
         if (order) {
@@ -1285,7 +1282,6 @@ async function main() {
     {
         const { replaceSteps, enrolLeads } = await import("../lib/whatsapp/campaign-admin");
         const { runWhatsAppCampaignPass } = await import("../lib/whatsapp/campaigns");
-        const { recordOptIns } = await import("../lib/whatsapp/opt-in");
         const { versionFor } = await import("../lib/whatsapp/step-options");
         const openLink = (await import("../app/w/[token]/route")).GET;
         const N = "77777777-7777-4777-8777-777777777777";
@@ -1343,16 +1339,11 @@ async function main() {
         both({ quality_rating: "GREEN", messaging_limit_tier: "TIER_1K" });
         finish("n-rate");
 
-        // only people who agreed can join a running campaign, and STOP takes the record away
-        askForOptIn = true;
+        // nobody has to have a record of agreeing to join a running campaign
         await campaign("n-consent", []);
-        const asked = lead("asked");
-        const first = await enrolLeads(N, "n-consent", { lead_ids: ["asked"] });
-        ok(first.added === 0 && first.no_opt_in === 1, `no record, not added (${JSON.stringify(first)})`);
-        ok((await recordOptIns({ workspaceId: N, phones: [asked.phone_e164], source: "website_form" })) === 1, "the yes is recorded");
-        const second = await enrolLeads(N, "n-consent", { lead_ids: ["asked"] });
-        ok(second.added === 1 && second.no_opt_in === 0, `with a record they are added (${JSON.stringify(second)})`);
-        askForOptIn = false;
+        lead("asked");
+        const joined = await enrolLeads(N, "n-consent", { lead_ids: ["asked"] });
+        ok(joined.added === 1, `added without a record (${JSON.stringify(joined)})`);
         finish("n-consent");
 
         // "only send if they read it"
@@ -1413,7 +1404,7 @@ async function main() {
         ok(T("campaign_leads").find((c) => c.id === "n-if-reader")?.crm_status === "interested", "their CRM status moves");
         ok(T("crm_deals").find((d) => d.id === "deal-open")?.stage === "interested" && T("crm_deals").find((d) => d.id === "deal-won")?.stage === "won", "an open deal moves forward, a won one stays");
         ok(hooks.some((h) => h.event === "whatsapp.replied" && h.data.lead_id === "reader") && hooks.some((h) => h.event === "lead.status_changed"), `webhooks are told (${hooks.map((h) => h.event).join()})`);
-        await recordOptIns({ workspaceId: N, phones: [buyer.phone_e164], source: "website_form" });
+        T("whatsapp_opt_ins").push({ workspace_id: N, phone: buyer.phone_e164, source: "website_form" });
         await post(from("wamid.stop-n", { from: buyer.phone_e164.replace("+", ""), type: "text", text: { body: "STOP" } }));
         ok(!T("whatsapp_opt_ins").some((o) => o.workspace_id === N && o.phone === buyer.phone_e164), "STOP withdraws the yes");
         ok(hooks.some((h) => h.event === "whatsapp.unsubscribed"), "and the webhook hears of it");

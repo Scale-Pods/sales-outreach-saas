@@ -52,3 +52,19 @@ export function configuredProviders(): Record<Exclude<LeadGenProviderId, 'mock'>
     forager: Boolean(resolveLeadGenApiKey('forager') && resolveForagerAccountId()),
   };
 }
+
+/**
+ * What the server is missing for each provider that isn't set up: variable names only, never a value.
+ * Read from the running deployment, so a variable added after it was built doesn't count until a redeploy.
+ */
+export function missingProviderSettings(): Partial<Record<Exclude<LeadGenProviderId, 'mock'>, string[]>> {
+  const out: Partial<Record<Exclude<LeadGenProviderId, 'mock'>, string[]>> = {};
+  for (const id of ['apollo', 'hunter', 'pdl', 'prospeo', 'forager'] as const) {
+    const missing = resolveLeadGenApiKey(id) ? [] : [ENV_KEY_CANDIDATES[id][0]];
+    if (id === 'forager' && !resolveForagerAccountId()) {
+      missing.push(process.env.FORAGER_ACCOUNT_ID?.trim() ? 'FORAGER_ACCOUNT_ID (digits only)' : 'FORAGER_ACCOUNT_ID');
+    }
+    if (missing.length) out[id] = missing;
+  }
+  return out;
+}

@@ -98,9 +98,11 @@ function firstParams(slots: Slot[], t: EditorTemplate | null | undefined, cols: 
     return { params, guessed };
 }
 
-export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload, initialList }: { draft: EditorInput; templates: EditorTemplate[]; onClose: () => void; onSaved: (id: string) => void; /** start on the upload */ openUpload?: boolean; /** a lead list to start with, like a follow-up list */ initialList?: string | null }) {
+export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload, initialList, embedded }: { draft: EditorInput; templates: EditorTemplate[]; onClose: () => void; onSaved: (id: string) => void; /** start on the upload */ openUpload?: boolean; /** a lead list to start with, like a follow-up list */ initialList?: string | null; /** inside an outreach: its leads are the campaign's, and it starts the campaign */ embedded?: { onAddLeads: () => void; onDirty?: (dirty: boolean) => void } }) {
     const [d, setD] = useState<EditorDraft>(() => ({ ...draft, ai: draft.ai ?? DEFAULT_AI, schedule: draft.schedule ?? CAMPAIGN_TIME, steps: draft.steps.map((s) => ({ ...s, uid: uid() })) }));
     const [dirty, setDirty] = useState(false);
+    const onDirty = embedded?.onDirty;
+    useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
     const [busy, setBusy] = useState<"" | "save" | "resume" | "add">("");
     const [tab, setTab] = useState<Tab>(openUpload ? "leads" : "flow");
     const [selected, setSelected] = useState<FlowSelection>(() => d.steps[0]?.uid ?? "start");
@@ -287,7 +289,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     // leads remember their place by step number, so a new order changes what is next for them
     const reorderOk = useRef(false);
     const mayReorder = async (title = "Change the order?", confirmLabel = "Change it") => {
-        if (!d.hasProgress || reorderOk.current) return true;
+        if (!d.hasProgress || d.status === "draft" || reorderOk.current) return true;
         reorderOk.current = await confirmDialog({ title, description: "Leads already in this campaign go on from the step number they've reached. Some could miss a message or get one twice.", confirmLabel, cancelLabel: "Keep it as it is" });
         return reorderOk.current;
     };
@@ -448,20 +450,19 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     );
 
     const enrol = async (campaignId: string, ids: string[]) => {
-        const sum = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, no_opt_in: 0, already_replied: 0 };
+        const sum = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, already_replied: 0 };
         for (let i = 0; i < ids.length; i += 5000) {
             const out = await api<typeof sum>(`/api/whatsapp/campaigns/${campaignId}/leads`, { method: "POST", body: JSON.stringify({ lead_ids: ids.slice(i, i + 5000) }) });
             for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += out[k] ?? 0;
         }
         return sum;
     };
-    const told = (out: { added: number; no_whatsapp_number: number; opted_out: number; already_in: number; same_number?: number; no_opt_in?: number; already_replied?: number }) => {
+    const told = (out: { added: number; no_whatsapp_number: number; opted_out: number; already_in: number; same_number?: number; already_replied?: number }) => {
         const skipped = [
             out.no_whatsapp_number ? `${out.no_whatsapp_number} without a WhatsApp number` : "",
             out.opted_out ? `${out.opted_out} opted out` : "",
             out.already_in ? `${out.already_in} already in` : "",
             out.same_number ? `${out.same_number} with a number that's already in` : "",
-            out.no_opt_in ? `${out.no_opt_in} with no record that they agreed (pause the campaign to add them, then record it when you resume)` : "",
         ].filter(Boolean);
         const warn = out.already_replied ? `${out.already_replied} of those added replied to you before: check you want to message them again.` : "";
         toast(`${plural(out.added, "lead")} added`, { description: [skipped.length ? `Left out: ${skipped.join(", ")}.` : "", warn].filter(Boolean).join(" ") || undefined });
@@ -556,6 +557,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     };
 
     const openUploader = () => {
+        if (embedded) return embedded.onAddLeads();
         setTab("leads");
         setUploading(true);
     };
@@ -571,14 +573,14 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
 
     return (
         // The flow view fills the screen on a wide display, so the page stays put and each column scrolls by itself
-        <div className={cx("space-y-2", tab === "flow" ? cx("lg:-my-3 lg:flex lg:flex-col lg:[&>*]:shrink-0", focused ? "lg:h-[calc(100dvh-24px)]" : "lg:h-[calc(100dvh-80px)]") : "pb-12")}>
+        <div className={cx("space-y-2", tab === "flow" ? cx("lg:-my-3 lg:flex lg:flex-col lg:[&>*]:shrink-0", focused ? "lg:h-[calc(100dvh-24px)]" : embedded ? "lg:h-[calc(100dvh-140px)]" : "lg:h-[calc(100dvh-80px)]") : "pb-12")}>
             {/* header */}
             <div className="glass flex flex-col gap-2 rounded-xl px-3 py-2 md:flex-row md:items-center md:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={async () => {
                             if (!dirty || (await confirmDialog({ title: "Leave without saving?", description: "Your changes to this campaign will be lost.", confirmLabel: "Leave", cancelLabel: "Keep editing", danger: true }))) onClose();
-                        }} aria-label="Back to campaigns">
-                        <span className="hidden sm:inline">Campaigns</span>
+                        }} aria-label={embedded ? "Back to the outreach" : "Back to campaigns"}>
+                        <span className="hidden sm:inline">{embedded ? "Outreach" : "Campaigns"}</span>
                     </Button>
                     <div className="min-w-0 flex-1">
                         <Input className="!h-8" value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="Campaign name, like December payment reminders" aria-label="Campaign name" />
@@ -611,12 +613,12 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         { value: "leads", label: "Leads & data", icon: Database },
                     ]}
                 />
-                {(locked || d.hasProgress) && (
+                {(locked || (d.hasProgress && !(embedded && d.status === "draft"))) && (
                     <p role="note" className="flex min-w-0 flex-1 basis-[320px] items-center gap-1.5 text-[12px] leading-snug text-fg-2">
                         {locked ? <TriangleAlert size={13} className="shrink-0 text-warning" /> : <Info size={13} className="shrink-0 text-brand" />}
                         <span>
                             <span className="font-semibold text-fg">{locked ? "This campaign is running." : "Leads are already in this campaign."}</span>{" "}
-                            {locked ? "You can look around, but pause it from the campaign list to change it." : "A changed step applies to leads who haven't reached it yet. Messages already sent stay as they were."}
+                            {locked ? `You can look around, but pause it ${embedded ? "at the top of this outreach" : "from the campaign list"} to change it.` : "A changed step applies to leads who haven't reached it yet. Messages already sent stay as they were."}
                         </span>
                     </p>
                 )}
@@ -679,11 +681,11 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                                     <p className="text-[15px] font-semibold text-fg">Who gets it</p>
                                 </div>
                                 <Field label="Leads to look at" hint="Counts and previews use these leads.">
-                                    <Select value={audience} onChange={(e) => setAudience(e.target.value)} options={audienceOptions} aria-label="Leads to look at" />
+                                    <Select value={audience} onChange={(e) => setAudience(e.target.value)} options={embedded ? audienceOptions.filter((o) => o.value === "campaign") : audienceOptions} aria-label="Leads to look at" />
                                 </Field>
                                 <div className="flex flex-col gap-2">
                                     <Button variant="primary" icon={UploadCloud} onClick={openUploader}>
-                                        Upload your data
+                                        {embedded ? "Add leads to the outreach" : "Upload your data"}
                                     </Button>
                                     <Button variant="ghost" icon={Database} onClick={() => setTab("leads")}>
                                         See every lead and column
@@ -792,12 +794,12 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                     labels={slots.map((s) => s.label)}
                     stepIdx={index}
                     onStep={(i) => setSelected(d.steps[i].uid)}
-                    canAdd={Boolean(d.id) && !inCampaign && d.status !== "completed"}
+                    canAdd={!embedded && Boolean(d.id) && !inCampaign && d.status !== "completed"}
                     adding={busy === "add"}
                     onAdd={addLeads}
                     onLabelsSaved={loadSample}
                     uploading={uploading}
-                    onUploading={setUploading}
+                    onUploading={(on) => (on && embedded ? embedded.onAddLeads() : setUploading(on))}
                     onUploaded={onUploaded}
                     timezone={d.timezone}
                     saved={Boolean(d.id)}

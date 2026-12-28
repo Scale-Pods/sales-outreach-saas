@@ -236,6 +236,7 @@ function Shell({ children }: { children: ReactNode }) {
             if (item) return [g.label, item.title === "Overview" ? "Overview" : item.title];
             if (pathname.startsWith(g.base)) return [g.label, "Details"];
         }
+        if (pathname.startsWith("/dashboard/outreach/")) return ["Overview", "Outreach", pathname.endsWith("/new") ? "New outreach" : "Details"];
         const overviewHit = OVERVIEW.find((i) => i.href === pathname);
         if (overviewHit) return ["Overview", overviewHit.title];
         const hit = WORKSPACE.find((i) => i.href === pathname);
@@ -482,7 +483,7 @@ function Shell({ children }: { children: ReactNode }) {
                         {crumbs.length === 3 ? (
                             <>
                                 <Link
-                                    href="/dashboard/email?tab=campaigns"
+                                    href={crumbs[1] === "Outreach" ? "/dashboard/outreach" : "/dashboard/email?tab=campaigns"}
                                     className="text-fg-3 hover:text-fg transition-colors"
                                 >
                                     {crumbs[1]}

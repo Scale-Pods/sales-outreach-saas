@@ -399,6 +399,11 @@ interface SupabaseCampaignsViewProps {
   onActiveCampaignContextChange?: (ctx: ActiveCampaignContextPayload) => void;
   workspaceRole?: string;
   canEditCampaign?: boolean;
+  /**
+   * The editor for one campaign inside another page (an Outreach): no campaign list, leads are added
+   * to the outreach, and the outreach starts it.
+   */
+  embedded?: { campaignId: string; onExit: () => void; onAddLeads: () => void };
 }
 
 export function SupabaseCampaignsView({
@@ -407,6 +412,7 @@ export function SupabaseCampaignsView({
   onActiveCampaignContextChange,
   workspaceRole,
   canEditCampaign,
+  embedded,
 }: SupabaseCampaignsViewProps) {
   const normalizedWorkspaceRole = (workspaceRole || 'owner').toLowerCase();
   const canEditUnsubscribeSettings =
@@ -433,7 +439,7 @@ export function SupabaseCampaignsView({
   const searchParams = useSearchParams();
   // Selected campaign detail state (persisted in URL query params across refreshes)
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(() =>
-    searchParams.get('campaignId')
+    embedded ? embedded.campaignId : searchParams.get('campaignId')
   );
   const [currentCampaign, setCurrentCampaign] = useState<SupabaseCampaign | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
@@ -454,6 +460,7 @@ export function SupabaseCampaignsView({
 
   useEffect(() => {
     onActiveCampaignChange?.(selectedCampaignId);
+    if (embedded) return;
     setUrlParams({
       campaignId: selectedCampaignId,
       ctab: selectedCampaignId ? activeTab : null,
@@ -643,6 +650,8 @@ export function SupabaseCampaignsView({
 
   // Add Leads Modal state (managed by shared <LeadImportModal />)
   const [isAddLeadsModalOpen, setIsAddLeadsModalOpen] = useState(false);
+  // inside an outreach, people join the outreach's list, which puts them on every channel
+  const openAddLeads = () => (embedded ? embedded.onAddLeads() : setIsAddLeadsModalOpen(true));
 
   // Edit Customer / Lead Modal state
   const [editingLead, setEditingLead] = useState<SupabaseCampaignLeadItem | null>(null);
@@ -742,7 +751,7 @@ export function SupabaseCampaignsView({
         scope === 'all'
       ) {
         fetchCampaigns();
-        if (detail.campaignId && detail.campaignId !== selectedCampaignId && scope === 'campaigns') {
+        if (!embedded && detail.campaignId && detail.campaignId !== selectedCampaignId && scope === 'campaigns') {
           setSelectedCampaignId(detail.campaignId);
         }
       }
@@ -2420,7 +2429,7 @@ export function SupabaseCampaignsView({
         className={`animate-page-enter ${
           activeTab === 'editor'
             ? // the sequence tab fills the screen and scrolls inside its own panes
-              `space-y-3 lg:flex lg:flex-col lg:gap-2.5 lg:space-y-0 lg:min-h-[480px] lg:[&>*]:shrink-0 ${focused ? 'lg:h-[calc(100dvh-50px)]' : 'lg:h-[calc(100dvh-154px)]'}`
+              `space-y-3 lg:flex lg:flex-col lg:gap-2.5 lg:space-y-0 lg:min-h-[480px] lg:[&>*]:shrink-0 ${focused ? 'lg:h-[calc(100dvh-50px)]' : embedded ? 'lg:h-[calc(100dvh-148px)]' : 'lg:h-[calc(100dvh-154px)]'}`
             : 'space-y-6'
         }`}
       >
@@ -2453,12 +2462,13 @@ export function SupabaseCampaignsView({
           <div className="flex items-start sm:items-center gap-3 min-w-0">
             <button
               onClick={() => {
+                if (embedded) return embedded.onExit();
                 setSelectedCampaignId(null);
                 setCurrentCampaign(null);
                 fetchCampaigns();
               }}
               className="p-2 rounded-lg bg-canvas border border-line text-fg-3 hover:text-fg hover:border-line transition-colors shrink-0"
-              title="Back to Campaigns"
+              title={embedded ? 'Back to the outreach' : 'Back to Campaigns'}
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -2524,6 +2534,9 @@ export function SupabaseCampaignsView({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {embedded && currentCampaign.status !== 'active' ? (
+              <span className="text-xs text-fg-3">Start it with the outreach, at the top</span>
+            ) : (
             <button
               data-guide="email-launch-campaign"
               onClick={(e) => handleToggleStatus(currentCampaign, e)}
@@ -2545,6 +2558,7 @@ export function SupabaseCampaignsView({
                 </>
               )}
             </button>
+            )}
           </div>
         </div>
 
@@ -2731,7 +2745,7 @@ export function SupabaseCampaignsView({
                 total={leadTotal ?? 0}
                 reachedOut={reachedOut}
                 bounced={leadSummary?.bounced ?? 0}
-                onAdd={() => setIsAddLeadsModalOpen(true)}
+                onAdd={() => openAddLeads()}
                 onView={() => setActiveTab('leads')}
               />
               </div>
@@ -3921,7 +3935,7 @@ export function SupabaseCampaignsView({
 
                 <button
                   type="button"
-                  onClick={() => setIsAddLeadsModalOpen(true)}
+                  onClick={() => openAddLeads()}
                   className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -3948,7 +3962,7 @@ export function SupabaseCampaignsView({
                   {!leadSearchQuery && (
                     <button
                       type="button"
-                      onClick={() => setIsAddLeadsModalOpen(true)}
+                      onClick={() => openAddLeads()}
                       className="mt-2 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -6333,6 +6347,15 @@ export function SupabaseCampaignsView({
           </div>
         )}
         {confirmDialog}
+      </div>
+    );
+  }
+
+  // inside an outreach there is no list to fall back to while the campaign loads
+  if (embedded) {
+    return (
+      <div className="py-24 text-center text-sm text-fg-3">
+        {isLoadingDetail || !toast ? 'Opening the email editor…' : toast.message}
       </div>
     );
   }

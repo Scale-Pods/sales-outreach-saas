@@ -10,8 +10,8 @@ import { validateCampaignSettings } from "@/lib/email/schedule-engine";
 import { HttpError, UUID } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { StepInput, connectionPatch, replaceSteps, saveCampaignNumber, whatsAppLaunchCheck } from "@/lib/whatsapp/campaign-admin";
-import { leadsWithoutOptIn, sendingRules } from "@/lib/whatsapp/opt-in";
 import { templateTexts } from "@/lib/whatsapp/template-texts";
+import { addDays, localDate, moment } from "@/lib/whatsapp/timing";
 import { readableBody } from "@/lib/whatsapp/chat";
 import { orderedLeadPhones } from "@/lib/whatsapp/multi-phone";
 import type { OutreachRules } from "./contact";
@@ -36,13 +36,17 @@ export const OutreachInput = z.object({
     email: z
         .object({
             account_ids: z.array(z.string().uuid()).min(1).max(200),
-            steps: z.array(z.object({ day: Day, subject: z.string().max(300), body: z.string().trim().min(1).max(20_000) })).min(1).max(10),
+            // left out: a blank first email, written afterwards in the email editor
+            steps: z.array(z.object({ day: Day, subject: z.string().max(300), body: z.string().trim().min(1).max(20_000) })).max(10).default([]),
         })
         .optional(),
     whatsapp: z
         .object({
             connection_id: z.string().uuid().nullable().optional(),
-            steps: z.array(z.object({ day: Day, template: z.string().min(1), language: z.string().default("en"), params: z.array(z.string().max(2000)).max(60).default([]) })).min(1).max(10),
+            /** the day its first message goes, when no messages are given here */
+            start_day: Day.optional(),
+            // left out: chosen afterwards in the WhatsApp editor
+            steps: z.array(z.object({ day: Day, template: z.string().min(1), language: z.string().default("en"), params: z.array(z.string().max(2000)).max(60).default([]) })).max(10).default([]),
         })
         .optional(),
     rules: z.object({ daily_limit: z.number().int().min(0).max(5).default(1), whatsapp_if_email_unopened: z.boolean().default(false) }),
@@ -102,8 +106,6 @@ export function waits(days: number[]): number[] {
     });
 }
 
-const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
-
 async function markLeads(workspaceId: string, outreachId: string, leadIds: string[]) {
     for (const part of chunks(leadIds, 500)) {
         await db.insert("outreach_leads", part.map((lead_id) => ({ outreach_id: outreachId, lead_id, workspace_id: workspaceId })), { upsert: "outreach_id,lead_id", ignoreDuplicates: true });
@@ -117,6 +119,26 @@ async function ownLeads(workspaceId: string, ids: string[]): Promise<string[]> {
     return out;
 }
 
+/** Which of these leads have an email address, and which a phone number. */
+async function addressesOf(workspaceId: string, ids: string[]): Promise<{ id: string; email: boolean; phone: boolean }[]> {
+    const out: { id: string; email: boolean; phone: boolean }[] = [];
+    for (const part of chunks(ids, 200)) {
+        const rows = await db.get<{ id: string; email: string | null; phone_e164: string | null }[]>(`leads?workspace_id=${eq(workspaceId)}&id=${inIds(part)}&select=id,email,phone_e164`);
+        out.push(...rows.map((l) => ({ id: l.id, email: Boolean(cleanEmail(l.email)), phone: Boolean(l.phone_e164) })));
+    }
+    return out;
+}
+
+/**
+ * The status to show. A running outreach whose every channel is paused (or done) is not sending,
+ * whatever its own switch says; `paused` names the channels held while others run.
+ */
+export function shownStatus(status: Outreach["status"], campaigns: { channel: OutreachChannel; status: string }[]): { status: Outreach["status"]; paused: OutreachChannel[] } {
+    const paused = campaigns.filter((c) => c.status === "paused").map((c) => c.channel);
+    if (status !== "active" || !campaigns.length || campaigns.some((c) => c.status === "active")) return { status, paused: status === "active" ? paused : [] };
+    return { status: paused.length ? "paused" : "completed", paused };
+}
+
 export async function createOutreach(who: Who, input: OutreachDraft) {
     const ws = who.workspaceId;
     await setUp(() => db.get(`outreaches?workspace_id=${eq(ws)}&select=id&limit=1`));
@@ -125,9 +147,10 @@ export async function createOutreach(who: Who, input: OutreachDraft) {
     const hours = { timezone: input.timezone, send_days: input.send_days, send_window_start: input.send_window_start, send_window_end: input.send_window_end };
     const valid = validateCampaignSettings({ ...hours, min_delay_seconds: 120, max_delay_seconds: 300 } as any);
     if (!valid.valid) throw new HttpError(400, String(valid.error || "Check the sending days and hours."));
-    const emailWaits = input.email ? waits(input.email.steps.map((s) => s.day)) : [];
+    const emailSteps = !input.email ? [] : input.email.steps.length ? input.email.steps : [{ day: 1, subject: "", body: "" }];
+    const emailWaits = waits(emailSteps.map((s) => s.day));
     const waWaits = input.whatsapp ? waits(input.whatsapp.steps.map((s) => s.day)) : [];
-    if (input.email && !input.email.steps[0].subject.trim()) throw new HttpError(400, "The first email needs a subject.");
+    if (input.email?.steps.length && !input.email.steps[0].subject.trim()) throw new HttpError(400, "The first email needs a subject.");
     if (input.email) {
         const mine = await db.get<{ id: string }[]>(`email_accounts?workspace_id=${eq(ws)}&id=${inIds(input.email.account_ids)}&select=id`);
         if (mine.length !== new Set(input.email.account_ids).size) throw new HttpError(400, "One of those inboxes isn't in this workspace.");
@@ -141,11 +164,14 @@ export async function createOutreach(who: Who, input: OutreachDraft) {
     const numberPatch = await connectionPatch(ws, input.whatsapp?.connection_id);
     const leadIds = await ownLeads(ws, input.lead_ids);
     if (!leadIds.length) throw new HttpError(400, "Pick the leads for this outreach.");
+    const reach = await addressesOf(ws, leadIds);
+    if (input.email && !reach.some((l) => l.email)) throw new HttpError(400, "None of these leads has an email address. Untick email, or upload leads that have one.");
+    if (input.whatsapp && !reach.some((l) => l.phone)) throw new HttpError(400, "None of these leads has a phone number. Untick WhatsApp, or upload leads that have one.");
 
     const rules: Outreach["rules"] = {
         daily_limit: input.rules.daily_limit,
         whatsapp_if_email_unopened: channels.length === 2 && input.rules.whatsapp_if_email_unopened,
-        start_day: { ...(input.email ? { email: input.email.steps[0].day } : {}), ...(input.whatsapp ? { whatsapp: input.whatsapp.steps[0].day } : {}) },
+        start_day: { ...(input.email ? { email: emailSteps[0].day } : {}), ...(input.whatsapp ? { whatsapp: input.whatsapp.steps[0]?.day ?? input.whatsapp.start_day ?? 1 } : {}) },
     };
     const [outreach] = await db.insert<Outreach[]>("outreaches", { workspace_id: ws, name: input.name, status: "draft", channels, rules, created_by: who.userId });
     const made: string[] = [];
@@ -166,7 +192,7 @@ export async function createOutreach(who: Who, input: OutreachDraft) {
             made.push(c.id);
             await db.insert(
                 "campaign_steps",
-                input.email.steps.map((s, i) => ({
+                emailSteps.map((s, i) => ({
                     campaign_id: c.id,
                     workspace_id: ws,
                     step_order: i + 1,
@@ -183,7 +209,7 @@ export async function createOutreach(who: Who, input: OutreachDraft) {
         if (input.whatsapp && waSteps) {
             const [c] = await db.insert<any[]>("campaigns", { ...base, name: `${input.name} · WhatsApp`, channel: "whatsapp" });
             made.push(c.id);
-            await replaceSteps(ws, c.id, waSteps);
+            if (waSteps.length) await replaceSteps(ws, c.id, waSteps);
             await saveCampaignNumber(c.id, numberPatch);
             added.whatsapp = await enrolIntoCampaign(ws, { ...c, channel: "whatsapp" }, leadIds);
         }
@@ -201,13 +227,54 @@ const summaries = (added: Partial<Record<OutreachChannel, Enrolled>>) =>
     Object.entries(added).map(([channel, e]) => ({ channel: channel as OutreachChannel, added: e.added, message: enrolSummary(e, channel as OutreachChannel) }));
 
 /** New enrolments on a channel that starts later than day 1 wait until that day. */
-async function holdUntilStartDay(campaignId: string, day: number, leadIds?: string[]) {
+async function holdUntilStartDay(campaign: { id: string; timezone?: string | null; send_window_start?: string | null }, day: number, leadIds?: string[]) {
     if (day <= 1) return;
-    const rows = `campaign_leads?campaign_id=${eq(campaignId)}&status=eq.pending&current_step_order=eq.1`;
-    for (const part of leadIds ? chunks(leadIds, 200) : [null]) await db.update(part ? `${rows}&lead_id=${inIds(part)}` : rows, { next_send_at: later(day - 1) });
+    // the moment that day's sending hours open, on the campaign's clock
+    const zone = campaign.timezone || "UTC";
+    const at = moment(addDays(localDate(zone, new Date()), day - 1), campaign.send_window_start || "00:00", zone).toISOString();
+    const rows = `campaign_leads?campaign_id=${eq(campaign.id)}&status=eq.pending&current_step_order=eq.1`;
+    for (const part of leadIds ? chunks(leadIds, 200) : [null]) await db.update(part ? `${rows}&lead_id=${inIds(part)}` : rows, { next_send_at: at });
 }
 
-export type StartResult = { ok: true; warnings: string[] } | { ok: false; code: "needs_opt_in"; count: number; whatsapp_campaign_id: string };
+export type StartResult = { ok: true; warnings: string[] };
+
+type StepRow = { step_order: number; delay_days: number | null; delay_hours: number | null; variants: any; whatsapp_template?: string | null };
+const stepsOf = (campaignId: string) => db.get<StepRow[]>(`campaign_steps?campaign_id=${eq(campaignId)}&select=*&order=step_order.asc`);
+
+/** What still has to be written before this channel can start; null when nothing does. */
+export function missingIn(channel: OutreachChannel, steps: StepRow[]): string | null {
+    if (channel === "whatsapp") return steps.length && steps.every((s) => s.whatsapp_template) ? null : "Choose a template for each WhatsApp message first.";
+    if (!steps.length) return "Write the first email first.";
+    const versions = (s: StepRow) => (Array.isArray(s.variants) ? s.variants : []) as { subject?: string; body?: string }[];
+    const blank = (body?: string) => !String(body || "").replace(/<[^>]*>|&nbsp;/g, "").trim() && !/<img\b/i.test(String(body || ""));
+    if (!versions(steps[0]).some((v) => v.subject?.trim())) return "Give the first email a subject first.";
+    const empty = steps.findIndex((s) => !versions(s).length || versions(s).some((v) => blank(v.body)));
+    return empty < 0 ? null : `Write email ${empty + 1} first: it has no text.`;
+}
+const unwritten = async (c: TargetCampaign) => missingIn(c.channel, await stepsOf(c.id));
+
+export const RulesInput = z.object({
+    daily_limit: z.number().int().min(0).max(5),
+    whatsapp_if_email_unopened: z.boolean(),
+    /** the day WhatsApp begins, counted from the day the outreach starts */
+    whatsapp_start_day: z.number().int().min(1).max(90).optional(),
+});
+
+/** The rules that belong to the outreach as a whole; each channel keeps its own hours and messages. */
+export async function updateRules(who: Who, id: string, input: z.infer<typeof RulesInput>) {
+    const o = await ownOutreach(who.workspaceId, id);
+    const unopened = o.channels.length === 2 && input.whatsapp_if_email_unopened;
+    const rules: Outreach["rules"] = {
+        ...o.rules,
+        daily_limit: input.daily_limit,
+        whatsapp_if_email_unopened: unopened,
+        start_day: { ...o.rules.start_day, ...(input.whatsapp_start_day && o.channels.includes("whatsapp") ? { whatsapp: input.whatsapp_start_day } : {}) },
+    };
+    await db.update(`outreaches?id=${eq(id)}&workspace_id=${eq(who.workspaceId)}`, { rules, updated_at: new Date().toISOString() });
+    // an open can only be seen with tracking on, which a plain-text first email can't carry
+    if (unopened) await db.update(`campaigns?outreach_id=${eq(id)}&workspace_id=${eq(who.workspaceId)}&channel=eq.email`, { track_opens: true, text_only_first_touch: false });
+    return { ok: true };
+}
 
 /** Starts, or resumes, every channel that has someone to send to (or just one). Nothing starts unless all of them can. */
 export async function startOutreach(who: Who, id: string, only?: OutreachChannel): Promise<StartResult> {
@@ -222,11 +289,13 @@ export async function startOutreach(who: Who, id: string, only?: OutreachChannel
         if (!campaigns.some((c) => c.status === "active")) throw new HttpError(409, "Nobody is waiting to be messaged. Add leads first.");
     }
     const warnings: string[] = [];
+    for (const c of live) {
+        const missing = await unwritten(c);
+        if (missing) throw new HttpError(409, missing);
+    }
     const whatsapp = live.find((c) => c.channel === "whatsapp");
     if (whatsapp) {
-        const check = await whatsAppLaunchCheck(ws, whatsapp as any);
-        if (!check.ok) return { ok: false, code: "needs_opt_in", count: check.count, whatsapp_campaign_id: whatsapp.id };
-        warnings.push(...check.warnings);
+        warnings.push(...(await whatsAppLaunchCheck(ws, whatsapp as any)).warnings);
     }
     const email = live.find((c) => c.channel === "email");
     if (email) {
@@ -234,7 +303,7 @@ export async function startOutreach(who: Who, id: string, only?: OutreachChannel
         if (!launched.ok) throw new HttpError(launched.status, `Email can't start yet: ${launched.error}`);
     }
     if (whatsapp) {
-        if (outreach.status === "draft") await holdUntilStartDay(whatsapp.id, outreach.rules.start_day?.whatsapp ?? 1);
+        if (outreach.status === "draft") await holdUntilStartDay(whatsapp as any, outreach.rules.start_day?.whatsapp ?? 1);
         await db.update(`campaigns?id=${eq(whatsapp.id)}&workspace_id=${eq(ws)}`, { status: "active", updated_at: new Date().toISOString() });
     }
     const skipped = campaigns.filter((c) => !waiting.get(c.id));
@@ -275,7 +344,7 @@ export async function addLeads(who: Who, id: string, ids: string[]) {
     for (const c of await campaignsOf(ws, id)) {
         added[c.channel] = await enrolIntoCampaign(ws, c, leadIds);
         if (outreach.status === "draft" || !added[c.channel]!.added) continue;
-        if (c.channel === "whatsapp") await holdUntilStartDay(c.id, outreach.rules.start_day?.whatsapp ?? 1, leadIds);
+        if (c.channel === "whatsapp") await holdUntilStartDay(c as any, outreach.rules.start_day?.whatsapp ?? 1, leadIds);
         // a channel that had finished has work again
         if (outreach.status === "active" && c.status === "completed") await db.update(`campaigns?id=${eq(c.id)}`, { status: "active", updated_at: new Date().toISOString() });
     }
@@ -292,11 +361,17 @@ export async function setLeadPaused(who: Who, id: string, leadId: string, paused
 export async function listOutreaches(workspaceId: string) {
     const rows = await setUp(() => db.get<Outreach[]>(`outreaches?workspace_id=${eq(workspaceId)}&select=*&order=created_at.desc&limit=100`));
     return Promise.all(
-        rows.map(async (o) => ({
-            ...o,
-            leads: await db.count(`outreach_leads?outreach_id=${eq(o.id)}&select=lead_id`),
-            replied: await db.count(`campaign_leads?workspace_id=${eq(workspaceId)}&status=eq.replied&campaign_id=in.(${(await campaignsOf(workspaceId, o.id)).map((c) => c.id).join(",") || "00000000-0000-0000-0000-000000000000"})`),
-        })),
+        rows.map(async (o) => {
+            const campaigns = await campaignsOf(workspaceId, o.id);
+            const shown = shownStatus(o.status, campaigns as any);
+            return {
+                ...o,
+                status: shown.status,
+                paused_channels: shown.paused,
+                leads: await db.count(`outreach_leads?outreach_id=${eq(o.id)}&select=lead_id`),
+                replied: await db.count(`campaign_leads?workspace_id=${eq(workspaceId)}&status=eq.replied&campaign_id=in.(${campaigns.map((c) => c.id).join(",") || "00000000-0000-0000-0000-000000000000"})`),
+            };
+        }),
     );
 }
 
@@ -318,14 +393,44 @@ export async function outreachDetail(workspaceId: string, id: string, page = 0) 
             campaigns.map(async (c) => {
                 const n = (status: string) => db.count(`campaign_leads?campaign_id=${eq(c.id)}&status=${status}`);
                 const [all, waiting, replied, unsubscribed, failed] = await Promise.all([n("not.is.null"), n("in.(pending,queued)"), n("eq.replied"), n("eq.unsubscribed"), n("eq.failed")]);
-                return { id: c.id, channel: c.channel, status: c.status, total: all, waiting, replied, unsubscribed, failed };
+                const steps = await stepsOf(c.id);
+                return {
+                    id: c.id,
+                    channel: c.channel,
+                    status: c.status,
+                    total: all,
+                    waiting,
+                    replied,
+                    unsubscribed,
+                    failed,
+                    missing: missingIn(c.channel, steps),
+                    steps: steps.map((s) => ({
+                        delay_days: s.delay_days ?? 0,
+                        delay_hours: s.delay_hours ?? 0,
+                        title: c.channel === "whatsapp" ? (s.whatsapp_template ?? "") : String(s.variants?.[0]?.subject || ""),
+                    })),
+                };
             }),
         ),
     ]);
     const byId = new Map(leads.map((l) => [l.id, l]));
+    // how many of everyone have no address for a channel, only worked out when somebody is missing from one
+    const without = { email: 0, whatsapp: 0 };
+    if (counts.some((c) => c.total < total)) {
+        const everyone: string[] = [];
+        for (let offset = 0; offset < ENROL_LIMIT; offset += 1000) {
+            const part = await db.get<{ lead_id: string }[]>(`outreach_leads?outreach_id=${eq(id)}&select=lead_id&order=lead_id.asc&limit=1000&offset=${offset}`);
+            everyone.push(...part.map((r) => r.lead_id));
+            if (part.length < 1000) break;
+        }
+        const reach = await addressesOf(workspaceId, everyone);
+        without.email = reach.filter((l) => !l.email).length;
+        without.whatsapp = reach.filter((l) => !l.phone).length;
+    }
+    const shown = shownStatus(outreach.status, counts as any);
     return {
-        outreach,
-        campaigns: counts,
+        outreach: { ...outreach, status: shown.status, paused_channels: shown.paused },
+        campaigns: counts.map((c) => ({ ...c, no_address: without[c.channel as OutreachChannel] })),
         total,
         page,
         page_size: PAGE,
@@ -338,6 +443,8 @@ export async function outreachDetail(workspaceId: string, id: string, page = 0) 
                     name: [lead.first_name, lead.last_name].filter(Boolean).join(" ") || cleanEmail(lead.email) || lead.phone_e164 || "",
                     company: lead.company ?? null,
                     paused: m.paused,
+                    has_email: Boolean(cleanEmail(lead.email)),
+                    has_phone: Boolean(lead.phone_e164),
                     channels: Object.fromEntries(
                         campaigns.map((c) => {
                             const en = enrolments.find((e) => e.campaign_id === c.id && e.lead_id === m.lead_id);
@@ -380,8 +487,6 @@ export async function previewLeads(workspaceId: string, ids: string[]) {
     const screened = await screenLeads(restStore, workspaceId, leads);
     const email = leads.filter((l) => cleanEmail(l.email));
     const phone = leads.filter((l) => l.phone_e164);
-    let noConsent = 0;
-    if (phone.length && (await sendingRules(workspaceId)).requireOptIn) noConsent = (await leadsWithoutOptIn(workspaceId, phone.map((l) => l.id))).size;
     return {
         total: leads.length,
         email: email.length,
@@ -390,6 +495,5 @@ export async function previewLeads(workspaceId: string, ids: string[]) {
         blocked: screened.blocked.size,
         replied: screened.replied.size,
         shared_numbers: screened.sharedPhones.size,
-        no_consent: noConsent,
     };
 }

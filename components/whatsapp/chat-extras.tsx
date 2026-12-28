@@ -2,12 +2,12 @@
 
 import { useRef, useState } from "react";
 import { BookmarkPlus, FileText, Paperclip, StickyNote, Tag, Trash2, X } from "lucide-react";
-import { Button, Field, Input, Modal, Select, Textarea, cx, toast } from "@/components/saas/ui";
+import { Button, Input, Modal, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { OPT_IN_SOURCES, type OptInSource } from "@/lib/whatsapp/opt-in-sources";
 import { ATTACH_ACCEPT, mediaProblem } from "@/lib/whatsapp/media-rules";
 import { ReplyTagPicker, type OpenChatTag } from "@/components/whatsapp/reply-tag";
 
-/** The team tools around a WhatsApp chat: files, notes, labels, who has it, saved replies and consent. */
+/** The team tools around a WhatsApp chat: files, notes, labels, who has it and saved replies. */
 
 export type Inbox = { ready: boolean; me: string | null; members: { id: string; email: string; name: string }[]; saved: { id: string; title: string; body: string }[]; labels: string[] };
 export type ChatFile = { kind: "image" | "video" | "audio" | "document"; url: string; name: string | null };
@@ -59,7 +59,7 @@ export function NoteBubble({ note, onDeleted }: { note: ChatNote; onDeleted: () 
     );
 }
 
-/** The row under a chat's name: its reply tag, who has it, its labels, and whether they agreed to messages. */
+/** The row under a chat's name: its reply tag, who has it, its labels, and any record that they agreed to messages. */
 export function ChatBar({
     contact,
     inbox,
@@ -80,8 +80,8 @@ export function ChatBar({
     clickedAt: string | null;
     onChanged: () => void;
 }) {
-    const [dialog, setDialog] = useState<"labels" | "consent" | null>(null);
-    if (!inbox.ready && optIn === null && !clickedAt && !replyTag?.tag) return null;
+    const [dialog, setDialog] = useState<"labels" | null>(null);
+    if (!inbox.ready && !optIn && !clickedAt && !replyTag?.tag) return null;
     return (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2 text-[12px] text-fg-3" style={{ borderColor: "var(--line)" }}>
             {replyTag && <ReplyTagPicker contact={contact} value={replyTag} onChanged={onChanged} />}
@@ -107,21 +107,12 @@ export function ChatBar({
                 </>
             )}
             {clickedAt && <span>Opened your link</span>}
-            {optIn !== null && (
-                <span className="ml-auto">
-                    {optIn ? (
-                        <span title={[optIn.note, optIn.recorded_by_email].filter(Boolean).join(" · ") || undefined}>
-                            Agreed to messages: {(OPT_IN_SOURCES[optIn.source as OptInSource] ?? optIn.source).toLowerCase()}
-                        </span>
-                    ) : (
-                        <button type="button" className="underline hover:text-fg" onClick={() => setDialog("consent")}>
-                            No record they agreed to messages. Add it
-                        </button>
-                    )}
+            {optIn && (
+                <span className="ml-auto" title={[optIn.note, optIn.recorded_by_email].filter(Boolean).join(" · ") || undefined}>
+                    Agreed to messages: {(OPT_IN_SOURCES[optIn.source as OptInSource] ?? optIn.source).toLowerCase()}
                 </span>
             )}
             {dialog === "labels" && <LabelsDialog contact={contact} labels={labels} known={inbox.labels} onClose={() => setDialog(null)} onDone={() => (setDialog(null), onChanged())} />}
-            {dialog === "consent" && <ConsentDialog contact={contact} onClose={() => setDialog(null)} onDone={() => (setDialog(null), onChanged())} />}
         </div>
     );
 }
@@ -163,50 +154,6 @@ function LabelsDialog({ contact, labels, known, onClose, onDone }: { contact: st
                     </div>
                 )}
             </div>
-        </Modal>
-    );
-}
-
-export function ConsentFields({ source, note, onSource, onNote }: { source: string; note: string; onSource: (v: string) => void; onNote: (v: string) => void }) {
-    return (
-        <div className="space-y-3">
-            <Field label="How did they agree to get WhatsApp messages from you?">
-                <Select value={source} onChange={(e) => onSource(e.target.value)} options={[{ value: "", label: "Choose one" }, ...Object.entries(OPT_IN_SOURCES).map(([value, label]) => ({ value, label }))]} aria-label="How they agreed" />
-            </Field>
-            <Field label="Note (optional)">
-                <Input value={note} maxLength={300} placeholder="For example: website enquiry form, November" onChange={(e) => onNote(e.target.value)} />
-            </Field>
-        </div>
-    );
-}
-
-function ConsentDialog({ contact, onClose, onDone }: { contact: string; onClose: () => void; onDone: () => void }) {
-    const [source, setSource] = useState("");
-    const [note, setNote] = useState("");
-    const [busy, setBusy] = useState(false);
-    return (
-        <Modal
-            open
-            onClose={onClose}
-            width={460}
-            title="Record that they agreed"
-            description="WhatsApp asks you to have their permission before you message them first. Record only what really happened."
-            footer={
-                <Button
-                    size="sm"
-                    variant="primary"
-                    loading={busy}
-                    disabled={!source}
-                    onClick={() => {
-                        setBusy(true);
-                        send("/api/whatsapp/opt-ins", { contact, source, note: note.trim() || undefined }).then(onDone, (e) => (setBusy(false), fail("Couldn't save it")(e)));
-                    }}
-                >
-                    Save record
-                </Button>
-            }
-        >
-            <ConsentFields source={source} note={note} onSource={setSource} onNote={setNote} />
         </Modal>
     );
 }

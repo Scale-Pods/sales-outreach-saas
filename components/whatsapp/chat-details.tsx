@@ -99,7 +99,7 @@ export function ChatDetails({ person, inbox, onClose }: { person: ChatPerson; in
                 <Fact label="Labels" value={person.labels.join(", ")} />
                 <Fact
                     label="Agreed to messages"
-                    value={person.opt_in ? `${(OPT_IN_SOURCES[person.opt_in.source as OptInSource] ?? person.opt_in.source).toLowerCase()}, ${day(person.opt_in.opted_in_at)}` : person.opt_in === false ? "No record" : null}
+                    value={person.opt_in ? `${(OPT_IN_SOURCES[person.opt_in.source as OptInSource] ?? person.opt_in.source).toLowerCase()}, ${day(person.opt_in.opted_in_at)}` : null}
                 />
                 <Fact label="Opened your link" value={person.clicked_at ? day(person.clicked_at) : null} />
             </Part>
