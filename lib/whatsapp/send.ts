@@ -62,6 +62,26 @@ export async function isPhoneOptedOut(workspaceId: string, contactE164: string):
     return !!rows[0] && !rows[0].resubscribed_at;
 }
 
+/**
+ * Marks their message read and shows "typing…" on their phone. Meta takes it away when our reply
+ * arrives, or by itself after 25 seconds, so a reply that never comes can't leave it hanging. Call it
+ * only when a reply is about to be written. Never throws: the reply matters, the dots don't.
+ */
+export async function showTyping(workspaceId: string, contact: string, wamid: string, connectionId?: string | null): Promise<boolean> {
+    try {
+        const sender = await resolveSender(workspaceId, { connectionId, contact });
+        if (!sender.ok) return false;
+        await graph(`${encodeURIComponent(sender.sender.phoneNumberId)}/messages`, sender.sender.token, {
+            method: "POST",
+            body: { messaging_product: "whatsapp", status: "read", message_id: wamid, typing_indicator: { type: "text" } },
+        });
+        return true;
+    } catch (e: any) {
+        console.error("[whatsapp/send] typing indicator:", redactSecrets(e?.message));
+        return false;
+    }
+}
+
 type TemplateInfo = {
     /** Meta's layout, when it's stored: the send is then built from it */
     shape: MetaTemplateShape | null;

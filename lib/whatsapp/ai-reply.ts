@@ -22,7 +22,7 @@ import { computeWhatsAppWindow } from "./inbound";
 import { aiLimits, refusalOf, takeAiTurn } from "./ai-limits";
 import { isOutOfCredits } from "@/lib/credits/charge";
 import { leadFacts } from "./variables";
-import { isPhoneOptedOut, lastInboundAt, sendWhatsApp } from "./send";
+import { isPhoneOptedOut, lastInboundAt, sendWhatsApp, showTyping } from "./send";
 import { activeHold, setHold } from "./holds";
 import { pickTrigger } from "./triggers";
 import type { ReplySort } from "./replies";
@@ -211,6 +211,8 @@ export async function composeReply(input: {
     trigger: ReplyTrigger | null;
     lead: LeadCard;
     feature: "whatsapp.reply" | "whatsapp.test_chat";
+    /** gives up on a model that doesn't answer */
+    signal?: AbortSignal;
 }): Promise<Composed> {
     const { setup: s, history, trigger, lead } = input;
     const latest = [...history].reverse().find((h) => h.direction === "inbound")?.body || "";
@@ -224,7 +226,7 @@ export async function composeReply(input: {
     });
     const messages: RoutedChatMessage[] = [{ role: "system", content: systemPrompt(s, trigger, knowledge.text, lead.firstName, lead.text) }, ...historyForAi(history)];
     try {
-        const turn = await runRoutedAgentTurn({ selection: modelFor(s.config), messages, tools: [], maxTokens: replyTokens(s.config), workspaceId: input.workspaceId, feature: input.feature, charge: true });
+        const turn = await runRoutedAgentTurn({ selection: modelFor(s.config), messages, tools: [], maxTokens: replyTokens(s.config), signal: input.signal, workspaceId: input.workspaceId, feature: input.feature, charge: true });
         const refused = refusalOf(turn);
         if (refused) return { ok: false, error: refused };
         const whole = String(turn.text || "").trim();
@@ -245,7 +247,7 @@ async function profileName(workspaceId: string, contact: string): Promise<string
 }
 
 /** A reply to the contact's latest message, for a person to edit and send. Sends nothing. */
-export async function draftWhatsAppReply(workspaceId: string, contact: string, setup?: WhatsAppAiSetup, picked?: ReplyTrigger | null): Promise<DraftResult> {
+export async function draftWhatsAppReply(workspaceId: string, contact: string, setup?: WhatsAppAiSetup, picked?: ReplyTrigger | null, signal?: AbortSignal): Promise<DraftResult> {
     const s = setup ?? (await loadAiSetup(workspaceId));
     const history = await conversation(workspaceId, contact);
     const lastIn = [...history].reverse().find((h) => h.direction === "inbound");
@@ -254,7 +256,7 @@ export async function draftWhatsAppReply(workspaceId: string, contact: string, s
     const trigger = picked !== undefined ? picked : (await pickTrigger(lastIn.body || "", s.config.triggers, { useClassifier: false })).trigger;
     const lead = await leadCard(workspaceId, contact, [...history].reverse().find((h) => h.lead_id)?.lead_id);
     if (!lead.firstName && /\{\{first_name\}\}/.test(`${s.config.systemPrompt} ${trigger?.prompt ?? ""}`)) lead.firstName = await profileName(workspaceId, contact);
-    const out = await composeReply({ workspaceId, setup: s, history, trigger, lead, feature: "whatsapp.reply" });
+    const out = await composeReply({ workspaceId, setup: s, history, trigger, lead, feature: "whatsapp.reply", signal });
     return out.ok ? { ok: true, text: out.text, trigger: trigger?.id ?? null } : out;
 }
 
@@ -291,6 +293,10 @@ export async function planReply(config: AiConfig, inboundText: string, ctx: { wo
     return { kind: "write", trigger, asDraft };
 }
 
+/** Messages the AI answers: typed ones, and a tap on a reply button or list row. */
+const WRITTEN = new Set(["text", "button", "interactive"]);
+const MODEL_WAIT_MS = 20_000;
+
 type Inbound = { id: string; body: string | null; created_at: string; message_type: string | null };
 
 /** What they sent lately, in the order it reached us (WhatsApp's own times are whole seconds). */
@@ -320,7 +326,7 @@ async function newerMessageWaiting(workspaceId: string, contact: string, message
     const mine = rows.find((r) => r.id === messageId);
     if (!mine) return false;
     for (const r of rows) {
-        if (r.message_type !== "text" || !r.body || !arrivedBefore(mine, r) || isAck(r.body) || overAndOver(r, rows)) continue;
+        if (!WRITTEN.has(r.message_type || "") || !r.body || !arrivedBefore(mine, r) || isAck(r.body) || overAndOver(r, rows)) continue;
         const { trigger } = await pickTrigger(r.body, triggers, { useClassifier: false });
         if (trigger && (trigger.action === "draft" || AUTO_ACTIONS.has(trigger.action))) return true;
     }
@@ -359,7 +365,8 @@ const HANDOFF_DAYS = 7;
  * Before a reply is written: a short wait so several messages get one answer, business hours, the
  * per-contact cap for 24 hours, opt-out, the window, credits and the daily ceilings (ai-limits.ts).
  */
-export async function maybeAutoReply(workspaceId: string, contact: string, inboundText: string, leadId: string | null, inboundMessageId: string | null = null, sort: ReplySort | null = null, opts: { classify?: boolean } = {}): Promise<AutoReplyOutcome> {
+export async function maybeAutoReply(workspaceId: string, contact: string, inboundText: string, leadId: string | null, inboundMessageId: string | null = null, sort: ReplySort | null = null, opts: { classify?: boolean; /** their message and our number, to show "typing…" while the reply is written */ typing?: { wamid: string; connectionId: string | null } } = {}): Promise<AutoReplyOutcome> {
+    const startedAt = new Date().toISOString();
     if (await activeHold(workspaceId, contact)) return { sent: false, reason: "person_handling" };
     const setup = await loadAiSetup(workspaceId);
     const { config } = setup;
@@ -408,8 +415,11 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
     if (!(await takeAiTurn(workspaceId, "person", contact)).ok) return handOff("this person reached the daily limit of AI replies", name);
     if (!(await takeAiTurn(workspaceId, "replies")).ok) return { sent: false, reason: "daily_limit", needsPerson: "unanswered", trigger: name };
 
-    const draft = await draftWhatsAppReply(workspaceId, contact, setup, trigger);
-    if (!draft.ok) return { sent: false, reason: "draft_failed", trigger: name };
+    // only when the reply is about to go by itself: a draft or a later send must not look like typing
+    const sendsNow = !asDraft && !(trigger.delayMinutes && trigger.delayMinutes > 0) && withinHours(config);
+    if (sendsNow && opts.typing) await showTyping(workspaceId, contact, opts.typing.wamid, opts.typing.connectionId);
+    const draft = await draftWhatsAppReply(workspaceId, contact, setup, trigger, AbortSignal.timeout(MODEL_WAIT_MS));
+    if (!draft.ok) return { sent: false, reason: "draft_failed", needsPerson: "unanswered", trigger: name };
     const meta = { id: trigger.id, name, action: trigger.action };
     // they wrote again while the reply was being written: that message gets the answer
     if (await superseded()) return { sent: false, reason: "newer_message", trigger: name };
@@ -428,6 +438,14 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
         const saved = await saveDraft({ workspaceId, contact, leadId, inboundMessageId, trigger: meta, body: draft.text, sendAt: new Date(Date.now() + delay * 60_000).toISOString() });
         return { sent: false, reason: saved ? "scheduled" : "draft_not_saved", trigger: name };
     }
+    // someone on the team may have taken the chat, or answered, while the reply was being written
+    const [held, answered] = await Promise.all([
+        activeHold(workspaceId, contact),
+        db
+            .get<{ id: string }[]>(`channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&campaign_id=is.null&meta->>ai=is.null&sent_at=gte.${encodeURIComponent(startedAt)}&select=id&limit=1`)
+            .catch(() => []),
+    ]);
+    if (held || answered.length) return { sent: false, reason: "person_handling", trigger: name };
     const res = await sendWhatsApp({
         workspaceId,
         to: contact,
@@ -436,7 +454,7 @@ export async function maybeAutoReply(workspaceId: string, contact: string, inbou
         meta: { ai: true, trigger: trigger.id },
         prechecked: { optedOut: false, windowOpen: true },
     });
-    return { sent: res.ok, reason: res.ok ? "sent" : `send_failed:${res.code}`, trigger: name };
+    return res.ok ? { sent: true, reason: "sent", trigger: name } : { sent: false, reason: `send_failed:${res.code}`, needsPerson: "unanswered", trigger: name };
 }
 
 /** How the AI treats new messages in this workspace: off (not set up), approval (drafts only) or auto (sends). */
