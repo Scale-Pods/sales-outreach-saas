@@ -2,6 +2,8 @@
  * Saves a teammate's correction of a chat's reply tag and moves the lead's CRM status to match.
  * Sends nothing to the customer and calls no model.
  */
+import { dealFromReply } from "@/lib/crm/auto-deal";
+import { restStore } from "@/lib/outreach/store";
 import { db, eq } from "@/lib/supabase/admin";
 import { dispatchWebhookEvent } from "@/lib/email/supabase-webhooks";
 import { HttpError } from "@/lib/platform/api";
@@ -85,6 +87,8 @@ export async function setReplyTag(input: { workspaceId: string; contact: string;
         // a deal only ever moves forward, as it does when a reply comes in
         const forward = after.tag === "interested" || after.tag === "meeting_booked" ? after.tag : null;
         if (leadId && forward) await advanceDeals(workspaceId, leadId, forward);
+        // a teammate marking the reply interested counts the same as the reply saying so
+        if (tag && forward) await dealFromReply(restStore, { workspaceId, channel: "whatsapp", status: forward, leadId, phone: contact, campaignLeadId: enrolment?.id });
     } catch (e) {
         console.error("[whatsapp/reply-tags] CRM update failed:", e instanceof Error ? e.message : e);
         saved.crm_failed = true;

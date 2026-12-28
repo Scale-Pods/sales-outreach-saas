@@ -9,6 +9,9 @@ import { evaluateAndEnrollSubsequences } from '@/lib/email/subsequences';
 import { enforceCampaignAutoSuppression } from '@/lib/email/reply-suppression';
 import { inputError } from '@/lib/validation/input';
 
+import { dealFromReply, isReplyStage } from '@/lib/crm/auto-deal';
+import { clientStore } from '@/lib/outreach/store';
+
 export const dynamic = 'force-dynamic';
 
 const VALID_CRM_STATUSES = [
@@ -390,6 +393,19 @@ export async function PATCH(
             isUnsubscribeIntent: crmStatus === 'unsubscribe',
             isAutoReplyProb: 0,
             nowIso,
+          });
+        }
+
+        // a teammate marking the reply interested counts the same as the reply saying so
+        if (isReplyStage(crmStatus)) {
+          await dealFromReply(clientStore(admin), {
+            workspaceId: workspace.id,
+            channel: 'email',
+            status: crmStatus,
+            leadId: updatedCl.lead_id,
+            email: resolvedEmail,
+            campaignLeadId: updatedCl.id,
+            threadKey,
           });
         }
 

@@ -45,6 +45,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/dashboard/whatsapp/settings': 'Open WhatsApp Settings',
   '/dashboard/credentials': 'Open Credentials',
   '/dashboard/billing': 'Open Billing',
+  '/dashboard/crm': 'Open Sales CRM',
   '/dashboard/settings': 'Open Settings',
 };
 

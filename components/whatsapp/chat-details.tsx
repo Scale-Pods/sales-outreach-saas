@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
+import Link from "next/link";
+import { Briefcase, X } from "lucide-react";
+import { crmContactHref } from "@/lib/crm/shared";
 import type { Inbox, OptInInfo } from "@/components/whatsapp/chat-extras";
 import type { ChatCampaign } from "@/lib/whatsapp/chat-list-data";
 import { OPT_IN_SOURCES, type OptInSource } from "@/lib/whatsapp/opt-in-sources";
@@ -10,7 +12,7 @@ import { OPT_IN_SOURCES, type OptInSource } from "@/lib/whatsapp/opt-in-sources"
 
 export type ChatPerson = {
     contact: string;
-    lead: { first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; whatsapp_status: string | null } | null;
+    lead: { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; whatsapp_status: string | null } | null;
     campaigns: ChatCampaign[];
     stats: { inbound: number; outbound: number };
     assigned_to: string | null;
@@ -62,6 +64,9 @@ export function ChatDetails({ person, inbox, onClose }: { person: ChatPerson; in
                         <Fact label="Job" value={lead.job_title} />
                         <Fact label="E-mail" value={lead.email} />
                         <Fact label="WhatsApp" value={lead.whatsapp_status === "not_on_whatsapp" ? "Number looks unused" : null} />
+                        <Link href={crmContactHref(lead.id)} className="mt-1.5 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-brand hover:underline">
+                            <Briefcase size={13} /> Open in Sales CRM
+                        </Link>
                     </>
                 ) : (
                     <>

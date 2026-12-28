@@ -330,7 +330,7 @@ Apple Mail and some security scanners open emails automatically. ScalePods filte
     content_md: `## 4-Pane Unibox & Sales CRM
 
 - Open **Unibox** (\`/dashboard/email?tab=unibox\`) to read sanitized prospect threads, assign conversations to team members, update CRM stages, and log private **Internal Team Notes** (never sent externally).
-- Open **Sales CRM** (\`/dashboard/email?tab=crm\`) to manage deals across pipeline stages.
+- Open **Sales CRM** (\`/dashboard/crm\`) to manage deals from email and WhatsApp across pipeline stages.
 
 ## AI Reply Agents (\`/dashboard/email?tab=agents\`)
 

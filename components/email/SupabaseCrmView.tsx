@@ -33,7 +33,9 @@ import {
   Download,
   Ban,
   Megaphone,
+  Phone,
 } from 'lucide-react';
+import { FaWhatsapp } from 'react-icons/fa';
 
 import { ConfirmDialog, CardGridSkeleton, TableSkeleton, PlanFeatureGateCard, Checkbox, InfoHoverCard } from '@/components/email/ui';
 import { ContactDrawer } from '@/components/email/ContactDrawer';
@@ -42,6 +44,10 @@ import { weightedForecastExplanation, MAX_DEAL_VALUE_CENTS, resolveWinChances, t
 import { MAX } from '@/lib/validation/limits';
 import { FieldSelect } from '@/components/email/ui/FieldSelect';
 import { DateField } from '@/components/whatsapp/date-field';
+import { Switch } from '@/components/ui/switch';
+import { ChannelBadge, WhatsAppMessage } from '@/components/crm/channel-parts';
+import { contactLabel, dealTitle, emailThreadHref, matchesContact, whatsappChatHref, type DealChannel } from '@/lib/crm/shared';
+import type { CrmWhatsAppMessage } from '@/lib/crm/server';
 
 interface CrmDeal {
   id: string;
@@ -53,6 +59,8 @@ interface CrmDeal {
   company: string | null;
   contact_name: string | null;
   contact_email: string | null;
+  contact_phone?: string | null;
+  channel?: DealChannel | null;
   stage: string;
   value_cents: number;
   currency: string;
@@ -69,6 +77,7 @@ interface CrmTask {
   deal_id: string;
   deal_title?: string;
   contact_email?: string | null;
+  contact_phone?: string | null;
   title: string;
   due_at: string | null;
   completed: boolean;
@@ -96,7 +105,9 @@ interface CrmMessage {
 
 interface CrmLeadRow {
   id: string;
-  email: string;
+  email: string | null;
+  campaign_names?: string[];
+  channels?: DealChannel[];
   first_name: string | null;
   last_name: string | null;
   company: string | null;
@@ -219,7 +230,7 @@ function QuickDealValue({
   );
 }
 
-export function SupabaseCrmView() {
+export function SupabaseCrmView({ openLeadId = null, openDealId = null }: { openLeadId?: string | null; openDealId?: string | null } = {}) {
   const [crmSubTab, setCrmSubTab] = useState<'opportunities' | 'tasks' | 'leads'>('opportunities');
   const [deals, setDeals] = useState<CrmDeal[]>([]);
   const [allTasks, setAllTasks] = useState<CrmTask[]>([]);
@@ -277,6 +288,17 @@ export function SupabaseCrmView() {
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'highest_value' | 'lowest_value'>('newest');
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
   const [dealCampaignFilter, setDealCampaignFilter] = useState<string>('all');
+  const [channelFilter, setChannelFilter] = useState<string>('all');
+  // whether an interested reply opens a deal by itself (needs 20270124_shared_crm.sql)
+  const [autoDeals, setAutoDeals] = useState<{ on: boolean; available: boolean; canEdit: boolean; saving: boolean } | null>(null);
+  useEffect(() => {
+    fetch('/api/email/crm/settings', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success) setAutoDeals({ on: d.auto_deals, available: d.available, canEdit: d.can_edit, saving: false });
+      })
+      .catch(() => {});
+  }, []);
   const [campaignOptions, setCampaignOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
@@ -289,6 +311,7 @@ export function SupabaseCrmView() {
   const [newCompany, setNewCompany] = useState('');
   const [newContactName, setNewContactName] = useState('');
   const [newContactEmail, setNewContactEmail] = useState('');
+  const [newContactPhone, setNewContactPhone] = useState('');
   const [newStage, setNewStage] = useState('interested');
   const [newValueDollars, setNewValueDollars] = useState('2500');
   const [newCloseDate, setNewCloseDate] = useState('');
@@ -303,12 +326,13 @@ export function SupabaseCrmView() {
       const raw = sessionStorage.getItem(CRM_DEAL_DRAFT_KEY);
       if (!raw) return;
       const saved = JSON.parse(raw);
-      if (saved && saved.open && (saved.title || saved.company || saved.contactName || saved.contactEmail)) {
+      if (saved && saved.open && (saved.title || saved.company || saved.contactName || saved.contactEmail || saved.contactPhone)) {
         setNewModalOpen(true);
         if (typeof saved.title === 'string') setNewTitle(saved.title);
         if (typeof saved.company === 'string') setNewCompany(saved.company);
         if (typeof saved.contactName === 'string') setNewContactName(saved.contactName);
         if (typeof saved.contactEmail === 'string') setNewContactEmail(saved.contactEmail);
+        if (typeof saved.contactPhone === 'string') setNewContactPhone(saved.contactPhone);
         if (typeof saved.stage === 'string') setNewStage(saved.stage);
         if (typeof saved.valueDollars === 'string') setNewValueDollars(saved.valueDollars);
         if (typeof saved.closeDate === 'string') setNewCloseDate(saved.closeDate);
@@ -328,6 +352,7 @@ export function SupabaseCrmView() {
             company: newCompany,
             contactName: newContactName,
             contactEmail: newContactEmail,
+            contactPhone: newContactPhone,
             stage: newStage,
             valueDollars: newValueDollars,
             closeDate: newCloseDate,
@@ -335,7 +360,7 @@ export function SupabaseCrmView() {
         );
       }
     } catch {}
-  }, [newModalOpen, newTitle, newCompany, newContactName, newContactEmail, newStage, newValueDollars, newCloseDate]);
+  }, [newModalOpen, newTitle, newCompany, newContactName, newContactEmail, newContactPhone, newStage, newValueDollars, newCloseDate]);
 
   // 360 Lead & Deal Modal
   const [activeDealId, setActiveDealId] = useState<string | null>(null);
@@ -343,8 +368,10 @@ export function SupabaseCrmView() {
   const [dealTasks, setDealTasks] = useState<CrmTask[]>([]);
   const [dealActivities, setDealActivities] = useState<CrmActivity[]>([]);
   const [dealMessages, setDealMessages] = useState<CrmMessage[]>([]);
+  const [dealWhatsApp, setDealWhatsApp] = useState<CrmWhatsAppMessage[]>([]);
+  const [dealLinks, setDealLinks] = useState<{ whatsapp: string | null; thread: string | null }>({ whatsapp: null, thread: null });
   const [companyPeople, setCompanyPeople] = useState<CompanyPerson[]>([]);
-  const [modalTimelineTab, setModalTimelineTab] = useState<'all' | 'emails' | 'tasks' | 'notes'>('all');
+  const [modalTimelineTab, setModalTimelineTab] = useState<'all' | 'messages' | 'tasks' | 'notes'>('all');
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskDue, setNewTaskDue] = useState('');
@@ -370,6 +397,7 @@ export function SupabaseCrmView() {
       if (sortBy !== 'newest') params.set('sort', sortBy);
       if (ownerFilter !== 'all') params.set('owner', ownerFilter);
       if (dealCampaignFilter !== 'all') params.set('campaign', dealCampaignFilter);
+      if (channelFilter !== 'all') params.set('channel', channelFilter);
 
       const url = `/api/email/crm/deals?${params.toString()}`;
       if (force) {
@@ -395,7 +423,7 @@ export function SupabaseCrmView() {
     } finally {
       setLoading(false);
     }
-  }, [search, stageFilter, sortBy, ownerFilter, dealCampaignFilter]);
+  }, [search, stageFilter, sortBy, ownerFilter, dealCampaignFilter, channelFilter]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -423,6 +451,8 @@ export function SupabaseCrmView() {
         setDealTasks(data.tasks || []);
         setDealActivities(data.activities || []);
         setDealMessages(data.messages || []);
+        setDealWhatsApp(data.whatsapp || []);
+        setDealLinks({ whatsapp: data.whatsapp_contact || null, thread: data.email_thread_key || null });
         setCompanyPeople(data.company_people || []);
       }
     } catch (err) {
@@ -432,47 +462,35 @@ export function SupabaseCrmView() {
     }
   }, []);
 
-  const handleOpenOrCreateLeadDeal = async (lead: CrmLeadRow) => {
-    const existing = deals.find(
-      (d) =>
-        d.lead_id === lead.id ||
-        (d.contact_email && d.contact_email.toLowerCase() === lead.email.toLowerCase())
-    );
-    if (existing) {
-      loadDealDetail(existing.id);
-      return;
-    }
+  // a link from a chat or an old address opens the contact or the deal it names
+  useEffect(() => {
+    if (openLeadId) setActiveContactLeadId(openLeadId);
+  }, [openLeadId]);
+  useEffect(() => {
+    if (openDealId) loadDealDetail(openDealId);
+  }, [openDealId, loadDealDetail]);
 
-    const fullName = [lead.first_name, lead.last_name].filter(Boolean).join(' ').trim();
-    const title = lead.company
-      ? `${lead.company}${fullName ? ` — ${fullName}` : ''}`
-      : fullName || lead.email;
-    const validStage = PIPELINE_STAGES.some((s) => s.id === lead.crm_status)
-      ? lead.crm_status
-      : 'interested';
-
+  const saveAutoDeals = async (on: boolean) => {
+    const before = autoDeals;
+    if (!before) return;
+    setAutoDeals({ ...before, on, saving: true });
     try {
-      const res = await fetch('/api/email/crm/deals', {
-        method: 'POST',
+      const res = await fetch('/api/email/crm/settings', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lead_id: lead.id,
-          campaign_lead_id: lead.campaign_lead_id,
-          title,
-          company: lead.company,
-          contact_name: fullName || null,
-          contact_email: lead.email,
-          stage: validStage,
-          value_dollars: 0,
-        }),
+        body: JSON.stringify({ auto_deals: on }),
       });
-      const data = await res.json();
-      if (res.ok && data.success && data.deal?.id) {
-        fetchDeals(undefined, true);
-        loadDealDetail(data.deal.id);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setAutoDeals(before);
+        showToast('error', data.error || 'Could not save the setting');
+        return;
       }
+      setAutoDeals({ ...before, on, saving: false });
+      showToast('success', on ? 'Interested replies now create deals' : 'Interested replies no longer create deals');
     } catch {
-      showToast('error', 'Failed opening lead record');
+      setAutoDeals(before);
+      showToast('error', 'Network error saving the setting');
     }
   };
 
@@ -571,6 +589,7 @@ export function SupabaseCrmView() {
           company: newCompany.trim() || null,
           contact_name: newContactName.trim() || null,
           contact_email: newContactEmail.trim() || null,
+          contact_phone: newContactPhone.trim() || null,
           stage: newStage,
           value_dollars: Number(newValueDollars || 0),
           expected_close_date: newCloseDate || null,
@@ -586,6 +605,7 @@ export function SupabaseCrmView() {
         setNewCompany('');
         setNewContactName('');
         setNewContactEmail('');
+        setNewContactPhone('');
         setNewValueDollars('2500');
         setNewCloseDate('');
         showToast('success', 'Deal created');
@@ -783,9 +803,7 @@ export function SupabaseCrmView() {
   }, [deals]);
 
   const uniqueCampaignNames = useMemo(() => {
-    return Array.from(
-      new Set(crmLeads.map((l) => l.campaign_name).filter(Boolean) as string[])
-    ).sort();
+    return Array.from(new Set(crmLeads.flatMap((l) => l.campaign_names || []))).sort();
   }, [crmLeads]);
 
   const filteredLeads = useMemo(() => {
@@ -794,7 +812,8 @@ export function SupabaseCrmView() {
       if (stageFilter !== 'all' && l.crm_status !== stageFilter) return false;
       if (leadEspFilter !== 'all' && l.esp_type !== leadEspFilter) return false;
       if (leadVerifyFilter !== 'all' && l.verification_status !== leadVerifyFilter) return false;
-      if (leadCampaignFilter !== 'all' && l.campaign_name !== leadCampaignFilter) return false;
+      if (leadCampaignFilter !== 'all' && !(l.campaign_names || []).includes(leadCampaignFilter)) return false;
+      if (channelFilter !== 'all' && (channelFilter === 'none' ? (l.channels || []).length > 0 : !(l.channels || []).includes(channelFilter as DealChannel))) return false;
 
       if (leadSmartView === 'replied_hot' && !['interested', 'meeting_booked', 'meeting_completed', 'proposal_sent', 'won'].includes(l.crm_status)) {
         return false;
@@ -812,15 +831,9 @@ export function SupabaseCrmView() {
         return false;
       }
 
-      if (!q) return true;
-      return (
-        l.email.toLowerCase().includes(q) ||
-        (l.first_name || '').toLowerCase().includes(q) ||
-        (l.last_name || '').toLowerCase().includes(q) ||
-        (l.company || '').toLowerCase().includes(q)
-      );
+      return matchesContact(l, q);
     });
-  }, [crmLeads, search, stageFilter, leadEspFilter, leadVerifyFilter, leadCampaignFilter, leadSmartView]);
+  }, [crmLeads, search, stageFilter, leadEspFilter, leadVerifyFilter, leadCampaignFilter, leadSmartView, channelFilter]);
 
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -846,7 +859,8 @@ export function SupabaseCrmView() {
       return (
         t.title.toLowerCase().includes(q) ||
         (t.deal_title || '').toLowerCase().includes(q) ||
-        (t.contact_email || '').toLowerCase().includes(q)
+        (t.contact_email || '').toLowerCase().includes(q) ||
+        matchesContact({ contact_phone: t.contact_phone }, q)
       );
     });
   }, [allTasks, search, taskQueueFilter]);
@@ -888,9 +902,9 @@ export function SupabaseCrmView() {
   const handleExportSelectedCsv = () => {
     const selectedRows = crmLeads.filter((l) => selectedLeadIds.includes(l.id));
     if (selectedRows.length === 0) return;
-    const header = ['Email', 'First Name', 'Last Name', 'Company', 'Job Title', 'Verification', 'CRM Stage', 'Campaign'].join(',');
+    const header = ['Email', 'Phone', 'First Name', 'Last Name', 'Company', 'Job Title', 'Verification', 'CRM Stage', 'Campaign'].join(',');
     const rows = selectedRows.map((l) =>
-      [l.email, l.first_name, l.last_name, l.company, l.job_title, l.verification_status, l.crm_status, l.campaign_name]
+      [l.email, l.phone, l.first_name, l.last_name, l.company, l.job_title, l.verification_status, l.crm_status, l.campaign_name]
         .map(escapeCsvCell)
         .join(',')
     );
@@ -1109,7 +1123,7 @@ export function SupabaseCrmView() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search deals, contacts, companies..."
+              placeholder="Search name, company, email or phone..."
               className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand/50"
             />
           </div>
@@ -1130,6 +1144,22 @@ export function SupabaseCrmView() {
               ))}
             </FieldSelect>
           </div>
+
+          {crmSubTab !== 'tasks' && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg-2 max-w-[170px] min-w-0">
+              <FieldSelect
+                value={channelFilter}
+                onChange={(e) => setChannelFilter(e.target.value)}
+                aria-label="Filter by channel"
+                className="min-w-0 flex-1 bg-transparent text-xs text-fg focus:outline-none cursor-pointer truncate pr-4"
+              >
+                <option value="all">All channels</option>
+                <option value="email">Email</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="none">{crmSubTab === 'leads' ? 'No campaign' : 'Added by hand'}</option>
+              </FieldSelect>
+            </div>
+          )}
 
           {crmSubTab === 'opportunities' && (
             <>
@@ -1233,6 +1263,20 @@ export function SupabaseCrmView() {
         </div>
       </div>
 
+      {autoDeals && crmSubTab === 'opportunities' && (
+        <label className="flex flex-wrap items-center gap-2 text-xs text-fg-2">
+          <Switch
+            checked={autoDeals.on}
+            disabled={!autoDeals.canEdit || autoDeals.saving}
+            onCheckedChange={saveAutoDeals}
+            aria-label="Create a deal when someone replies interested"
+          />
+          <span>Create a deal when someone replies interested, on email or WhatsApp</span>
+          {!autoDeals.available && <span className="text-fg-3">Off until a database update is run.</span>}
+          {autoDeals.available && !autoDeals.canEdit && <span className="text-fg-3">Only owners and admins can change this.</span>}
+        </label>
+      )}
+
       {/* TAB 1: OPPORTUNITIES */}
       {crmSubTab === 'opportunities' && (
         loading && deals.length === 0 ? (
@@ -1281,7 +1325,7 @@ export function SupabaseCrmView() {
                           draggable
                           onDragStart={() => setDraggedDealId(deal.id)}
                           onClick={() => loadDealDetail(deal.id)}
-                          title={[deal.contact_email, deal.notes].filter(Boolean).join(' · ') || deal.title}
+                          title={[deal.contact_email || deal.contact_phone, deal.notes].filter(Boolean).join(' · ') || deal.title}
                           className="group relative p-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-tint/[0.07] hover:border-brand/40 cursor-pointer transition-all space-y-2"
                         >
                           <div className="flex items-start justify-between gap-1.5">
@@ -1300,6 +1344,7 @@ export function SupabaseCrmView() {
                               {[deal.contact_name, deal.company].filter(Boolean).join(' · ')}
                             </div>
                           )}
+                          {deal.channel && <ChannelBadge channel={deal.channel} />}
                           <div className="flex items-center justify-between pt-1 border-t border-tint/[0.05] text-[11px]">
                             <QuickDealValue
                               valueCents={Number(deal.value_cents || 0)}
@@ -1336,6 +1381,7 @@ export function SupabaseCrmView() {
                 <tr className="border-b border-tint/[0.08] text-[11.5px] r text-fg-3">
                   <th className="py-3 px-4">Deal</th>
                   <th className="py-3 px-4">Contact</th>
+                  <th className="py-3 px-4">Channel</th>
                   <th className="py-3 px-4">Stage</th>
                   <th className="py-3 px-4">Value</th>
                   <th className="py-3 px-4">Tasks</th>
@@ -1355,8 +1401,9 @@ export function SupabaseCrmView() {
                     </td>
                     <td className="py-3 px-4 text-fg-2">
                       <div>{deal.contact_name || '—'}</div>
-                      <div className="text-[11px] text-fg-3">{deal.contact_email || ''}</div>
+                      <div className="text-[11px] text-fg-3">{deal.contact_email || deal.contact_phone || ''}</div>
                     </td>
+                    <td className="py-3 px-4">{deal.channel ? <ChannelBadge channel={deal.channel} /> : <span className="text-fg-3">—</span>}</td>
                     <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                       <FieldSelect
                         value={deal.stage}
@@ -1384,7 +1431,7 @@ export function SupabaseCrmView() {
                 ))}
                 {deals.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-fg-3">
+                    <td colSpan={7} className="py-10 text-center text-fg-3">
                       No deals match your filters.
                     </td>
                   </tr>
@@ -1447,7 +1494,7 @@ export function SupabaseCrmView() {
                         {task.title}
                       </div>
                       <div className="text-[11px] text-fg-3 truncate">
-                        {task.deal_title} {task.contact_email ? `· ${task.contact_email}` : ''}
+                        {task.deal_title} {task.contact_email || task.contact_phone ? `· ${task.contact_email || task.contact_phone}` : ''}
                       </div>
                     </div>
                   </div>
@@ -1573,6 +1620,7 @@ export function SupabaseCrmView() {
                     <th className="py-3 px-3 sticky left-9 z-10 bg-surface border-r border-tint/[0.06]">Contact</th>
                     <th className="py-3 px-3">Company</th>
                     <th className="py-3 px-3">Email</th>
+                    <th className="py-3 px-3">Phone</th>
                     <th className="py-3 px-3">Job Title</th>
                     <th className="py-3 px-3">Status</th>
                     <th className="py-3 px-3">Campaign</th>
@@ -1580,7 +1628,7 @@ export function SupabaseCrmView() {
                 </thead>
                 <tbody className="divide-y divide-tint/[0.06]">
                   {filteredLeads.map((lead) => {
-                    const fullName = [lead.first_name, lead.last_name].filter(Boolean).join(' ').trim() || lead.email;
+                    const fullName = contactLabel(lead);
                     const checked = selectedLeadIds.includes(lead.id);
                     return (
                       <tr
@@ -1602,7 +1650,8 @@ export function SupabaseCrmView() {
                           {fullName}
                         </td>
                         <td className="py-2.5 px-3 text-fg-2 whitespace-nowrap max-w-[160px] truncate">{lead.company || '—'}</td>
-                        <td className="py-2.5 px-3 text-success font-mono whitespace-nowrap max-w-[210px] truncate">{lead.email}</td>
+                        <td className="py-2.5 px-3 text-success font-mono whitespace-nowrap max-w-[210px] truncate">{lead.email || '—'}</td>
+                        <td className="py-2.5 px-3 text-fg-2 font-mono whitespace-nowrap">{lead.phone || '—'}</td>
                         <td className="py-2.5 px-3 text-fg-3 whitespace-nowrap max-w-[170px] truncate">{lead.job_title || '—'}</td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
@@ -1614,15 +1663,20 @@ export function SupabaseCrmView() {
                             </span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 text-fg-3 whitespace-nowrap max-w-[180px] truncate">
-                          {lead.campaign_name || '—'}
+                        <td className="py-2.5 px-3 text-fg-3 whitespace-nowrap max-w-[220px] truncate">
+                          <span className="inline-flex items-center gap-1.5">
+                            {(lead.channels || []).map((ch) => (
+                              <ChannelBadge key={ch} channel={ch} />
+                            ))}
+                            {lead.campaign_name || '—'}
+                          </span>
                         </td>
                       </tr>
                     );
                   })}
                   {filteredLeads.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-fg-3">
+                      <td colSpan={8} className="py-10 text-center text-fg-3">
                         No CRM contacts match your active Smart View or filters.
                       </td>
                     </tr>
@@ -1775,15 +1829,28 @@ export function SupabaseCrmView() {
                   />
                 </div>
               </div>
-              <div>
-                <label className="block text-fg-3 mb-1">Contact Email</label>
-                <input
-                  type="email"
-                  value={newContactEmail}
-                  onChange={(e) => setNewContactEmail(e.target.value)}
-                  placeholder="jane@acme.com"
-                  className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-fg-3 mb-1">Contact Email</label>
+                  <input
+                    type="email"
+                    value={newContactEmail}
+                    onChange={(e) => setNewContactEmail(e.target.value)}
+                    placeholder="jane@acme.com"
+                    className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-fg-3 mb-1">Phone</label>
+                  <input
+                    type="tel"
+                    value={newContactPhone}
+                    maxLength={20}
+                    onChange={(e) => setNewContactPhone(e.target.value)}
+                    placeholder="+91 98450 12345"
+                    className="w-full px-3 py-2 rounded-lg bg-canvas border border-tint/[0.1] text-fg"
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
@@ -1873,17 +1940,33 @@ export function SupabaseCrmView() {
                         {activeDeal.contact_email}
                       </span>
                     )}
+                    {activeDeal.contact_phone && (
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Phone className="w-3.5 h-3.5" />
+                        {activeDeal.contact_phone}
+                      </span>
+                    )}
+                    {activeDeal.channel && <ChannelBadge channel={activeDeal.channel} />}
                   </div>
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {activeDeal?.thread_key && (
+                {activeDeal && dealLinks.whatsapp && (
                   <a
-                    href={`/dashboard/email?tab=unibox&thread=${encodeURIComponent(activeDeal.thread_key)}`}
+                    href={whatsappChatHref(dealLinks.whatsapp)}
+                    className="px-3 py-1.5 rounded-lg bg-success/10 border border-transparent text-xs font-medium text-success inline-flex items-center gap-1.5"
+                  >
+                    <FaWhatsapp className="w-3.5 h-3.5" />
+                    <span>Open WhatsApp chat</span>
+                  </a>
+                )}
+                {activeDeal && dealLinks.thread && (
+                  <a
+                    href={emailThreadHref(dealLinks.thread)}
                     className="px-3 py-1.5 rounded-lg bg-brand/20 hover:bg-brand/30 border border-transparent text-xs font-medium text-brand inline-flex items-center gap-1.5"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send email</span>
+                    <span>Open email thread</span>
                   </a>
                 )}
                 {activeDeal && (
@@ -1918,7 +2001,7 @@ export function SupabaseCrmView() {
                   <div className="flex items-center gap-1.5 border-b border-tint/[0.08] pb-2.5">
                     {[
                       { id: 'all', label: 'All' },
-                      { id: 'emails', label: `Emails (${dealMessages.length})` },
+                      { id: 'messages', label: `Messages (${dealMessages.length + dealWhatsApp.length})` },
                       { id: 'tasks', label: `Tasks (${dealTasks.length})` },
                       { id: 'notes', label: 'Notes' },
                     ].map((t) => (
@@ -2012,31 +2095,43 @@ export function SupabaseCrmView() {
                     </div>
                   )}
 
-                  {/* Emails History */}
-                  {(modalTimelineTab === 'all' || modalTimelineTab === 'emails') && dealMessages.length > 0 && (
+                  {/* Email and WhatsApp messages, newest first */}
+                  {(modalTimelineTab === 'all' || modalTimelineTab === 'messages') && dealMessages.length + dealWhatsApp.length > 0 && (
                     <div className="space-y-2">
                       <div className="text-[11.5px] font-medium r text-fg-3">
-                        Email Thread History
+                        Email and WhatsApp messages
                       </div>
-                      {dealMessages.map((msg) => (
-                        <div
-                          key={msg.id}
-                          className="p-3 rounded-lg bg-surface border border-tint/[0.07] text-xs space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-fg truncate">
-                              {msg.direction === 'inbound' ? `From: ${msg.from_email}` : `Sent to: ${msg.to_email}`}
-                            </span>
-                            <span className="text-[10px] text-fg-3 shrink-0">
-                              {new Date(msg.received_at).toLocaleString()}
-                            </span>
-                          </div>
-                          {msg.subject && <div className="text-[11px] text-brand font-medium">{msg.subject}</div>}
-                          <div className="text-fg-2 whitespace-pre-wrap line-clamp-4">
-                            {msg.body_text || ''}
-                          </div>
-                        </div>
-                      ))}
+                      {[
+                        ...dealMessages.map((msg) => ({ at: msg.received_at, email: msg, whatsapp: null })),
+                        ...dealWhatsApp.map((msg) => ({ at: msg.sent_at, email: null, whatsapp: msg })),
+                      ]
+                        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+                        .map(({ email: msg, whatsapp }) =>
+                          msg ? (
+                            <div
+                              key={msg.id}
+                              className="p-3 rounded-lg bg-surface border border-tint/[0.07] text-xs space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 min-w-0">
+                                  <ChannelBadge channel="email" />
+                                  <span className="font-medium text-fg truncate">
+                                    {msg.direction === 'inbound' ? `From: ${msg.from_email}` : `Sent to: ${msg.to_email}`}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] text-fg-3 shrink-0">
+                                  {new Date(msg.received_at).toLocaleString()}
+                                </span>
+                              </div>
+                              {msg.subject && <div className="text-[11px] text-brand font-medium">{msg.subject}</div>}
+                              <div className="text-fg-2 whitespace-pre-wrap line-clamp-4">
+                                {msg.body_text || ''}
+                              </div>
+                            </div>
+                          ) : (
+                            <WhatsAppMessage key={whatsapp!.id} message={whatsapp!} />
+                          )
+                        )}
                     </div>
                   )}
 
@@ -2078,6 +2173,10 @@ export function SupabaseCrmView() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-fg-3">Email</span>
                         <span className="text-fg truncate">{activeDeal.contact_email || '—'}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-fg-3">Phone</span>
+                        <span className="text-fg truncate tabular-nums">{activeDeal.contact_phone || '—'}</span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-fg-3">Company</span>

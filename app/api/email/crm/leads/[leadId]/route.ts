@@ -13,6 +13,10 @@ import {
   resolveLeadTimezone,
 } from '@/lib/email/lead-timezone';
 import { ilikeExact } from '@/lib/email/postgrest-filter';
+import { crmSettings } from '@/lib/crm/auto-deal';
+import { contactPerson, ownPhones, whatsappMessages } from '@/lib/crm/server';
+import { contactLabel } from '@/lib/crm/shared';
+import { clientStore } from '@/lib/outreach/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +77,7 @@ export async function GET(
           company,
           job_title,
           phone,
+          phone_e164,
           website,
           esp_type,
           verification_status,
@@ -111,14 +116,22 @@ export async function GET(
     const resolvedTimezone = resolveLeadTimezone({ ...lead, ...location });
 
     const leadEmail = String(lead.email || '').toLowerCase().trim();
-    const safeFilterEmail = ilikeExact(leadEmail);
-    const leadDomain = leadEmail.split('@')[1] || '';
+    // one person: their email-only and phone-only records count as the same contact
+    const [person, settings] = await Promise.all([
+      contactPerson(admin, workspace.id, { leadId: lead.id, email: lead.email }),
+      crmSettings(clientStore(admin), workspace.id),
+    ]);
+    const ownIds = person.ownLeadIds.length ? person.ownLeadIds : [lead.id];
+    const phones = ownPhones(person);
+    const emailMatches = (column: string) => person.emails.map((e) => `${column}.ilike.${ilikeExact(e)}`);
+    const inList = (values: string[]) => values.map((v) => `"${v}"`).join(',');
 
-    const [clRes, msgRes, dealsRes, blockRes, membersRes] = await Promise.all([
+    const [clRes, msgRes, dealsRes, blockRes, phoneBlockRes, whatsapp, membersRes] = await Promise.all([
       admin
         .from('campaign_leads')
         .select(`
           id,
+          lead_id,
           campaign_id,
           status,
           crm_status,
@@ -128,27 +141,43 @@ export async function GET(
           replied_at,
           bounced_at,
           updated_at,
-          campaigns ( id, name, status )
+          campaigns ( * )
         `)
         .eq('workspace_id', workspace.id)
-        .eq('lead_id', lead.id)
+        .in('lead_id', ownIds)
         .order('updated_at', { ascending: false }),
       admin
         .from('messages')
         .select('id, thread_key, direction, from_email, to_email, subject, body_text, received_at, detected_intent, campaign_id')
         .eq('workspace_id', workspace.id)
-        .or(`lead_id.eq.${lead.id},from_email.ilike.${safeFilterEmail},to_email.ilike.${safeFilterEmail}`)
+        .or([`lead_id.in.(${ownIds.join(',')})`, ...emailMatches('from_email'), ...emailMatches('to_email')].join(','))
         .order('received_at', { ascending: false })
         .limit(60),
       admin
         .from('crm_deals')
         .select('*')
         .eq('workspace_id', workspace.id)
-        .or(`lead_id.eq.${lead.id},contact_email.ilike.${safeFilterEmail}`)
+        .or(
+          [
+            `lead_id.in.(${ownIds.join(',')})`,
+            ...emailMatches('contact_email'),
+            ...(settings.ready && phones.length ? [`contact_phone.in.(${inList(phones)})`] : []),
+          ].join(',')
+        )
         .order('updated_at', { ascending: false }),
-      isEmailSuppressed(admin, workspace.id, leadEmail).then((hit) => ({
-        data: hit ? [hit] : [],
-      })),
+      leadEmail
+        ? isEmailSuppressed(admin, workspace.id, leadEmail).then((hit) => ({ data: hit ? [hit] : [] }))
+        : Promise.resolve({ data: [] as any[] }),
+      phones.length
+        ? admin
+            .from('global_blocklist')
+            .select('value')
+            .eq('workspace_id', workspace.id)
+            .eq('type', 'phone')
+            .in('value', phones)
+            .is('resubscribed_at', null)
+        : Promise.resolve({ data: [] as any[] }),
+      whatsappMessages(admin, workspace.id, person, 60),
       admin
         .from('workspace_members')
         .select('user_id, role')
@@ -204,7 +233,7 @@ export async function GET(
       };
     });
 
-    const primaryCl = (clRes.data || [])[0] || null;
+    const primaryCl = (clRes.data || []).find((c: any) => c.lead_id === lead.id) || (clRes.data || [])[0] || null;
     const primaryDeal = (dealsRes.data || [])[0] || null;
     const customVars =
       lead.custom_variables && typeof lead.custom_variables === 'object'
@@ -242,6 +271,18 @@ export async function GET(
       });
     }
 
+    for (const msg of whatsapp) {
+      timeline.push({
+        id: `wa_${msg.id}`,
+        channel: 'whatsapp',
+        kind: msg.direction === 'inbound' ? 'reply_received' : 'message_sent',
+        title: msg.direction === 'inbound' ? 'WhatsApp from them' : msg.status === 'failed' ? 'WhatsApp that could not be sent' : 'WhatsApp you sent',
+        body: msg.body ? msg.body.slice(0, 320) : null,
+        timestamp: msg.sent_at,
+        direction: msg.direction,
+      });
+    }
+
     for (const ev of trackingRes.data || []) {
       timeline.push({
         id: `trk_${ev.id}`,
@@ -267,7 +308,7 @@ export async function GET(
     }
 
     for (const act of activitiesRes.data || []) {
-      const isNote = act.activity_type === 'note_added';
+      const isNote = act.activity_type === 'note_added' || act.activity_type === 'note';
       timeline.push({
         id: `act_${act.id}`,
         channel: isNote ? 'note' : 'crm',
@@ -308,7 +349,12 @@ export async function GET(
         crm_notes: primaryCl?.crm_notes || primaryDeal?.notes || '',
         assigned_to_user_id: primaryCl?.assigned_to_user_id || primaryDeal?.owner_user_id || null,
         primary_campaign_lead_id: primaryCl?.id || null,
-        is_dnc: (blockRes.data || []).length > 0,
+        display_name: contactLabel(lead),
+        phone: lead.phone || lead.phone_e164,
+        is_dnc: (blockRes.data || []).length > 0 || (phoneBlockRes.data || []).length > 0,
+        email_blocked: (blockRes.data || []).length > 0,
+        phone_blocked: (phoneBlockRes.data || []).length > 0,
+        whatsapp_contact: whatsapp[0]?.contact || phones[0] || lead.phone_e164 || null,
         thread_key: (msgRes.data || []).find((m: any) => m.thread_key)?.thread_key || null,
       },
       deals: dealsRes.data || [],
@@ -544,12 +590,12 @@ export async function PATCH(
 
     if (Object.keys(dealPatch).length > 0) {
       dealPatch.updated_at = new Date().toISOString();
-      const safePatchEmail = ilikeExact(String(existingLead.email || '').toLowerCase());
+      const patchEmail = String(existingLead.email || '').toLowerCase();
       await admin
         .from('crm_deals')
         .update(dealPatch)
         .eq('workspace_id', workspace.id)
-        .or(`lead_id.eq.${existingLead.id},contact_email.ilike.${safePatchEmail}`);
+        .or(patchEmail ? `lead_id.eq.${existingLead.id},contact_email.ilike.${ilikeExact(patchEmail)}` : `lead_id.eq.${existingLead.id}`);
     }
 
     return NextResponse.json({ success: true });

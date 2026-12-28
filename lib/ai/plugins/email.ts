@@ -95,9 +95,9 @@ export const emailPlugin: AgentDomainPlugin = {
       description: 'Unified prospect reply inbox with assignments, internal notes, and AI reply drafts',
     },
     {
-      route: '/dashboard/email?tab=crm',
+      route: '/dashboard/crm',
       label: 'Sales CRM',
-      description: 'Kanban pipeline stages and deal progression',
+      description: 'One pipeline for email and WhatsApp: deals, follow-up tasks and contacts',
     },
     {
       route: '/dashboard/email?tab=reports',

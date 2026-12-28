@@ -38,6 +38,7 @@ const ALLOWED_DASHBOARD_EXACT_PATHS = new Set([
   '/dashboard',
   '/dashboard/billing',
   '/dashboard/credentials',
+  '/dashboard/crm',
   '/dashboard/leads',
   '/dashboard/leads/discover',
   '/dashboard/settings',

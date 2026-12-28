@@ -32,6 +32,8 @@ const OVERVIEW: NavItem[] = [
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { title: "Leads", href: "/dashboard/leads", icon: Users },
     { title: "Outreach", href: "/dashboard/outreach", icon: Rocket },
+    // one CRM for email and WhatsApp
+    { title: "Sales CRM", href: "/dashboard/crm", icon: Briefcase },
     // its own top-level item (it feeds every channel, not only email)
     ...(process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === "true"
         ? [{ title: "Lead Discovery", href: "/dashboard/leads/discover", icon: Search }]
@@ -65,7 +67,6 @@ const GROUPS: NavGroup[] = [
             { title: "Campaigns", href: "/dashboard/email?tab=campaigns", icon: Send },
             { title: "Leads", href: "/dashboard/email?tab=leads", icon: Users },
             { title: "Unibox", href: "/dashboard/email?tab=unibox", icon: Inbox },
-            { title: "Sales CRM", href: "/dashboard/email?tab=crm", icon: Briefcase },
             { title: "Reports", href: "/dashboard/email?tab=reports", icon: BarChart2 },
             { title: "AI agents", href: "/dashboard/email?tab=agents", icon: Bot },
             { title: "AI copilot", href: "/dashboard/email?tab=ai-settings", icon: Sparkles },
@@ -162,7 +163,8 @@ function Shell({ children }: { children: ReactNode }) {
     // locks apply after mount: the server render never has them, and a mismatch would rebuild the page
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
-    const isLocked = (href: string) => mounted && tour.isLocked(href);
+    // the CRM stays open during the voice setup guide, as it did when it sat under Email
+    const isLocked = (href: string) => mounted && href !== "/dashboard/crm" && tour.isLocked(href);
 
     useEffect(() => {
         fetch("/api/auth/session")
@@ -327,7 +329,7 @@ function Shell({ children }: { children: ReactNode }) {
                 <nav data-no-modal className="sp-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4">
                     {sectionLabel("Overview")}
                     <div className="space-y-0.5">
-                        {OVERVIEW.filter((i) => i.href !== "/dashboard/outreach" || channels.email || channels.whatsapp).map((i) => renderLink(i))}
+                        {OVERVIEW.filter((i) => (i.href !== "/dashboard/outreach" && i.href !== "/dashboard/crm") || channels.email || channels.whatsapp).map((i) => renderLink(i))}
                     </div>
 
                     {sectionLabel("Channels")}

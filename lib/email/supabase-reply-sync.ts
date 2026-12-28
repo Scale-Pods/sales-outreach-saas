@@ -58,6 +58,7 @@ import {
   isPlatformSystemMailer,
 } from './reply-suppression';
 import { noteContactEvent } from '@/lib/outreach/contact';
+import { dealFromReply } from '@/lib/crm/auto-deal';
 import { clientStore } from '@/lib/outreach/store';
 import { classifyUniboxMessage } from './decision-engine';
 import { detectSystemMail } from './system-mail';
@@ -1301,6 +1302,26 @@ export async function processIncomingSupabaseMessage(params: {
         campaignId: matchedLead.campaign_id,
         reason: 'backlog_exceeded_max_age_hours',
       };
+    }
+
+    // A new reply that says they're interested opens their deal (lib/crm/auto-deal.ts). Old mail
+    // caught up on a first sync returned above, so it never fills the CRM.
+    if (
+      !existingTriagedAt &&
+      !isAutoReplyDetected &&
+      preSyncTriage &&
+      (preSyncTriage.crm_intent === 'interested' || preSyncTriage.crm_intent === 'meeting_booked') &&
+      preSyncTriage.confidence >= presyncCrmMinConfidence(preSyncTriage.crm_intent)
+    ) {
+      await dealFromReply(clientStore(admin), {
+        workspaceId: account.workspace_id,
+        channel: 'email',
+        status: preSyncTriage.crm_intent,
+        leadId: matchedLead.lead_id,
+        email: matchedLead.leads?.email || fromEmail,
+        campaignLeadId: matchedLead.id,
+        threadKey,
+      });
     }
 
     // 4. Stage 1 & Stage 2 Two-Stage Inbound Triage
