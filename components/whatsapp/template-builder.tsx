@@ -378,7 +378,7 @@ function Stepper({ step, submitting }: { step: 1 | 2; submitting: boolean }) {
 
 function Section({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {
     return (
-        <section className="glass-inset space-y-4 rounded-xl p-4">
+        <section className="sp-section space-y-4">
             <div>
                 <h4 className="text-[14px] font-semibold text-fg">{title}</h4>
                 {text && <p className="mt-0.5 text-[12px] leading-relaxed text-fg-3">{text}</p>}
@@ -658,6 +658,7 @@ export function TemplateBuilder({
 
     return (
         <Card
+            flat
             title={isEditing ? `Edit template: ${editing!.name}` : "Create template"}
             description={isEditing ? "Submitting replaces the whole template and sends it back to Meta for review." : "Set it up, write it, then send it to Meta for review."}
             icon={CategoryIcon}
@@ -728,7 +729,7 @@ export function TemplateBuilder({
                         </Section>
                     ) : (
                         <>
-                            <div className="glass-inset flex items-center gap-3 rounded-xl p-3.5">
+                            <div className="sp-section flex items-center gap-3">
                                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: ACCENT }}>
                                     <CategoryIcon size={18} />
                                 </span>
@@ -889,7 +890,7 @@ export function TemplateBuilder({
                                         </div>
 
                                         {(vars.length > 0 || headerVar !== undefined) && (
-                                            <div className="space-y-3 rounded-xl border p-3" style={{ borderColor: "var(--line)" }}>
+                                            <div className="space-y-3 border-t border-tint/[0.08] pt-3">
                                                 <div>
                                                     <p className="text-[13px] font-semibold text-fg">Variable samples</p>
                                                     <p className="text-[11.5px] leading-relaxed text-fg-3">

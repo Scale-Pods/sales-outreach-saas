@@ -125,6 +125,8 @@ export interface NotificationRecipientsCardProps {
   onRefreshRequested: () => Promise<void> | void;
   onSendTestToRecipient?: (email: string) => void;
   testingEmail?: string | null;
+  /** no box of its own: for screens where the list sits straight on the page */
+  flat?: boolean;
 }
 
 export function NotificationRecipientsCard({
@@ -140,6 +142,7 @@ export function NotificationRecipientsCard({
   onRefreshRequested,
   onSendTestToRecipient,
   testingEmail,
+  flat,
 }: NotificationRecipientsCardProps) {
   const maxLimit = scope === 'workspace' ? MAX_WORKSPACE_RECIPIENTS : MAX_CAMPAIGN_RECIPIENTS;
   const descriptors =
@@ -429,7 +432,7 @@ export function NotificationRecipientsCard({
   };
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-5 space-y-4 min-w-0">
+    <div className={flat ? 'space-y-4 min-w-0' : 'rounded-xl border border-line bg-surface p-5 space-y-4 min-w-0'}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3.5">
         <div className="min-w-0 space-y-0.5">
@@ -547,7 +550,7 @@ export function NotificationRecipientsCard({
               <SkeletonBlock className="h-16 w-full rounded-xl" />
             </div>
           ) : recipients.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-line bg-canvas p-6 text-center space-y-2">
+            <div className={flat ? 'px-2 py-8 text-center space-y-2' : 'rounded-xl border border-dashed border-line bg-canvas p-6 text-center space-y-2'}>
               <UserPlus className="w-5 h-5 text-fg-3 mx-auto" />
               <p className="text-xs font-medium text-fg">
                 No {scope === 'workspace' ? 'workspace' : 'campaign'} alert recipients configured yet
@@ -568,7 +571,7 @@ export function NotificationRecipientsCard({
               )}
             </div>
           ) : (
-            <ul className="space-y-2" aria-live="polite">
+            <ul className={flat ? 'divide-y divide-line' : 'space-y-2'} aria-live="polite">
               {recipients.map((item) => {
                 const cooldown = remainingCooldownSec(item);
                 const isBusy = busyId === item.id;
@@ -578,7 +581,7 @@ export function NotificationRecipientsCard({
                 return (
                   <li
                     key={item.id}
-                    className="rounded-xl border border-line bg-canvas p-3.5 space-y-3 transition-colors"
+                    className={flat ? 'py-3.5 space-y-3' : 'rounded-xl border border-line bg-canvas p-3.5 space-y-3 transition-colors'}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0 flex-1">

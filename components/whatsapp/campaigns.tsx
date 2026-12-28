@@ -225,7 +225,7 @@ export function WhatsAppCampaigns() {
             {data === null ? (
                 <div className="space-y-3" aria-busy="true" aria-label="Loading campaigns">
                     {[0, 1].map((i) => (
-                        <Card key={i}>
+                        <Card flat key={i}>
                             <div className="animate-pulse space-y-4">
                                 <div className="flex items-start justify-between gap-4">
                                     <div className="space-y-2">
@@ -243,13 +243,13 @@ export function WhatsAppCampaigns() {
                     ))}
                 </div>
             ) : data.campaigns.length === 0 ? (
-                <Card>
-                    <EmptyState icon={Send} title="No WhatsApp campaigns yet" description="Create one, add leads with a WhatsApp number, then start it." />
+                <Card flat>
+                    <EmptyState flat icon={Send} title="No WhatsApp campaigns yet" description="Create one, add leads with a WhatsApp number, then start it." />
                 </Card>
             ) : (
-                <div className="space-y-3">
+                <div className="space-y-5">
                     {data.campaigns.map((c) => (
-                        <Card key={c.id}>
+                        <Card flat key={c.id}>
                             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                                 <div className="flex min-w-0 items-start gap-3">
                                 <CampaignIcon seed={c.id} />

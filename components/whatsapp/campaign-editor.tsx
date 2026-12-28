@@ -590,7 +590,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
         // The flow view fills the screen on a wide display, so the page stays put and each column scrolls by itself
         <div className={cx("space-y-2", tab === "flow" ? cx("lg:-my-3 lg:flex lg:flex-col lg:[&>*]:shrink-0", focused ? "lg:h-[calc(100dvh-24px)]" : embedded ? "lg:h-[calc(100dvh-140px)]" : "lg:h-[calc(100dvh-80px)]") : "pb-12")}>
             {/* header */}
-            <div className="glass flex flex-col gap-2 rounded-xl px-3 py-2 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-col gap-2 border-b border-tint/[0.08] pb-2 md:flex-row md:items-center md:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                     <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={async () => {
                             if (!dirty || (await confirmDialog({ title: "Leave without saving?", description: "Your changes to this campaign will be lost.", confirmLabel: "Leave", cancelLabel: "Keep editing", danger: true }))) onClose();
@@ -620,6 +620,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
             {/* one row for the tabs and the notices, so the editor keeps the height */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <Tabs
+                    variant="line"
                     className="shrink-0"
                     value={tab}
                     onChange={(t) => setTab(t as Tab)}
@@ -688,7 +689,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         onRemove={remove}
                         onWait={(i, w) => setSteps((steps) => steps.map((s, j) => (j === i ? { ...s, ...w } : s)))}
                     />
-                    <div ref={panel} className={cx("glass min-w-0 scroll-mt-20 rounded-2xl p-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pb-16", !showPanel && "lg:hidden")}>
+                    <div ref={panel} className={cx("min-w-0 scroll-mt-20 border-t border-tint/[0.08] pt-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border-l lg:border-t-0 lg:pb-16 lg:pl-4 lg:pt-0", !showPanel && "lg:hidden")}>
                         {selected === "start" ? (
                             <div className="space-y-4">
                                 <div>
@@ -713,8 +714,9 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                             step && (
                                 <div className="space-y-4">
                                 {/* the two things done with a message: write it, and see it on the phone */}
-                                <div className="sticky top-0 z-10 bg-surface lg:-top-4 lg:-mx-4 lg:-mt-4 lg:px-4 lg:py-3">
+                                <div className="sticky top-0 z-10 bg-canvas">
                                     <Tabs
+                                        variant="line"
                                         className="w-full [&>button]:flex-1 [&>button]:justify-center"
                                         value={panelView}
                                         onChange={(v) => setPanelView(v as "message" | "preview")}

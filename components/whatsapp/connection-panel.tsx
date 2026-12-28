@@ -128,6 +128,7 @@ type ConnectJob = {
 function ConnectProgress({ job, onClose }: { job: ConnectJob; onClose?: () => void }) {
     return (
         <Card
+            flat
             title={job.status === "failed" ? "Connecting didn't finish" : "Finishing your WhatsApp setup"}
             description={job.status === "failed" ? job.error || "Something went wrong." : "This takes up to 2 minutes. You can refresh or leave this page; it keeps going and shows here when you're back."}
             icon={Plug}
@@ -330,17 +331,17 @@ export function WhatsAppConnectionPanel() {
 
     if (job && (job.status === "running" || job.status === "failed")) {
         return (
-            <div className="space-y-5">
+            <div className="sp-section space-y-5">
                 <ConnectProgress job={job} onClose={job.status === "failed" ? () => setJob(null) : undefined} />
                 {conns?.map((c) => <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} several={conns.length > 1} />)}
             </div>
         );
     }
 
-    if (conns === null) return <Card><p className="text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p></Card>;
+    if (conns === null) return <p className="sp-section text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p>;
 
     return (
-        <div className="space-y-5">
+        <div className="sp-section space-y-5">
             {conns.map((c) => (
                 <ConnectedNumber key={c.id} c={c} several={conns.length > 1} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
             ))}
@@ -360,7 +361,7 @@ export function WhatsAppConnectionPanel() {
             )}
 
             {conns.length === 0 && (
-                <Card title="Connect your WhatsApp Business number" description="Customers see your business name and number. Their replies show up here.">
+                <Card flat title="Connect your WhatsApp Business number" description="Customers see your business name and number. Their replies show up here.">
                     {!config?.is_configured && (
                         <Callout tone="amber" title="WhatsApp isn't set up on the server yet">
                             <span>Ask your ScalePods admin to finish the Meta setup.</span>
@@ -390,8 +391,8 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
     };
     const live = c.status === "active";
     return (
-        <div className="space-y-4">
-            <div className="glass rounded-lg p-4">
+        <div className="sp-section space-y-4">
+            <div>
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div className="flex items-center gap-4">
                         <ProviderTile icon={FaWhatsapp} color={ACCENT} size={40} />
@@ -427,6 +428,8 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
             {c.last_error && <Callout tone="red" title="This number isn't fully set up">{c.last_error}</Callout>}
             <AccountStatus c={c} onCheck={() => run("check")} onRecheck={() => onAction("recheck")} onConfirm={() => run("payment_added")} checking={busy === "check"} />
             <StatRow
+                bare
+                className="border-t border-tint/[0.08] pt-3"
                 items={[
                     { label: "Quality rating", value: qualityLabel(c.quality_rating), hint: "Meta's score, from blocks and reports", title: QUALITY_HELP[String(c.quality_rating || "UNKNOWN").toUpperCase()] },
                     { label: "Daily limit", value: limitLabel(c.messaging_limit_tier), hint: "People you can message first in 24 hours, across all your numbers", title: "Meta sets this for your whole business, not for one number, and raises it as you send messages people want." },
@@ -605,7 +608,7 @@ function AccountStatus({ c, onCheck, onRecheck, onConfirm, checking }: { c: Conn
         setDialog(kind);
     };
     return (
-        <div className="glass rounded-lg p-4">
+        <div className="border-t border-tint/[0.08] pt-4">
             <div className="grid gap-3 sm:grid-cols-3">
                 <div title={review?.help}>
                     <p className="text-[11.5px] text-fg-3">Account review</p>
@@ -750,6 +753,7 @@ export function WhatsAppTemplatesPanel() {
     return (
         <div className="space-y-5">
             <Card
+                flat
                 title="Message templates"
                 description="Messages that start a conversation need a Meta-approved template. Sales templates start with sales_."
                 icon={MessageSquareText}
@@ -776,7 +780,7 @@ export function WhatsAppTemplatesPanel() {
                 {rows === null ? (
                     <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p>
                 ) : rows.length === 0 ? (
-                    <EmptyState icon={MessageSquareText} title="No templates yet" description="Connect a number first; the default sales templates are added when you connect." />
+                    <EmptyState flat icon={MessageSquareText} title="No templates yet" description="Connect a number first; the default sales templates are added when you connect." />
                 ) : (
                     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                         {rows.map((t) => {
@@ -904,7 +908,7 @@ export function WhatsAppTemplatesPanel() {
                 </Modal>
             )}
 
-            <div ref={builderRef}>
+            <div ref={builderRef} className="sp-section">
                 <TemplateBuilder
                     existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
                     connectionId={numberId || null}

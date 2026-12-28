@@ -88,8 +88,8 @@ export function LeadsTab({
     };
 
     return (
-        <div className="space-y-4">
-            <Card title="Upload your data" description={uploading && !running ? undefined : running ? "The campaign is running, so new leads get the first message at the next sending time." : "An Excel or CSV file, cells pasted from a sheet, or a Google Sheet. Every column can be used in your messages."} icon={UploadCloud} accent={ACCENT}>
+        <div className="space-y-5">
+            <Card flat title="Upload your data" description={uploading && !running ? undefined : running ? "The campaign is running, so new leads get the first message at the next sending time." : "An Excel or CSV file, cells pasted from a sheet, or a Google Sheet. Every column can be used in your messages."} icon={UploadCloud} accent={ACCENT}>
                 {uploading ? (
                     <LeadUpload timezone={timezone} joins={saved} onDone={onUploaded} onCancel={() => onUploading(false)} />
                 ) : (
@@ -99,7 +99,7 @@ export function LeadsTab({
                 )}
             </Card>
 
-            <Card title="Who gets it" icon={Users} accent={ACCENT}>
+            <Card flat title="Who gets it" icon={Users} accent={ACCENT}>
                 <div className="flex flex-col gap-3 md:flex-row md:items-end">
                     <div className="min-w-0 flex-1">
                         <Field label="Leads to look at" hint="The whole page (counts, preview, table) uses these leads.">
@@ -117,7 +117,7 @@ export function LeadsTab({
                 </p>
             </Card>
 
-            <Card title="Columns in your data" description="Every field and uploaded column these leads have. Rename uploaded columns so they're easy to pick." icon={Database} accent={ACCENT}>
+            <Card flat title="Columns in your data" description="Every field and uploaded column these leads have. Rename uploaded columns so they're easy to pick." icon={Database} accent={ACCENT}>
                 {cols.length === 0 ? (
                     <p className="text-[12.5px] text-fg-3">No leads yet.</p>
                 ) : (
@@ -160,7 +160,7 @@ export function LeadsTab({
                 )}
             </Card>
 
-            <Card title="What each lead gets" description="Each lead's value for every variable, and whether the step sends to them." icon={Users} accent={ACCENT}>
+            <Card flat title="What each lead gets" description="Each lead's value for every variable, and whether the step sends to them." icon={Users} accent={ACCENT}>
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                     {steps.length > 1 && (
                         <div className="w-[150px]">
@@ -178,9 +178,9 @@ export function LeadsTab({
                 ) : (
                     <>
                         {/* phones: one card per lead */}
-                        <div className="space-y-2 md:hidden">
+                        <div className="divide-y divide-tint/[0.08] md:hidden">
                             {shown.slice(0, 100).map(({ lead, out }) => (
-                                <div key={lead.id} className="glass-inset rounded-xl p-3">
+                                <div key={lead.id} className="py-3">
                                     <div className="mb-1.5 flex items-start justify-between gap-2">
                                         <div className="min-w-0">
                                             <p className="truncate text-[13px] font-medium text-fg">{leadName(lead)}</p>
@@ -199,7 +199,7 @@ export function LeadsTab({
                         {/* desktop: a table */}
                         <div className="hidden max-h-[60vh] overflow-auto md:block">
                             <table className="w-full text-left text-[12.5px]">
-                                <thead className="sticky top-0 bg-surface">
+                                <thead className="sticky top-0 bg-canvas">
                                     <tr className="text-[11.5px] text-fg-3">
                                         <th className="px-2 py-2 font-medium">Lead</th>
                                         {step.params.map((_, k) => (

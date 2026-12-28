@@ -2681,7 +2681,7 @@ export function SupabaseCampaignsView({
                 onBlurCapture={() => void flushStep()}
               >
                 {sequencePreview.some((p) => p.moved) && (
-                  <p className="rounded-xl border border-line bg-surface px-3 py-1.5 text-[11px] leading-snug text-fg-3">
+                  <p className="px-1 text-[11px] leading-snug text-fg-3">
                     If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead.
                   </p>
                 )}
@@ -2784,7 +2784,7 @@ export function SupabaseCampaignsView({
                   }
                 }}
               >
-                <div className="bg-surface border border-tint/[0.08] rounded-xl px-3 py-2">
+                <div className="border-b border-line pb-2">
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <h3 className="text-sm font-semibold text-fg tabular-nums">
@@ -2923,7 +2923,7 @@ export function SupabaseCampaignsView({
                   )}
 
                 {/* A/B Variant Email Editor */}
-                <div className="bg-surface border border-line rounded-xl p-3.5 space-y-3">
+                <div className="space-y-3">
                   {currentStep.step_order === 1 && currentCampaign.text_only_first_touch && !currentStep.text_only && (
                     <p
                       className="text-[11px] text-fg-3"
@@ -3054,7 +3054,7 @@ export function SupabaseCampaignsView({
                         </div>
 
                         <div className="rounded-lg">
-                          <div className="rounded-t-lg bg-surface lg:sticky lg:top-0 lg:z-10">
+                          <div className="rounded-t-lg bg-canvas lg:sticky lg:top-0 lg:z-10">
                           <StepEditorToolbar
                             editorMode={bodyEditorMode}
                             onModeChange={(nextMode) => {
@@ -3182,12 +3182,12 @@ export function SupabaseCampaignsView({
                 </div>
 
                 {/* Step timing: a one-line summary; the full controls open on demand */}
-                <div ref={timingRef} className="bg-surface border border-line rounded-xl">
+                <div ref={timingRef} className="border-y border-line">
                   <button
                     type="button"
                     onClick={() => setTimingOpen((v) => !v)}
                     aria-expanded={timingOpen}
-                    className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left"
+                    className="w-full flex items-center justify-between gap-3 py-3 text-left"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <Clock className="w-4 h-4 text-fg-3 shrink-0" />
@@ -3202,7 +3202,7 @@ export function SupabaseCampaignsView({
                     </span>
                   </button>
                   {timingOpen && (
-                  <div className="px-4 pb-4 pt-1 space-y-4 border-t border-line">
+                  <div className="pb-4 pt-1 space-y-4 border-t border-line">
                   <div className="pt-3 text-[11px] text-fg-3">
                     {currentCampaign.send_in_lead_timezone
                       ? `Windows use each lead's local time (leads with no known location: ${currentCampaign.timezone}). Exact date and time steps use ${currentCampaign.timezone}.`
@@ -3461,7 +3461,7 @@ export function SupabaseCampaignsView({
 
                   {writeView === 'preview' && currentVariant && (
                     <div className="mx-auto max-w-2xl space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                         <div className="min-w-0">
                           <p className="text-[13px] font-semibold text-fg">Send a test to your inbox</p>
                           <p className="text-[11.5px] text-fg-3">Choose the inbox, values and format, check the preview, then send.</p>
@@ -3487,7 +3487,7 @@ export function SupabaseCampaignsView({
                 </div>
               </div>
             ) : (
-              <div className="p-12 text-center bg-surface border border-line rounded-xl text-fg-3">
+              <div className="py-12 text-center text-fg-3">
                 No steps yet. Press &quot;Add step&quot; to write the first email.
               </div>
             )}
@@ -3502,38 +3502,38 @@ export function SupabaseCampaignsView({
         {activeTab === 'leads' && (
           <div className="space-y-4 animate-tab-enter min-w-0">
             {/* Inline Lead Analytics & Outreach Completion Progress Bar */}
-            <div className="bg-surface border border-line rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
+            <div className="border-b border-line pb-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
               <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs tabular-nums min-w-0">
                 <ScalePodsTooltip content="Total enrolled leads currently attached to this campaign.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <Users className="w-3.5 h-3.5 text-fg-3" />
                     <span className="font-semibold text-fg">{computedLeadStats.total}</span>
                     <span className="text-fg-3">Total</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads verified Deliverable (Safe) ready for sequence dispatch.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     <span className="font-semibold text-success">{computedLeadStats.verified_safe}</span>
                     <span className="text-fg-3">Safe</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Positive replies classified Interested, Meeting Booked, Meeting Completed, or Won.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <Zap className="w-3.5 h-3.5 text-warning" />
                     <span className="font-semibold text-warning">{computedLeadStats.interested}</span>
                     <span className="text-fg-3">Interested</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads halted due to a hard SMTP bounce in this campaign.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <AlertCircle className="w-3.5 h-3.5 text-danger" />
                     <span className="font-semibold text-danger">{computedLeadStats.bounced}</span>
                     <span className="text-fg-3">Bounced</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads that finished all steps in this campaign sequence.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <CheckCircle2 className="w-3.5 h-3.5 text-brand" />
                     <span className="font-semibold text-brand">{computedLeadStats.completed}</span>
                     <span className="text-fg-3">Completed</span>
@@ -3562,7 +3562,7 @@ export function SupabaseCampaignsView({
             </div>
 
             {/* Top Leads Control Bar */}
-            <div className="bg-surface border border-line rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto min-w-0">
                 <div className="relative w-full sm:w-64">
                   <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -3953,7 +3953,7 @@ export function SupabaseCampaignsView({
             </div>
 
             {/* Leads Spreadsheet Table */}
-            <div className="bg-surface border border-line rounded-xl overflow-hidden">
+            <div className="border-y border-line">
               {isLoadingLeads ? (
                 <div className="py-16 flex flex-col items-center justify-center">
                   <ScalePodsOrbitalLoader size="md" label="Loading enrolled campaign leads..." className="text-brand" />
@@ -4012,7 +4012,7 @@ export function SupabaseCampaignsView({
                   )}
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-line bg-surface">
+                      <tr className="border-b border-line">
                         <th className="py-3 px-3 w-10">
                           <Checkbox
                             checked={
@@ -4210,7 +4210,7 @@ export function SupabaseCampaignsView({
                     </tbody>
                   </table>
                   {leadPagination.total > 0 && (
-                    <div className="px-4 pr-24 py-2.5 border-t border-line bg-surface flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
+                    <div className="pr-24 py-2.5 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
                       <div className="tabular-nums">
                         Showing{' '}
                         <strong className="text-fg">
@@ -4269,7 +4269,7 @@ export function SupabaseCampaignsView({
             {/* Left: Create Subsequence Form */}
             <form
               onSubmit={handleCreateSubsequence}
-              className="lg:col-span-5 bg-surface border border-line rounded-xl p-5 space-y-4"
+              className="lg:col-span-5 min-w-0 space-y-4"
             >
               <div className="border-b border-line pb-3 flex items-center justify-between gap-2">
                 <div>
@@ -4430,7 +4430,7 @@ export function SupabaseCampaignsView({
             </form>
 
             {/* Right: Active Subsequences List */}
-            <div className="lg:col-span-7 bg-surface border border-line rounded-xl p-5 space-y-4">
+            <div className="lg:col-span-7 min-w-0 space-y-4 border-t border-line pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
               <div className="flex items-center justify-between border-b border-line pb-3">
                 <h3 className="text-sm font-semibold text-fg">Configured Subsequences ({subsequences.length})</h3>
                 <button
@@ -4444,15 +4444,15 @@ export function SupabaseCampaignsView({
               </div>
 
               {subsequences.length === 0 ? (
-                <div className="py-12 text-center text-xs text-fg-3">
+                <div className="py-10 text-center text-xs text-fg-3">
                   No subsequences configured yet. Create a CRM status, keyword, or OOO auto-resume rule on the left.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="-mt-2 divide-y divide-line">
                   {subsequences.map((sub) => (
                     <div
                       key={sub.id}
-                      className="p-4 rounded-xl bg-surface-2 border border-line flex items-start justify-between gap-4"
+                      className="py-3.5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2"
                     >
                       <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -4534,14 +4534,14 @@ export function SupabaseCampaignsView({
           const daysCount = (currentCampaign.send_days || []).length;
 
           return (
-            <div className="max-w-4xl mx-auto space-y-3 animate-tab-enter">
+            <div className="max-w-4xl mx-auto animate-tab-enter">
               {/* 1. Accounts To Use (Default Open) */}
               <details
                 open
                 data-guide="email-campaign-inboxes"
-                className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden"
+                className="sp-accordion border-b border-line"
               >
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Mail className="w-4 h-4 text-brand shrink-0" />
@@ -4554,14 +4554,14 @@ export function SupabaseCampaignsView({
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-tint/[0.06] space-y-2.5">
+                <div className="pb-5 pt-1 space-y-2.5">
                   {isLoadingAccounts ? (
                     <div className="py-6 flex items-center justify-center gap-2 text-xs text-fg-3">
                       <ScalePodsMicroLoader variant="orbit" size={16} className="text-brand" />
                       <span>Loading connected inboxes...</span>
                     </div>
                   ) : availableAccounts.length === 0 ? (
-                    <div className="p-4 rounded-lg bg-canvas border border-line text-xs text-fg-3">
+                    <div className="py-4 text-xs text-fg-3">
                       No email accounts connected in this workspace yet. Connect Google OAuth, App Password,
                       or Custom IMAP/SMTP accounts in the Email Accounts tab first.
                     </div>
@@ -4674,9 +4674,9 @@ export function SupabaseCampaignsView({
               <details
                 open
                 data-guide="email-campaign-schedule"
-                className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden"
+                className="sp-accordion border-b border-line"
               >
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Clock className="w-4 h-4 text-brand shrink-0" />
@@ -4742,7 +4742,7 @@ export function SupabaseCampaignsView({
                     </div>
                   </div>
 
-                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                  <div className="flex items-start justify-between gap-4 py-2">
                     <div className="min-w-0 space-y-1">
                       <label
                         htmlFor="campaign-lead-timezone-switch"
@@ -5030,8 +5030,8 @@ export function SupabaseCampaignsView({
               </details>
 
               {/* 3. Auto-Suppression & Reply Rules (AI reply sorting) (Collapsed) */}
-              <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+              <details className="sp-accordion border-b border-line">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Ban className="w-4 h-4 text-success shrink-0" />
@@ -5048,8 +5048,8 @@ export function SupabaseCampaignsView({
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-tint/[0.06] space-y-3">
-                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-2.5">
+                <div className="pb-5 pt-1 space-y-3">
+                  <div className="py-1 space-y-2.5">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-medium text-fg">
                         CRM Outcomes That Auto-Suppress Future Replies
@@ -5096,7 +5096,7 @@ export function SupabaseCampaignsView({
                         auto_blocklist_on_suppress: !(currentCampaign.auto_blocklist_on_suppress !== false),
                       })
                     }
-                    className="flex items-center justify-between gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center justify-between gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Checkbox
@@ -5126,7 +5126,7 @@ export function SupabaseCampaignsView({
                         stop_on_auto_reply: !currentCampaign.stop_on_auto_reply,
                       })
                     }
-                    className="flex items-center justify-between gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center justify-between gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Checkbox
@@ -5156,7 +5156,7 @@ export function SupabaseCampaignsView({
                         stop_company_on_reply: !currentCampaign.stop_company_on_reply,
                       })
                     }
-                    className="flex items-center justify-between gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center justify-between gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Checkbox
@@ -5182,7 +5182,7 @@ export function SupabaseCampaignsView({
               </details>
 
               {/* 3.5 Unsubscribe & Compliance */}
-              <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 sm:p-5 space-y-3.5">
+              <div className="border-b border-line py-4 space-y-3.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ShieldCheck className="w-4 h-4 text-brand shrink-0" />
@@ -5203,7 +5203,7 @@ export function SupabaseCampaignsView({
                 </div>
 
                 <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                  <div className="flex items-start justify-between gap-4 py-2">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <label
@@ -5239,7 +5239,7 @@ export function SupabaseCampaignsView({
                     />
                   </div>
 
-                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                  <div className="flex items-start justify-between gap-4 py-2">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <label
@@ -5307,8 +5307,8 @@ export function SupabaseCampaignsView({
               />
 
               {/* 4. Basic Deliverability (Collapsed) */}
-              <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+              <details className="sp-accordion border-b border-line">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Shield className="w-4 h-4 text-success shrink-0" />
@@ -5323,7 +5323,7 @@ export function SupabaseCampaignsView({
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-tint/[0.06] space-y-2.5">
+                <div className="pb-5 pt-1 space-y-2.5">
                   <div
                     onClick={() =>
                       setCurrentCampaign({
@@ -5331,7 +5331,7 @@ export function SupabaseCampaignsView({
                         stop_on_reply: !currentCampaign.stop_on_reply,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.stop_on_reply}
@@ -5359,7 +5359,7 @@ export function SupabaseCampaignsView({
                         include_physical_address: !currentCampaign.include_physical_address,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.include_physical_address}
@@ -5387,7 +5387,7 @@ export function SupabaseCampaignsView({
                         track_opens: !(currentCampaign.track_opens !== false),
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={currentCampaign.track_opens !== false}
@@ -5415,7 +5415,7 @@ export function SupabaseCampaignsView({
                         track_clicks: !currentCampaign.track_clicks,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.track_clicks}
@@ -5443,7 +5443,7 @@ export function SupabaseCampaignsView({
                         text_only_first_touch: !currentCampaign.text_only_first_touch,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.text_only_first_touch}
@@ -5464,7 +5464,7 @@ export function SupabaseCampaignsView({
                     />
                   </div>
 
-                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-3">
+                  <div className="py-1 space-y-3">
                     <div
                       onClick={() =>
                         setCurrentCampaign({
@@ -5545,8 +5545,8 @@ export function SupabaseCampaignsView({
               </details>
 
               {/* 5. Sending Rules & Provider Matching (Collapsed) */}
-              <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+              <details className="sp-accordion border-b border-line">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Sliders className="w-4 h-4 text-brand shrink-0" />
@@ -5561,7 +5561,7 @@ export function SupabaseCampaignsView({
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-tint/[0.06] space-y-2.5">
+                <div className="pb-5 pt-1 space-y-2.5">
                   <div
                     onClick={() =>
                       setCurrentCampaign({
@@ -5569,7 +5569,7 @@ export function SupabaseCampaignsView({
                         enable_esp_matching: !currentCampaign.enable_esp_matching,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.enable_esp_matching}
@@ -5597,7 +5597,7 @@ export function SupabaseCampaignsView({
                         skip_invalid_leads: !(currentCampaign.skip_invalid_leads !== false),
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={currentCampaign.skip_invalid_leads !== false}
@@ -5625,7 +5625,7 @@ export function SupabaseCampaignsView({
                         skip_if_in_other_campaign: !currentCampaign.skip_if_in_other_campaign,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.skip_if_in_other_campaign}
@@ -5706,10 +5706,10 @@ export function SupabaseCampaignsView({
                     },
                   ];
                   return (
-                    <div className="border border-line rounded-xl overflow-hidden grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-px bg-line">
+                    <div className="border-y border-line grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-px bg-line">
                       {tiles.map((tile) => (
                         <ScalePodsTooltip key={tile.label} content={tile.help} side="bottom">
-                          <div className="bg-surface px-4 py-3.5 min-w-0">
+                          <div className="bg-canvas px-3 py-3.5 min-w-0">
                             <div className="text-[11.5px] text-fg-3 truncate">{tile.label}</div>
                             <div className="mt-1 flex items-baseline gap-1.5 min-w-0">
                               <span className={`text-xl font-semibold tabular-nums ${tile.tone || 'text-fg'}`}>{tile.value}</span>
@@ -5725,7 +5725,7 @@ export function SupabaseCampaignsView({
                 })()}
 
                 {/* Performance over the last 14 days: one chart, four series */}
-                <div className="bg-surface border border-line rounded-xl p-4 space-y-3">
+                <div className="pt-2 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-fg">Last 14 days</span>
                     <div className="flex items-center gap-3 text-[11px] text-fg-3">
@@ -5769,8 +5769,8 @@ export function SupabaseCampaignsView({
                 </div>
 
                 {/* Step analytics */}
-                <div className="bg-surface border border-line rounded-xl overflow-hidden">
-                  <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+                <div className="border-t border-line">
+                  <div className="py-3 border-b border-line flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-fg">Step analytics</h3>
                     <button
                       onClick={() => currentCampaign && fetchAnalytics(currentCampaign.id)}
@@ -5920,11 +5920,11 @@ export function SupabaseCampaignsView({
                   };
 
                   return (
-                    <div className="bg-surface border border-line rounded-xl overflow-hidden min-w-0">
+                    <div className="border-y border-line min-w-0">
                       <button
                         type="button"
                         onClick={() => setBouncePanelOpen((v) => !v)}
-                        className="w-full p-4 border-b border-line flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors"
+                        className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-sm font-semibold text-fg truncate">Bounces</span>
@@ -5940,28 +5940,28 @@ export function SupabaseCampaignsView({
                       </button>
 
                       {bouncePanelOpen && (
-                        <div className="p-4 space-y-4 min-w-0">
+                        <div className="border-t border-line py-4 space-y-4 min-w-0">
                           {/* Hard / Soft / Unknown Summary Strip */}
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Total</div>
                               <div className="text-lg font-semibold text-fg tabular-nums mt-0.5">
                                 {allBounceEvents.length || analyticsData?.metrics?.total_bounced || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Hard</div>
                               <div className="text-lg font-semibold text-danger tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.hard_bounces || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Soft</div>
                               <div className="text-lg font-semibold text-warning tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.soft_bounces || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Unknown</div>
                               <div className="text-lg font-semibold text-fg-2 tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.unknown_bounces || 0}
@@ -5974,7 +5974,7 @@ export function SupabaseCampaignsView({
                             {bounceReasonsList.map((r) => (
                               <div
                                 key={r.reason}
-                                className="rounded-lg bg-canvas border border-line p-2.5 min-w-0"
+                                className="min-w-0"
                               >
                                 <div className="text-[10px] text-fg-3 truncate">
                                   {reasonLabels[r.reason] || r.reason}
@@ -6024,7 +6024,7 @@ export function SupabaseCampaignsView({
                           </div>
 
                           {/* Bounce Event Table */}
-                          <div className="w-full max-w-full overflow-x-auto rounded-lg border border-line bg-canvas">
+                          <div className="w-full max-w-full overflow-x-auto border-t border-line">
                             <table className="w-full text-left text-xs">
                               <thead className="bg-surface-2 text-fg-3 text-[11.5px] r border-b border-line">
                                 <tr>
@@ -6565,7 +6565,7 @@ export function SupabaseCampaignsView({
       </div>
 
       {/* Campaigns Table */}
-      <div className="bg-surface border border-line rounded-xl overflow-hidden">
+      <div className="border-y border-line">
         {isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center">
             <ScalePodsOrbitalLoader size="md" label="Loading campaigns..." className="text-brand" />
@@ -6599,7 +6599,7 @@ export function SupabaseCampaignsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-line bg-surface">
+                <tr className="border-b border-line">
                   <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Name
                   </th>
@@ -6806,7 +6806,7 @@ export function SupabaseCampaignsView({
                 </p>
               </div>
 
-              <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+              <div className="flex items-start justify-between gap-4 py-2">
                 <div className="min-w-0 space-y-1">
                   <label htmlFor="new-campaign-lead-timezone" className="text-xs font-medium text-fg cursor-pointer">
                     Send in each lead&apos;s local time

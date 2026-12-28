@@ -135,7 +135,7 @@ export function CampaignReplyNotificationsCard({
   };
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-4 sm:p-5 space-y-5 min-w-0">
+    <div className="border-b border-line py-4 space-y-5 min-w-0">
       {/* Card Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-3.5">
         <div className="flex items-start gap-2.5 min-w-0">
@@ -199,6 +199,7 @@ export function CampaignReplyNotificationsCard({
       {/* Reused Recipient List Component (scope='campaign') when adding or overriding */}
       {routingMode !== 'inherit' && (
         <NotificationRecipientsCard
+          flat
           scope="campaign"
           campaignId={campaignId}
           recipients={campaignRecipients}
@@ -215,7 +216,7 @@ export function CampaignReplyNotificationsCard({
       )}
 
       {/* Live "Who will be notified" Resolved Preview */}
-      <div className="rounded-xl border border-line bg-canvas p-4 space-y-3">
+      <div className="border-t border-line pt-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-3.5 h-3.5 text-brand shrink-0" />
