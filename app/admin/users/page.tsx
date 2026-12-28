@@ -3,7 +3,7 @@
 import { confirmDialog } from "@/components/platform/dialogs";
 import { useState } from "react";
 import Link from "next/link";
-import { RefreshCw, Search, Users } from "lucide-react";
+import { LogOut, RefreshCw, Search, Users } from "lucide-react";
 import { Button, EmptyState, Input, PageHeader, fmtDate } from "@/components/saas/ui";
 import { ACCENT, LinkBtn, Loading, Mono, Row, Table, runAction, useAdminData } from "@/components/admin/portal/kit";
 import type { Overview } from "@/components/admin/portal/types";
@@ -21,9 +21,25 @@ export default function UsersPage() {
         if (await runAction(`/api/admin/users/${u.id}`, {}, "Login deleted", "DELETE")) reload();
     };
 
+    const signOut = async (u: Overview["users"][number]) => {
+        if (!(await confirmDialog({ title: `Sign out ${u.email}?`, description: "They are signed out on every device and can sign in again.", confirmLabel: "Sign out" }))) return;
+        await runAction(`/api/admin/users/${u.id}`, {}, "Signed out", "POST");
+    };
+    const signOutEveryone = async (keepMe: boolean) => {
+        const title = keepMe ? "Sign out everyone except this device?" : "Sign out everyone, including you?";
+        if (!(await confirmDialog({ title, description: "Every customer and teammate has to sign in again.", confirmLabel: "Sign out everyone", danger: true }))) return;
+        if (await runAction("/api/admin/sessions", { keep_me: keepMe }) && !keepMe) window.location.href = "/";
+    };
+
     return (
         <div className="space-y-5">
-            <PageHeader icon={Users} accent={ACCENT} eyebrow="Developer portal" title="Logins" description="Everyone who can sign in, with their workspaces and last sign-in." actions={<Button variant="secondary" icon={RefreshCw} loading={loading} onClick={reload}>Refresh</Button>} />
+            <PageHeader icon={Users} accent={ACCENT} eyebrow="Developer portal" title="Logins" description="Everyone who can sign in, with their workspaces and last sign-in." actions={
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={reload}>Refresh</Button>
+                    <Button variant="secondary" icon={LogOut} onClick={() => signOutEveryone(true)}>Sign out everyone else</Button>
+                    <Button variant="secondary" icon={LogOut} onClick={() => signOutEveryone(false)}>Sign out everyone</Button>
+                </div>
+            } />
             <div className="relative w-full sm:w-80">
                 <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
                 <Input className="!pl-8" value={q} placeholder="Search e-mail, name, workspace or id…" onChange={(e) => setQ(e.target.value)} />
@@ -47,7 +63,12 @@ export default function UsersPage() {
                             ),
                             fmtDate(u.created_at),
                             u.last_sign_in_at ? fmtDate(u.last_sign_in_at, true) : "never",
-                            u.email !== data.me.email ? <LinkBtn key="x" tone="red" onClick={() => remove(u)}>Delete login</LinkBtn> : null,
+                            u.email !== data.me.email ? (
+                                <span key="x" className="flex gap-3 whitespace-nowrap">
+                                    <LinkBtn onClick={() => signOut(u)}>Sign out</LinkBtn>
+                                    <LinkBtn tone="red" onClick={() => remove(u)}>Delete login</LinkBtn>
+                                </span>
+                            ) : null,
                         ]}
                     />
                 ))}

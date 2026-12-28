@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 import { applySecurityHeaders, emailProxy } from '@/lib/email/proxy';
 import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
+import { isSignedOutToken } from '@/lib/auth/sessions';
 
 
 /** Pages and APIs of the email channel: guarded by lib/email/proxy.ts (Supabase session, CSRF, size caps). */
@@ -63,7 +64,17 @@ async function isHeatmapPreview(request: NextRequest) {
     }
 }
 
+/** This device was signed out elsewhere: carry on as a visitor and drop its cookies. */
+async function signedOut(request: NextRequest) {
+    const gone = request.cookies.getAll().map((c) => c.name).filter((n) => n === 'auth_token' || n.startsWith('sb-'));
+    gone.forEach((n) => request.cookies.delete(n));
+    const response = await route(request, false);
+    gone.forEach((n) => response.cookies.delete(n));
+    return response;
+}
+
 export async function proxy(request: NextRequest) {
+    if (await isSignedOutToken(request.cookies.get('auth_token')?.value)) return signedOut(request);
     const preview = await isHeatmapPreview(request);
     const response = await route(request, preview);
     if (preview) {

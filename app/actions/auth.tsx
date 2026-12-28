@@ -5,6 +5,8 @@ import { cookies, headers } from 'next/headers';
 import { SupabaseError, auth, ensureWorkspace, supabaseConfigured } from '@/lib/supabase/admin';
 import { emailSignInConfigured, endSupabaseSession, serverClient, startSupabaseSession } from '@/lib/platform/supabase-session';
 import { appSessionCookie } from '@/lib/platform/app-session';
+import { endAllSessions } from '@/lib/auth/sessions';
+import { endThisDevice } from '@/lib/auth/current-session';
 import { canDeliverLinks, readLink, sendLink, signLink } from '@/lib/platform/auth-mail';
 import { checkAdmission } from '@/lib/platform/domain-admission';
 import { acceptedTerms, rememberBrowserCookieChoice, saveConsents } from '@/lib/platform/consent';
@@ -50,8 +52,11 @@ async function allowed(namespace: string, limit: number, minutes: number, email 
 }
 
 async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string; remember?: boolean }) {
-    const c = await appSessionCookie(p);
+    const h = await headers();
+    const ip = (h.get('x-forwarded-for') || '').split(',')[0].trim() || h.get('x-real-ip');
+    const c = await appSessionCookie({ ...p, userAgent: h.get('user-agent'), ip });
     (await cookies()).set(c.name, c.value, c.options);
+    return c.sid;
 }
 
 const isDuplicate = (e: unknown) => e instanceof SupabaseError && (e.status === 422 || /already|registered|exists/i.test(e.message));
@@ -106,8 +111,8 @@ export async function login(prevState: any, formData: FormData) {
         const access = await checkAdmission(user.email, user.id);
         if (!access.allowed) return { error: access.reason || 'This account cannot sign in.' };
         const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
-        await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId, remember: formData.get('remember') === 'on' });
-        await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
+        const sid = await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId, remember: formData.get('remember') === 'on' });
+        await startSupabaseSession(email, password, workspaceId, sid); // email channel (Supabase Auth)
         await rememberBrowserCookieChoice(user.id, (await cookies()).get(CONSENT_COOKIE)?.value);
         return { success: true };
     } catch (err) {
@@ -222,6 +227,7 @@ export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'l
 }
 
 export async function logout() {
+    await endThisDevice();
     (await cookies()).delete('auth_token');
     await endSupabaseSession();
     return { success: true };
@@ -284,6 +290,8 @@ export async function resetPassword(prevState: any, formData: FormData) {
             user_metadata: { ...user.user_metadata, pw_reset: null },
             ...(confirm ? { email_confirm: true } : {}),
         });
+        // whoever was signed in with the old password has to sign in again
+        await endAllSessions(user.id, 'password reset').catch((e) => console.error('Reset password, sign-out:', e?.message));
         return { success: true, message: 'Password updated successfully. Redirecting to login…' };
     } catch (err) {
         console.error('Reset password error:', (err as Error)?.message || 'unknown');

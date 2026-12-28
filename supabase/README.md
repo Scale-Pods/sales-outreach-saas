@@ -44,6 +44,7 @@ Earlier scripts create tables that later ones extend, so a fresh database needs 
 | 12 | `voice/20261207_keep_recording_link.sql` | Keeps the archived recording link on a call |
 | 13 | `voice/20261208_voice_engine.sql` | Voice engine timer (pg_cron every 5 s → `/api/voice/engine/tick`) |
 | 14 | `email/042_email_engine_timer.sql` | Email engine timer (pg_cron every minute → `/api/email/cron/tick`) |
+| 15 | `shared/20270125_app_sessions.sql` | Signed-in devices and signing them out |
 
 Note: scripts 2–4 and 6–7 were written before the folders were split. Besides their `voice_*` objects,
 they add voice columns and triggers to the shared `campaigns` / `campaign_leads` tables and to

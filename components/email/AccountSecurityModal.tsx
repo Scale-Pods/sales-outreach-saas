@@ -3,10 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import DOMPurify from 'isomorphic-dompurify';
-import { ShieldCheck, Smartphone, LogOut, X, CheckCircle2, AlertCircle, Loader2, Trash2, Download, ExternalLink } from 'lucide-react';
+import { ShieldCheck, Smartphone, X, CheckCircle2, AlertCircle, Loader2, Trash2, Download, ExternalLink } from 'lucide-react';
 import { createClient } from '@/lib/email/supabase/client';
 
 import { InfoTooltip } from '@/components/email/ui';
+import { SessionList } from '@/components/auth/session-list';
 import type { WorkspaceRole } from '@/lib/email/workspace';
 
 interface AccountSecurityModalProps {
@@ -35,7 +36,6 @@ export function AccountSecurityModal({
   } | null>(null);
   const [verifyCode, setVerifyCode] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [signingOutAll, setSigningOutAll] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingWorkspace, setDeletingWorkspace] = useState(false);
@@ -135,21 +135,6 @@ export function AccountSecurityModal({
     }
   };
 
-  const handleSignOutAllDevices = async () => {
-    try {
-      setSigningOutAll(true);
-      const res = await fetch('/api/email/auth/signout-all', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to sign out of all devices');
-      }
-      window.location.href = '/dashboard/email';
-    } catch (err: any) {
-      setStatusMsg({ type: 'error', text: err?.message || 'Sign out failed' });
-      setSigningOutAll(false);
-    }
-  };
-
   const handleExportWorkspace = () => {
     window.location.href = '/api/email/workspace/export';
   };
@@ -178,7 +163,7 @@ export function AccountSecurityModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
-      <div className="w-full max-w-lg rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
+      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl border border-line bg-surface shadow-2xl animate-modal-enter">
         <div className="flex items-center justify-between px-5 py-4 border-b border-line">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-brand/10 border border-transparent text-brand">
@@ -320,23 +305,8 @@ export function AccountSecurityModal({
             )}
           </div>
 
-          {/* Global Session Termination */}
-          <div className="rounded-lg border border-line bg-surface-2 p-4 flex items-center justify-between gap-4">
-            <div>
-              <div className="text-xs font-semibold text-fg">Active Sessions</div>
-              <div className="text-[11px] text-fg-3">
-                Immediately revoke all active browser & API sessions across every device.
-              </div>
-            </div>
-            <button
-              onClick={handleSignOutAllDevices}
-              disabled={signingOutAll}
-              className="px-3 py-1.5 rounded-lg bg-danger/10 hover:bg-danger/20 border border-transparent text-xs font-medium text-danger transition-colors shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              {signingOutAll ? 'Signing out...' : 'Log out all devices'}
-            </button>
-          </div>
+          {/* Signed-in devices */}
+          <SessionList />
 
           {/* Data Export & Delete Upon Leaving */}
           <div className="rounded-lg border border-line bg-surface-2 p-4 space-y-3">
