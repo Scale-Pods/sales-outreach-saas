@@ -59,7 +59,7 @@ export async function updateLead(workspaceId: string, leadId: string, changes: L
         if (email && !/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(email)) throw new HttpError(400, "That email address doesn't look right.");
         patch.email = email || null;
         // what was found out about the old address says nothing about the new one
-        Object.assign(patch, { verification_status: "unverified", verification_details: null, verified_at: null, esp_type: null });
+        Object.assign(patch, { verification_status: "unverified", verification_details: {}, verified_at: null, esp_type: null });
     }
 
     if (changes.phone !== undefined) {
@@ -73,7 +73,8 @@ export async function updateLead(workspaceId: string, leadId: string, changes: L
     }
 
     const email = "email" in patch ? patch.email : cleanEmail(lead.email);
-    const phone = "phone_e164" in patch ? patch.phone_e164 : lead.phone_e164 || lead.phone;
+    // the database counts only an address or a full number as a way to reach someone
+    const phone = "phone_e164" in patch ? patch.phone_e164 : lead.phone_e164;
     if (("email" in patch || "phone_e164" in patch) && !email && !phone) throw new HttpError(400, "Keep an email address or a phone number, or there is no way to reach them.");
 
     if (changes.extra) {
