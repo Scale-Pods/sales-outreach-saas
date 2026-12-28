@@ -445,6 +445,8 @@ export async function outreachDetail(workspaceId: string, id: string, page = 0) 
                     paused: m.paused,
                     has_email: Boolean(cleanEmail(lead.email)),
                     has_phone: Boolean(lead.phone_e164),
+                    email: cleanEmail(lead.email),
+                    phone: lead.phone_e164 ?? null,
                     channels: Object.fromEntries(
                         campaigns.map((c) => {
                             const en = enrolments.find((e) => e.campaign_id === c.id && e.lead_id === m.lead_id);

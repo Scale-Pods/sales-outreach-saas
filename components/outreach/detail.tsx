@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight, LayoutDashboard, Mail, MessageSquareText, Pause, Play, Plus, Trash2, Upload, Users } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, LayoutDashboard, Mail, MessageSquareText, Pause, Pencil, Play, Plus, Trash2, Upload, Users } from "lucide-react";
 import { Badge, Button, EmptyState, Modal, Page, Tabs, fmtDate, toast } from "@/components/saas/ui";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { PICKED_KEY, call } from "./add-to-campaign";
+import { EditLead } from "@/components/leads/edit-lead";
 import { CHANNEL_LABEL, STATUS } from "./list";
 import { EmailEditor } from "./email-editor";
 import { Overview } from "./overview";
@@ -53,6 +54,7 @@ export function OutreachDetail() {
     const [page, setPage] = useState(0);
     const [busy, setBusy] = useState(false);
     const [openLead, setOpenLead] = useState<string | null>(null);
+    const [editing, setEditing] = useState<string | null>(null);
     const [timeline, setTimeline] = useState<Timeline | null>(null);
     const [importing, setImporting] = useState(false);
     const [tab, setTab] = useState<StudioTab>("overview");
@@ -236,10 +238,12 @@ export function OutreachDetail() {
                 "leads",
                 <div className="space-y-4">
             <div className="glass overflow-x-auto rounded-2xl">
-                <table className="w-full min-w-[720px] text-left text-[12.5px]">
+                <table className="w-full min-w-[960px] text-left text-[12.5px]">
                     <thead>
                         <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                             <th className="px-4 py-3 font-semibold">Lead</th>
+                            <th className="px-4 py-3 font-semibold">Email</th>
+                            <th className="px-4 py-3 font-semibold">Phone</th>
                             {channels.map((c) => (
                                 <th key={c} className="px-4 py-3 font-semibold">{CHANNEL_LABEL[c]}</th>
                             ))}
@@ -255,6 +259,8 @@ export function OutreachDetail() {
                                     </button>
                                     <p className="text-[11.5px] text-fg-3">{l.company}</p>
                                 </td>
+                                <td className="break-all px-4 py-3 text-fg-2">{l.email ?? <span className="text-fg-3">None</span>}</td>
+                                <td className="whitespace-nowrap px-4 py-3 font-mono text-fg-2">{l.phone ?? <span className="font-sans text-fg-3">None</span>}</td>
                                 {channels.map((c) => {
                                     const s = state(l.channels[c] ?? null, c === "email" ? l.has_email : l.has_phone, c);
                                     const next = l.channels[c]?.next_send_at;
@@ -270,6 +276,9 @@ export function OutreachDetail() {
                                 })}
                                 <td className="whitespace-nowrap px-4 py-3 text-right">
                                     {l.paused && <Badge tone="amber">Paused</Badge>}
+                                    <Button size="sm" variant="ghost" icon={Pencil} disabled={busy} onClick={() => setEditing(l.id)}>
+                                        Edit
+                                    </Button>
                                     <Button size="sm" variant="ghost" icon={l.paused ? Play : Pause} disabled={busy} onClick={() => pauseLead(l.id, !l.paused)}>
                                         {l.paused ? "Resume" : "Pause"}
                                     </Button>
@@ -310,6 +319,8 @@ export function OutreachDetail() {
 
                 </div>,
             )}
+
+            <EditLead leadId={editing} outreachId={id} onClose={() => setEditing(null)} onSaved={load} />
 
             <Modal
                 open={openLead !== null}
