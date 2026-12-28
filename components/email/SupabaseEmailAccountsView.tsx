@@ -875,7 +875,7 @@ export function SupabaseEmailAccountsView({
       )}
 
       {/* Plan limits and background jobs */}
-      <div className="grid grid-cols-1 gap-x-8 gap-y-4 rounded-lg border border-line bg-surface px-4 py-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-4 pb-2 sm:grid-cols-2 lg:grid-cols-4">
         {(
           [
             { label: 'Inboxes connected', used: usage?.inboxes.used ?? accounts.length, max: usage?.inboxes.max ?? 5, unit: 'inboxes' },
@@ -939,11 +939,11 @@ export function SupabaseEmailAccountsView({
       </div>
 
       {/* Main Table */}
-      <div className="bg-surface border border-line rounded-xl overflow-hidden">
+      <div className="border-y border-line">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-line text-[11.5px] font-medium text-fg-3 bg-canvas/60 r whitespace-nowrap">
+              <tr className="border-b border-line text-[11.5px] font-medium text-fg-3 whitespace-nowrap">
                 <th className="py-3 pl-3 pr-2 whitespace-nowrap">Email</th>
                 <th className="py-3 px-2 whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
@@ -989,7 +989,7 @@ export function SupabaseEmailAccountsView({
                     <InfoTooltip label="About status" content={EMAIL_HELP.mailboxStatus} side="bottom" />
                   </span>
                 </th>
-                <th className="md:sticky md:right-0 md:z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">Actions</th>
+                <th className="md:sticky md:right-0 md:z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-canvas border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line/70">
@@ -1280,7 +1280,7 @@ export function SupabaseEmailAccountsView({
                     </td>
 
                     {/* Actions: pinned to the right edge so they stay visible while the wide table scrolls */}
-                    <td className="md:sticky md:right-0 md:z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-surface group-hover/row:bg-surface-2 transition-colors border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">
+                    <td className="md:sticky md:right-0 md:z-[1] py-3 pl-3 pr-3 text-right whitespace-nowrap bg-canvas group-hover/row:bg-surface-2 transition-colors border-l border-line shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.45)]">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
@@ -1352,7 +1352,7 @@ export function SupabaseEmailAccountsView({
       {isTrackingDomainsEnabled() && (
 <div
         data-guide="email-dns-tracking"
-        className="bg-surface border border-tint/[0.08] rounded-xl p-5 shadow-sm space-y-4"
+        className="pt-2 space-y-4"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
           <div className="min-w-0">
@@ -1411,11 +1411,11 @@ export function SupabaseEmailAccountsView({
         </form>
 
         {/* Domains List Table */}
-        <div className="border border-line rounded-lg overflow-hidden">
+        <div className="border-t border-line">
           <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-line text-[11px] font-medium text-fg-3 bg-canvas/50 r">
+              <tr className="border-b border-line text-[11px] font-medium text-fg-3">
                 <th className="py-2.5 px-3">Domain</th>
                 <th className="py-2.5 px-3">CNAME Target</th>
                 <th className="py-2.5 px-3">Status</th>
@@ -1763,7 +1763,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   {/* SMTP Config (Required for Sending) */}
-                  <div className="p-3 rounded-lg bg-canvas border border-line space-y-2">
+                  <div className="border-t border-line pt-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-fg">Sending (SMTP)</span>
                       <span
@@ -1841,7 +1841,7 @@ export function SupabaseEmailAccountsView({
                   </div>
 
                   {/* IMAP Config (Toggleable — Enabled by Default) */}
-                  <div className="p-3 rounded-lg bg-canvas border border-line space-y-2.5">
+                  <div className="border-t border-line pt-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div
                         onClick={() => setFormImapEnabled(!formImapEnabled)}

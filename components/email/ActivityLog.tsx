@@ -72,7 +72,7 @@ export function ActivityLog({
   };
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-6">
+    <div className="min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
         <div>
           <div className="flex items-center gap-2">
@@ -156,37 +156,37 @@ export function ActivityLog({
               No security audit events recorded yet.
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-line">
+            <div className="overflow-x-auto border-t border-line">
               <table className="w-full text-left text-xs">
-                <thead className="bg-surface-2 text-fg-3 border-b border-line text-[11px] r">
+                <thead className="text-fg-3 border-b border-line text-[11px]">
                   <tr>
-                    <th className="px-4 py-2.5 font-medium">Timestamp</th>
-                    <th className="px-4 py-2.5 font-medium">Activity</th>
-                    <th className="px-4 py-2.5 font-medium">Actor</th>
-                    <th className="px-4 py-2.5 font-medium">Resource</th>
-                    <th className="px-4 py-2.5 font-medium">Affected</th>
-                    <th className="px-4 py-2.5 font-medium">IP Address</th>
+                    <th className="px-3 first:pl-0 py-2.5 font-medium">Timestamp</th>
+                    <th className="px-3 first:pl-0 py-2.5 font-medium">Activity</th>
+                    <th className="px-3 first:pl-0 py-2.5 font-medium">Actor</th>
+                    <th className="px-3 first:pl-0 py-2.5 font-medium">Resource</th>
+                    <th className="px-3 first:pl-0 py-2.5 font-medium">Affected</th>
+                    <th className="px-3 first:pl-0 py-2.5 font-medium">IP Address</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {filteredAuditLogs.map((entry) => (
                     <tr key={entry.id} className="hover:bg-surface-2/60 transition-colors">
-                      <td className="px-4 py-2.5 text-fg-3 whitespace-nowrap font-mono text-[11px]">
+                      <td className="px-3 first:pl-0 py-2.5 text-fg-3 whitespace-nowrap font-mono text-[11px]">
                         {formatDate(entry.created_at)}
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-3 py-2.5">
                         <span className="px-2 py-0.5 rounded bg-brand/10 text-brand border border-transparent font-mono text-[11px]">
                           {entry.action}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-fg font-mono text-[11px]">
+                      <td className="px-3 py-2.5 text-fg font-mono text-[11px]">
                         {entry.actor_email || 'system'}
                       </td>
-                      <td className="px-4 py-2.5 text-fg-3 font-mono text-[11px]">
+                      <td className="px-3 py-2.5 text-fg-3 font-mono text-[11px]">
                         {entry.resource_type ? `${entry.resource_type}:${(entry.resource_id || '').slice(0, 8)}` : '-'}
                       </td>
-                      <td className="px-4 py-2.5 text-fg-2 font-mono">{entry.affected_count ?? 1}</td>
-                      <td className="px-4 py-2.5 text-fg-3 font-mono text-[11px]">
+                      <td className="px-3 py-2.5 text-fg-2 font-mono">{entry.affected_count ?? 1}</td>
+                      <td className="px-3 py-2.5 text-fg-3 font-mono text-[11px]">
                         {entry.ip_address || '-'}
                       </td>
                     </tr>
@@ -204,11 +204,11 @@ export function ActivityLog({
               No dispatch activity recorded yet.
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-line">
               {logs.map((log) => (
                 <div
                   key={log.id}
-                  className="p-3 rounded-xl bg-surface-2 border border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     {log.status === 'sent' ? (

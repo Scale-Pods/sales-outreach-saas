@@ -812,7 +812,7 @@ export function SupabaseAgentsView() {
         )}
 
         {isLoadingDetail || !editingAgent ? (
-          <div className="p-12 rounded-xl border border-tint/[0.08] bg-surface flex items-center justify-center">
+          <div className="py-12 flex items-center justify-center">
             <ScalePodsOrbitalLoader
               size="md"
               label="Loading agent configuration..."
@@ -822,7 +822,7 @@ export function SupabaseAgentsView() {
         ) : (
           <>
             {/* Builder Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-tint/[0.08] bg-surface">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -999,7 +999,7 @@ export function SupabaseAgentsView() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Left: Alert Settings + Recommended Actions */}
                 <div className="space-y-5">
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="border-t border-line pt-4 space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Bell className="w-3.5 h-3.5 text-warning" />
                       Critical issue alerts
@@ -1066,7 +1066,7 @@ export function SupabaseAgentsView() {
                     </div>
                   </section>
 
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="border-t border-line pt-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-semibold text-fg flex items-center gap-2">
                         <ShieldCheck className="w-3.5 h-3.5 text-success" />
@@ -1078,7 +1078,7 @@ export function SupabaseAgentsView() {
                     </div>
 
                     {delivRecs.filter((r) => r.status === 'open').length === 0 ? (
-                      <div className="p-5 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                      <div className="py-5 text-xs text-fg-3 text-center">
                         No open recommendations. Click <strong className="text-fg">Run Check Now</strong> to audit your workspace.
                       </div>
                     ) : (
@@ -1143,14 +1143,14 @@ export function SupabaseAgentsView() {
                   </section>
 
                   {/* Per-mailbox bounce view (last 30 days, worst first) */}
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="border-t border-line pt-4 space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Mail className="w-3.5 h-3.5 text-brand" />
                       Mailboxes, last 30 days
                       <InfoTooltip content="Emails sent and bounced per inbox. Under 3% bounced is healthy; over 5% can hurt your domain. An inbox needs at least 10 sends before it's judged." />
                     </div>
                     {delivMailboxes.length === 0 ? (
-                      <div className="p-4 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                      <div className="py-4 text-xs text-fg-3 text-center">
                         No sending inboxes connected yet.
                       </div>
                     ) : (
@@ -1194,8 +1194,8 @@ export function SupabaseAgentsView() {
                 </div>
 
                 {/* Right: daily log, newest first, grouped by day */}
-                <section className="rounded-xl border border-line bg-surface">
-                  <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+                <section className="border-y border-line min-w-0">
+                  <div className="flex items-center justify-between gap-2 border-b border-line py-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Activity className="w-3.5 h-3.5 text-brand" />
                       Daily log
@@ -1263,7 +1263,7 @@ export function SupabaseAgentsView() {
               {/* LEFT COLUMN: Mode, Campaign Scope & Knowledge Base */}
               <div className="space-y-5">
                 {/* Execution Mode */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="border-t border-line pt-4 space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <AiMark className="w-3.5 h-3.5 text-brand" />
                     How replies go out
@@ -1358,7 +1358,7 @@ export function SupabaseAgentsView() {
 
                 {/* How the agent writes: tone, length and guidance */}
                 {editingAgent.agent_type === 'reply_agent' && (
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="border-t border-line pt-4 space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <AiMark className="w-3.5 h-3.5 text-brand" />
                       How the agent writes
@@ -1471,7 +1471,7 @@ export function SupabaseAgentsView() {
                 )}
 
                 {/* Campaign Assignment */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="border-t border-line pt-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-fg">Campaign Assignment</div>
                     <div className="inline-flex rounded-lg border border-tint/[0.08] bg-surface-2 p-0.5 text-[11px]">
@@ -1536,7 +1536,7 @@ export function SupabaseAgentsView() {
                 {/* Audience & Cost Guard */}
                 <section
                   aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3.5 min-w-0"
+                  className="border-t border-line pt-4 space-y-3.5 min-w-0"
                 >
                   <div
                     id="agent-audience-heading"
@@ -1825,7 +1825,7 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Knowledge Base */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="border-t border-line pt-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-semibold text-fg">Knowledge Base (KB)</div>
@@ -2001,7 +2001,7 @@ export function SupabaseAgentsView() {
               {/* RIGHT COLUMN: Safety Constraints, Escalation & Activity Log */}
               <div className="space-y-5">
                 {/* Safety Constraints & Exclusions */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="border-t border-line pt-4 space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     Safety Constraints &amp; Exclusions
@@ -2072,7 +2072,7 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Escalation Notifications */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="border-t border-line pt-4 space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Bell className="w-3.5 h-3.5 text-warning" />
                     Escalation Notification
@@ -2122,13 +2122,13 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Recent Activity Log */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="border-t border-line pt-4 space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Activity className="w-3.5 h-3.5 text-brand" />
                     Recent Activity Log (Last 20 Runs)
                   </div>
                   {runs.length === 0 ? (
-                    <div className="p-4 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                    <div className="py-4 text-xs text-fg-3 text-center">
                       No runs recorded yet. Activate this agent and assign campaigns to begin.
                     </div>
                   ) : (
@@ -2284,7 +2284,7 @@ export function SupabaseAgentsView() {
       )}
 
       {/* Top Filter & Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-tint/[0.08] bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
           <div className="relative flex-1 min-w-[200px] max-w-xs">
             <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2340,11 +2340,11 @@ export function SupabaseAgentsView() {
 
       {/* Agents Card Grid */}
       {isLoading ? (
-        <div className="p-12 rounded-xl border border-tint/[0.08] bg-surface flex items-center justify-center">
+        <div className="py-12 flex items-center justify-center">
           <ScalePodsOrbitalLoader size="md" label="Loading workspace agents..." className="text-brand" />
         </div>
       ) : filteredAgents.length === 0 ? (
-        <div className="p-12 rounded-xl border border-tint/[0.08] bg-surface text-center space-y-3">
+        <div className="py-12 text-center space-y-3">
           <ScalePodsEmptyEmblem size={48} icon={<Bot className="w-5 h-5 text-brand" />} />
           <h3 className="text-sm font-semibold text-fg">No AI Reply Agents yet</h3>
           <p className="text-xs text-fg-3 max-w-md mx-auto">

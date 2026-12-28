@@ -18,8 +18,8 @@ export function WhatsAppFaqPanel({ kb, patch }: PanelProps) {
         toast("Added");
     };
     return (
-        <div className="space-y-4">
-            <Card title="Add a question and its answer" description="When a customer asks this, the AI uses your answer word for word. Good for prices, policies and opening hours.">
+        <div className="space-y-5">
+            <Card flat title="Add a question and its answer" description="When a customer asks this, the AI uses your answer word for word. Good for prices, policies and opening hours.">
                 <div className="space-y-3">
                     <Field label="Question">
                         <Input value={q} placeholder="Do you offer a free trial?" onChange={(e) => setQ(e.target.value)} />
@@ -35,10 +35,12 @@ export function WhatsAppFaqPanel({ kb, patch }: PanelProps) {
                 </div>
             </Card>
             {kb.faqs.length === 0 ? (
-                <EmptyState icon={HelpCircle} title="No questions yet" description="Add the questions customers ask most often." />
+                <div className="sp-section">
+                    <EmptyState flat icon={HelpCircle} title="No questions yet" description="Add the questions customers ask most often." />
+                </div>
             ) : (
-                <Card>
-                    <div className="-my-2 divide-y divide-tint/[0.08]">
+                <Card flat>
+                    <div className="-mt-2 divide-y divide-tint/[0.08]">
                         {kb.faqs.map((f) => (
                             <div key={f.id} className="flex items-start gap-3 py-3">
                                 <div className="min-w-0 flex-1">

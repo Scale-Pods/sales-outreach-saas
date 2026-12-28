@@ -295,7 +295,10 @@ function Shell({ children }: { children: ReactNode }) {
             <div className="app-grid-overlay" />
 
             {/* Mobile top bar */}
-            <div className="mobile-topbar sp-chrome fixed inset-x-0 top-0 z-[180] h-14 items-center gap-3 border-b px-4">
+            <div
+                className="mobile-topbar sp-chrome fixed inset-x-0 top-0 z-[180] h-14 items-center gap-3 border-b px-4"
+                style={/^\/dashboard\/(email|whatsapp|outreach)/.test(pathname) ? { background: "rgb(var(--surface))" } : undefined}
+            >
                 <button
                     onClick={() => setMobileOpen((v) => !v)}
                     aria-label={mobileOpen ? "Close menu" : "Open menu"}

@@ -55,6 +55,7 @@ export function Card({
     className,
     bodyClassName,
     footer,
+    flat,
 }: {
     title?: ReactNode;
     description?: ReactNode;
@@ -65,12 +66,14 @@ export function Card({
     className?: string;
     bodyClassName?: string;
     footer?: ReactNode;
+    /** no box: the section sits on the page, with a hairline above it when something comes before it */
+    flat?: boolean;
 }) {
     const hasHeader = title || actions;
     return (
-        <section className={cx("glass flex min-w-0 flex-col rounded-lg", className)}>
+        <section className={cx("flex min-w-0 flex-col", flat ? "sp-section" : "glass rounded-lg", className)}>
             {hasHeader && (
-                <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 pb-4 pt-5 sm:px-5">
+                <header className={cx("flex flex-wrap items-start justify-between gap-x-4 gap-y-3 pb-4", !flat && "px-4 pt-5 sm:px-5")}>
                     <div className="flex min-w-0 flex-[1_1_220px] items-start gap-3">
                         {Icon && <Icon size={16} className="mt-0.5 shrink-0 text-fg-3" />}
                         <div className="min-w-0 pt-0.5">
@@ -82,10 +85,10 @@ export function Card({
                 </header>
             )}
             {children !== undefined && (
-                <div className={cx(hasHeader ? "px-4 pb-5 sm:px-5" : "p-4 sm:p-5", "min-w-0 flex-1", bodyClassName)}>{children}</div>
+                <div className={cx(!flat && (hasHeader ? "px-4 pb-5 sm:px-5" : "p-4 sm:p-5"), "min-w-0 flex-1", bodyClassName)}>{children}</div>
             )}
             {footer && (
-                <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3.5" style={{ borderColor: "var(--line)" }}>
+                <footer className={cx("flex flex-wrap items-center justify-end gap-2 border-t py-3.5", !flat && "px-5")} style={{ borderColor: "var(--line)" }}>
                     {footer}
                 </footer>
             )}
@@ -560,11 +563,14 @@ export function Tabs<T extends string>({
     value,
     onChange,
     className,
+    variant = "pill",
 }: {
     tabs: { value: T; label: string; icon?: IconType; badge?: ReactNode }[];
     value: T;
     onChange: (v: T) => void;
     className?: string;
+    /** "line": a hairline with a bar under the chosen tab, for page and section navigation */
+    variant?: "pill" | "line";
 }) {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -573,7 +579,7 @@ export function Tabs<T extends string>({
         if (el && box && box.scrollWidth > box.clientWidth) box.scrollTo({ left: el.offsetLeft - 8, behavior: "smooth" });
     }, [value]);
     return (
-        <div ref={ref} className={cx("sp-tabs", className)} role="tablist">
+        <div ref={ref} className={cx(variant === "line" ? "sp-tabs-line" : "sp-tabs", className)} role="tablist">
             {tabs.map((t) => {
                 const Icon = t.icon;
                 return (
@@ -647,13 +653,17 @@ export function ProviderTile({ icon: Icon, color, size = 40, text }: { icon?: Ic
     );
 }
 
-export function EmptyState({ icon: Icon, title, description, action }: { icon: IconType; title: string; description?: string; action?: ReactNode }) {
+export function EmptyState({ icon: Icon, title, description, action, flat }: { icon: IconType; title: string; description?: string; action?: ReactNode; flat?: boolean }) {
     return (
-        <div className="glass-inset flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center" style={{ borderStyle: "dashed" }}>
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "rgb(var(--tint) / 0.05)", color: "rgb(var(--fg-3))", border: "1px solid var(--line)" }}>
-                <Icon size={20} />
-            </span>
-            <p className="mt-4 text-[14px] font-semibold text-fg">{title}</p>
+        <div className={cx("flex flex-col items-center justify-center text-center", flat ? "px-2 py-10" : "glass-inset rounded-2xl px-6 py-12")} style={flat ? undefined : { borderStyle: "dashed" }}>
+            {flat ? (
+                <Icon size={22} className="text-fg-3" />
+            ) : (
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "rgb(var(--tint) / 0.05)", color: "rgb(var(--fg-3))", border: "1px solid var(--line)" }}>
+                    <Icon size={20} />
+                </span>
+            )}
+            <p className={cx("text-[14px] font-semibold text-fg", flat ? "mt-3" : "mt-4")}>{title}</p>
             {description && <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
             {action && <div className="mt-5">{action}</div>}
         </div>

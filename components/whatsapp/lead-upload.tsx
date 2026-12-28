@@ -214,6 +214,7 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
         return (
             <div className="space-y-4">
                 <Tabs
+                    variant="line"
                     value={source}
                     onChange={(s) => (setSource(s as Source), setError(null))}
                     tabs={[
@@ -288,7 +289,7 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
     ];
     return (
         <div ref={review} className="space-y-5">
-            <div className="glass-inset flex items-center justify-between gap-3 rounded-xl px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 border-b border-tint/[0.08] pb-2.5">
                 <p className="flex min-w-0 items-center gap-2 text-[13px] text-fg">
                     <FileSpreadsheet size={15} className="shrink-0 text-fg-3" />
                     <span className="truncate font-medium">{table.name}</span>
@@ -333,9 +334,9 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
                             </Button>
                         )}
                     </div>
-                    <div className="max-h-[380px] overflow-auto rounded-xl border" style={{ borderColor: "var(--line)" }}>
+                    <div className="max-h-[380px] overflow-auto border-y" style={{ borderColor: "var(--line)" }}>
                         <table className="w-full min-w-[640px] text-left text-[12.5px]">
-                            <thead className="sticky top-0 z-[1]" style={{ background: "rgb(var(--surface))" }}>
+                            <thead className="sticky top-0 z-[1] bg-canvas">
                                 <tr className="whitespace-nowrap text-[11.5px] text-fg-3">
                                     {["Row", "Name", "WhatsApp number 1", ...(more[0] ? ["Number 2"] : []), ...(more[1] ? ["Number 3"] : []), ...details.map(([, label]) => label), ...custom.map((h) => names[h]?.trim() || h), "Status"].map((h, i) => (
                                         <th key={`${h}-${i}`} className="max-w-[180px] truncate px-3 py-2 font-medium">

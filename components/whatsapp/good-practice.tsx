@@ -13,7 +13,7 @@ const TIPS = [
 /** Advice for first messages on WhatsApp. It informs and never blocks a send. */
 export function WhatsAppGoodPractice({ className = "" }: { className?: string }) {
     return (
-        <details className={`group rounded-xl border px-3.5 py-2.5 ${className}`} style={{ borderColor: "var(--line)" }}>
+        <details className={`group py-1 ${className}`}>
             <summary className="flex cursor-pointer list-none items-center gap-2 text-[12.5px] text-fg-2 [&::-webkit-details-marker]:hidden">
                 <Lightbulb size={14} className="shrink-0 text-amber-500" />
                 <span className="font-medium">Good practice for first messages</span>

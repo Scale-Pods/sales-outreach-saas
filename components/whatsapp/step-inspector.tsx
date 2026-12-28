@@ -393,7 +393,7 @@ function LeadPreview({ list, pos, onIndex, onlySkipped, onOnlySkipped, whenFor, 
             setBusy(false);
         }
     };
-    if (!tpl) return <EmptyState icon={MessageSquareText} title="Pick a template" description="The message shows here as each lead will get it." />;
+    if (!tpl) return <EmptyState flat icon={MessageSquareText} title="Pick a template" description="The message shows here as each lead will get it." />;
     return (
         <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--line)" }}>
             <div className="flex flex-wrap items-center justify-between gap-2">

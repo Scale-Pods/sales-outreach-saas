@@ -189,7 +189,7 @@ export function OutreachDetail() {
     if (error)
         return (
             <Page>
-                <EmptyState icon={Pause} title="Could not load this outreach" description={error} action={<Button href="/dashboard/outreach">All outreaches</Button>} />
+                <EmptyState flat icon={Pause} title="Could not load this outreach" description={error} action={<Button href="/dashboard/outreach">All outreaches</Button>} />
             </Page>
         );
     if (!data) return <Page>Loading…</Page>;
@@ -244,7 +244,7 @@ export function OutreachDetail() {
                     </Badge>
                     {running && o.paused_channels?.length ? <Badge tone="amber">{o.paused_channels.map((c) => CHANNEL_LABEL[c]).join(" and ")} paused</Badge> : null}
                 </div>
-                <Tabs value={tab} onChange={(t) => show(t as StudioTab)} tabs={tabs} />
+                <Tabs variant="line" value={tab} onChange={(t) => show(t as StudioTab)} tabs={tabs} />
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                     <span className="hidden text-[12px] text-fg-3 xl:inline">{data.total.toLocaleString()} leads</span>
                     <Button size="sm" icon={Upload} disabled={busy} onClick={addLeadsNow}>
@@ -270,7 +270,7 @@ export function OutreachDetail() {
             {pane(
                 "leads",
                 <div className="space-y-4">
-            <div className="glass overflow-x-auto rounded-2xl">
+            <div className="overflow-x-auto border-y border-tint/[0.08]">
                 <table className="w-full min-w-[960px] text-left text-[12.5px]">
                     <thead>
                         <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>

@@ -34,6 +34,7 @@ export default function WhatsAppSettingsPage() {
                 description="Connect your number, create the messages WhatsApp has to approve, and choose how the AI replies."
             />
             <Tabs
+                variant="line"
                 value={tab}
                 onChange={go}
                 tabs={[

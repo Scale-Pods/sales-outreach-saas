@@ -44,8 +44,8 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
   return (
     <div className="space-y-5">
       {/* Header & Summary Strip */}
-      <div className="rounded-xl border border-tint/[0.08] bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-tint/[0.06]">
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-tint/[0.08]">
           <div>
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-brand" />
@@ -83,7 +83,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
 
         <div className="mt-5">
           {accounts.length === 0 ? (
-            <div className="p-8 text-center text-xs text-fg-3">
+            <div className="px-2 py-10 text-center text-xs text-fg-3">
               No connected accounts to inspect. Connect an inbox in Email Accounts to view mailbox diagnostics.
             </div>
           ) : (
@@ -112,7 +112,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                 return (
                   <div
                     key={acc.id}
-                    className="p-4 rounded-xl bg-surface-2 border border-tint/[0.08] flex flex-col justify-between space-y-3"
+                    className="p-4 rounded-xl bg-surface border border-tint/[0.08] flex flex-col justify-between space-y-3"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
@@ -146,7 +146,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                       </div>
 
                       {/* Daily Quota Progress */}
-                      <div className="p-2.5 rounded-lg bg-surface border border-tint/[0.06] space-y-1.5">
+                      <div className="border-t border-tint/[0.08] pt-3 space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] tabular-nums">
                           <span className="text-fg-3">Daily Send Quota</span>
                           <span className="text-fg font-medium">
@@ -162,7 +162,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                       </div>
 
                       {/* Real Provider Telemetry */}
-                      <div className="space-y-1.5 text-[11px] text-fg-3 bg-surface p-2.5 rounded-lg border border-tint/[0.06] tabular-nums">
+                      <div className="space-y-1.5 text-[11px] text-fg-3 border-t border-tint/[0.08] pt-3 tabular-nums">
                         {isGoogleOAuth && (
                           <>
                             <div className="flex items-center justify-between">

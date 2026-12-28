@@ -100,8 +100,8 @@ export function WhatsAppAnalytics() {
                 </div>
             )}
             {data && t && data.empty && !data.stopped.length && (
-                <Card>
-                    <EmptyState icon={BarChart2} title="Nothing sent in these dates" description="Numbers show here once a WhatsApp campaign sends. Try other dates or another campaign." />
+                <Card flat>
+                    <EmptyState flat icon={BarChart2} title="Nothing sent in these dates" description="Numbers show here once a WhatsApp campaign sends. Try other dates or another campaign." />
                     <div className="mt-2 flex justify-center">
                         <Button href="/dashboard/whatsapp/campaigns" variant="secondary">
                             Go to campaigns
@@ -112,7 +112,7 @@ export function WhatsAppAnalytics() {
             {data && t && !(data.empty && !data.stopped.length) && (
                 <div className={cx("wa-viz space-y-5 transition-opacity duration-200", loading && "opacity-60")}>
                     {data.truncated && <Callout tone="blue" title="Showing the newest messages">There are more messages in these dates than this page counts at once. Pick fewer days or one campaign for exact numbers.</Callout>}
-                    <div className="glass grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg px-1 py-1 lg:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-tint/[0.08] pb-2 lg:grid-cols-4">
                         <Tile label="Sent" value={n(t.sent)} now={t.sent} before={before?.sent} />
                         <Tile label="Delivered" value={pct(t.delivered, t.sent)} detail={outOf(t.delivered, t.sent)} now={t.delivered} before={before?.delivered} />
                         <Tile label="Read" value={pct(t.read, t.sent)} detail={outOf(t.read, t.sent)} now={t.read} before={before?.read} hint="Some people turn off read receipts, so the real number can be higher." />
@@ -125,16 +125,16 @@ export function WhatsAppAnalytics() {
                     </div>
 
                     <div className="grid gap-5 lg:grid-cols-2">
-                        <Card title="Messages by day">
+                        <Card flat title="Messages by day">
                             <Trend data={data.days} series={SENDS} empty="Nothing sent on these days." />
                         </Card>
-                        <Card title="Replies by day">
+                        <Card flat title="Replies by day">
                             <Trend data={data.days} series={REPLIES} empty="No replies on these days." />
                         </Card>
                     </div>
 
                     <div className="grid gap-5 lg:grid-cols-2">
-                        <Card title="Why messages failed" description="What Meta answered, most common first.">
+                        <Card flat title="Why messages failed" description="What Meta answered, most common first.">
                             {data.failures.length ? (
                                 <Bars rows={data.failures.map((f) => ({ key: `${f.category}:${f.reason}`, label: f.reason, note: f.guidance, count: f.count }))} color="var(--v-failed)" />
                             ) : (
@@ -154,7 +154,7 @@ export function WhatsAppAnalytics() {
                                 </div>
                             )}
                         </Card>
-                        <Card title="What people said" description="Each person once, sorted by the AI when their message came in.">
+                        <Card flat title="What people said" description="Each person once, sorted by the AI when their message came in.">
                             {data.groups.length ? (
                                 <Bars rows={[...data.groups].sort((a, b) => b.count - a.count).map((g) => ({ key: g.group, label: REPLY_LABEL[g.group], count: g.count }))} color="var(--v-positive)" />
                             ) : (
@@ -166,8 +166,9 @@ export function WhatsAppAnalytics() {
                         </Card>
                     </div>
 
-                    <Card title="Breakdown">
+                    <Card flat className="sp-rule" title="Breakdown">
                         <Tabs
+                            variant="line"
                             value={table}
                             onChange={(v) => setTable(v as typeof table)}
                             tabs={[
@@ -179,7 +180,7 @@ export function WhatsAppAnalytics() {
                         />
                         <div className="mt-3 max-h-[440px] overflow-auto">
                             <table className="w-full min-w-[640px] text-left text-[12.5px]">
-                                <thead className="sticky top-0 bg-surface">
+                                <thead className="sticky top-0 bg-canvas">
                                     <tr className="text-[11.5px] text-fg-3">
                                         {["Name", "Sent", "Delivered", "Read", "Failed", "Replies", "Positive", ...(table === "days" ? [] : ["Booking"])].map((h, i) => (
                                             <th key={h} className={cx("px-2 py-2 font-medium", i > 0 && "text-right")}>

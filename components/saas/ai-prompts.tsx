@@ -60,7 +60,7 @@ const thenLabel = (action: string) => THEN.find((x) => x.value === action)?.labe
 /** One part of the settings: what it is on the left, the fields on the right. */
 function Part({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {
     return (
-        <section className="grid gap-x-8 gap-y-3 px-4 py-5 sm:px-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <section className="grid gap-x-8 gap-y-3 py-5 first:pt-0 lg:grid-cols-[220px_minmax(0,1fr)]">
             <div>
                 <h3 className="text-[14px] font-semibold text-fg">{title}</h3>
                 {text && <p className="mt-1 text-[12.5px] leading-relaxed text-fg-3">{text}</p>}
@@ -89,7 +89,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
 
     return (
         <div className="space-y-5">
-            <div className="glass divide-y divide-tint/[0.08] rounded-lg">
+            <div className="sp-section divide-y divide-tint/[0.08]">
                 <Part
                     title="Who's replying"
                     text={
@@ -190,8 +190,8 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                 </Part>
             </div>
 
-            <div className="glass rounded-lg">
-                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+            <div className="sp-section">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
                     <div>
                         <h3 className="text-[14px] font-semibold text-fg">When a customer replies</h3>
                         <p className="mt-0.5 text-[12.5px] text-fg-3">The AI reads these from the top and follows the first one that fits.</p>
@@ -209,7 +209,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                     {draft.triggers.map((t, i) => (
                         <RuleRow key={t.id} index={i} trigger={t} onChange={(p) => updateTrigger(t.id, p)} onRemove={() => set({ triggers: draft.triggers.filter((x) => x.id !== t.id) })} />
                     ))}
-                    {draft.triggers.length === 0 && <p className="px-5 py-4 text-[12.5px] text-fg-3">No rules, so the AI doesn&apos;t reply. Your team answers from Conversations.</p>}
+                    {draft.triggers.length === 0 && <p className="py-4 text-[12.5px] text-fg-3">No rules, so the AI doesn&apos;t reply. Your team answers from Conversations.</p>}
                 </div>
             </div>
 
@@ -233,7 +233,7 @@ function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrig
     const left = LEFT_TO_TEAM.includes(t.action) ? t.action : "schedule_followup";
     return (
         <div className={cx(!t.enabled && "opacity-55")}>
-            <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
+            <div className="flex items-center gap-3 py-3">
                 <span className="w-4 shrink-0 text-[12px] tabular-nums text-fg-3">{index + 1}</span>
                 <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     <span className="min-w-0 flex-1 text-[13px] text-fg-3">
@@ -245,7 +245,7 @@ function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrig
                 <Toggle size="sm" checked={t.enabled} onChange={(v) => onChange({ enabled: v })} label={`Use the rule ${t.name}`} />
             </div>
             {open && (
-                <div className="grid gap-4 bg-tint/[0.03] px-4 py-4 sm:px-12 md:grid-cols-2">
+                <div className="grid gap-4 bg-tint/[0.03] px-3 py-4 sm:px-7 md:grid-cols-2">
                     <Field label="If they…">
                         <Select value={t.intent} onChange={(e) => onChange({ intent: e.target.value })} options={WHEN} />
                     </Field>

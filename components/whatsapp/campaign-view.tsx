@@ -6,7 +6,7 @@ import { campaignHours, extraFacts, hoursText, stepWhen, zoneText } from "@/comp
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock, ExternalLink, Info, Layers, MessageSquare, Users } from "lucide-react";
-import { Badge, Button, Callout, EmptyState, Modal, Select, cx, fmtDate } from "@/components/saas/ui";
+import { Badge, Button, Callout, EmptyState, Modal, Select, Tabs, cx, fmtDate } from "@/components/saas/ui";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
 import type { DeliveryFunnel, VersionResult } from "@/lib/whatsapp/funnel";
@@ -284,7 +284,7 @@ export function CampaignViewModal({
             }
         >
             <div className="space-y-4">
-                <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
+                <div className="grid grid-cols-3 gap-2 border-b border-tint/[0.08] pb-3 text-center sm:grid-cols-6">
                     {[
                         ["Leads", campaign.counts.total],
                         ["Waiting", campaign.counts.pending + campaign.counts.queued + Math.max(0, campaign.counts.sent - campaign.counts.finished)],
@@ -293,14 +293,14 @@ export function CampaignViewModal({
                         ["Opted out", campaign.counts.unsubscribed],
                         ["Failed", campaign.counts.failed],
                     ].map(([label, n]) => (
-                        <div key={String(label)} className="glass-inset rounded-xl px-2 py-2">
+                        <div key={String(label)} className="py-1">
                             <p className={cx("text-[15px] font-semibold tabular-nums", label === "Failed" && Number(n) > 0 ? "text-danger" : "text-fg")}>{n}</p>
                             <p className="text-[11px] text-fg-3">{label}</p>
                         </div>
                     ))}
                 </div>
 
-                <div className="glass-inset flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl px-3.5 py-2.5 text-[12px] text-fg-2">
+                <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[12px] text-fg-2">
                     <span className="inline-flex items-center gap-1.5">
                         <Clock size={13} className="text-fg-3" />
                         {hoursText(campaignHours(campaign))}, {campaign.schedule?.lead_time ? "each lead's local time" : zoneText(campaign.timezone)}
@@ -313,7 +313,7 @@ export function CampaignViewModal({
                 </div>
 
                 {/* Delivery Funnel (Item 15) — CSS width transitions, zero heavy charting lib */}
-                <div className="glass-inset rounded-xl p-3.5 space-y-2.5">
+                <div className="border-t border-tint/[0.08] pt-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                         <p className="text-[12.5px] font-semibold text-fg">Delivery funnel</p>
                         {funnel && (
@@ -352,7 +352,7 @@ export function CampaignViewModal({
                                     ["Replied", funnel.replied, funnel.replied_pct],
                                     ["Failed", funnel.failed, funnel.failed_pct],
                                 ].map(([label, count, pct]) => (
-                                    <div key={String(label)} className="rounded-lg border px-2.5 py-1.5" style={{ borderColor: "var(--line)" }}>
+                                    <div key={String(label)}>
                                         <p className={cx("text-[13px] font-semibold tabular-nums", label === "Failed" && Number(count) > 0 ? "text-danger" : "text-fg")}>
                                             {count} <span className="text-[11px] font-normal text-fg-3">({pct}%)</span>
                                         </p>
@@ -387,7 +387,7 @@ export function CampaignViewModal({
                 </div>
 
                 {funnel && funnel.sent > 0 && onFollowUp && (
-                    <div className="glass-inset rounded-xl p-3.5">
+                    <div className="border-t border-tint/[0.08] pt-3">
                         <p className="text-[13px] font-semibold text-fg">Follow up with some of them</p>
                         <p className="mt-0.5 text-[12px] text-fg-3">Saves them as a lead list and opens a new campaign for it. People who replied or opted out are left out.</p>
                         <div className="mt-2 flex flex-wrap gap-2">
@@ -400,28 +400,15 @@ export function CampaignViewModal({
                     </div>
                 )}
 
-                <div className="inline-flex rounded-lg border p-0.5" style={{ borderColor: "var(--line)", background: "rgba(255,255,255,0.02)" }}>
-                    <button
-                        type="button"
-                        onClick={() => setTab("steps")}
-                        className={cx(
-                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-all duration-150 active:scale-[0.98]",
-                            tab === "steps" ? "bg-surface-2 text-fg shadow-sm" : "text-fg-3 hover:text-fg",
-                        )}
-                    >
-                        <Layers size={13} /> Steps ({campaign.steps.length})
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setTab("leads")}
-                        className={cx(
-                            "inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-all duration-150 active:scale-[0.98]",
-                            tab === "leads" ? "bg-surface-2 text-fg shadow-sm" : "text-fg-3 hover:text-fg",
-                        )}
-                    >
-                        <Users size={13} /> Leads ({campaign.counts.total})
-                    </button>
-                </div>
+                <Tabs
+                    variant="line"
+                    value={tab}
+                    onChange={setTab}
+                    tabs={[
+                        { value: "steps", label: `Steps (${campaign.steps.length})`, icon: Layers },
+                        { value: "leads", label: `Leads (${campaign.counts.total})`, icon: Users },
+                    ]}
+                />
 
                 {tab === "steps" ? (
                     <div className="space-y-3">
@@ -442,7 +429,7 @@ export function CampaignViewModal({
                             const second = versionB(s.variants);
                             const results = versions.filter((v) => v.step_order === s.step_order);
                             return (
-                                <div key={s.step_order} className="glass-inset grid gap-4 rounded-xl p-3.5 md:grid-cols-[minmax(0,1fr)_320px]">
+                                <div key={s.step_order} className="grid gap-4 border-b border-tint/[0.08] pb-4 last:border-b-0 md:grid-cols-[minmax(0,1fr)_320px]">
                                     <div className="min-w-0 space-y-2.5">
                                         <div className="flex flex-wrap items-center gap-2">
                                             <p className="text-[13.5px] font-semibold text-fg">Step {s.step_order}</p>
@@ -460,7 +447,7 @@ export function CampaignViewModal({
                                         </p>
                                         {s.step_order > 1 && isSendIf(s.whatsapp_send_if) && <p className="text-[12px] text-fg-2">Goes to: {SEND_IF[s.whatsapp_send_if].toLowerCase()}</p>}
                                         {second && (
-                                            <div className="space-y-1.5 rounded-lg border p-2.5" style={{ borderColor: "var(--line)" }}>
+                                            <div className="space-y-1.5 border-t border-tint/[0.08] pt-2.5">
                                                 <p className="text-[12px] text-fg-2">
                                                     Testing two messages: <span className="font-mono">{s.whatsapp_template}</span> (A) and <span className="font-mono">{second.template}</span> (B), about half each.
                                                 </p>
@@ -521,7 +508,7 @@ export function CampaignViewModal({
                         </div>
                         {leadError && <Callout tone="red" title="Could not load leads">{leadError}</Callout>}
                         {loadingLeads && items.length === 0 ? (
-                            <div className="space-y-2 rounded-xl border p-3 animate-pulse" style={{ borderColor: "var(--line)" }} aria-busy="true" aria-label="Loading leads">
+                            <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading leads">
                                 {[0, 1, 2, 3, 4].map((i) => (
                                     <div key={i} className="flex items-center justify-between gap-4 py-1.5">
                                         <div className="h-3.5 w-36 rounded bg-tint/[0.08]" />
@@ -532,11 +519,11 @@ export function CampaignViewModal({
                                 ))}
                             </div>
                         ) : items.length === 0 ? (
-                            <EmptyState icon={Users} title="No leads found" description={statusFilter === "all" ? "Add leads to this campaign to see them here." : "No enrolled leads match that status."} />
+                            <EmptyState flat icon={Users} title="No leads found" description={statusFilter === "all" ? "Add leads to this campaign to see them here." : "No enrolled leads match that status."} />
                         ) : (
                             <>
                                 {/* Desktop table */}
-                                <div className="hidden w-full overflow-x-auto rounded-xl border md:block" style={{ borderColor: "var(--line)" }}>
+                                <div className="hidden w-full overflow-x-auto border-y md:block" style={{ borderColor: "var(--line)" }}>
                                     <table className="w-full min-w-[680px] text-left text-[12px]">
                                         <thead className="border-b text-[11.5px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                                             <tr>
@@ -595,9 +582,9 @@ export function CampaignViewModal({
                                 </div>
 
                                 {/* Mobile stacked cards (375px safe) */}
-                                <div className="space-y-2 md:hidden">
+                                <div className="divide-y divide-tint/[0.08] md:hidden">
                                     {items.map((l) => (
-                                        <div key={l.id} className="glass-inset space-y-1.5 rounded-xl p-3 text-[12px]">
+                                        <div key={l.id} className="space-y-1.5 py-3 text-[12px]">
                                             <div className="flex items-start justify-between gap-2">
                                                 <div className="min-w-0">
                                                     <p className="truncate font-semibold text-fg">{l.name || "Unnamed"}</p>
