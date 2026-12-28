@@ -7,7 +7,7 @@ import {
   parseCsvTextToTable,
   parseGoogleSheetsExportUrl,
 } from '@/lib/email/lead-importer';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { MAX_IMPORT_FILE_BYTES } from '@/lib/email/file-validator';
 import { readTextWithLimit } from '@/lib/email/read-limited';
 import { guessMapping } from '@/lib/leads/lead-rows';
@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'leads_import_sheet',
       limit: 10,
       windowMs: 60_000,

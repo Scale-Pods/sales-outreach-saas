@@ -9,7 +9,7 @@ import {
   handleWorkspaceError,
   type WorkspaceRole,
 } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { safeApiError } from '@/lib/email/security';
 import { CreditSystemUnavailableError } from '@/lib/ai/core/credits';
 import {
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'email_ai_chat_unified',
       limit: 25,
       windowMs: 60_000,

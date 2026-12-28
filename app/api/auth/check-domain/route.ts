@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdmission } from "@/lib/platform/domain-admission";
 import { extractDomain } from "@/lib/platform/domain-restrictions";
-import { enforceRateLimit } from "@/lib/email/rate-limit";
+import { enforcePersistentRateLimit } from "@/lib/email/rate-limit";
 import { inputError } from '@/lib/validation/input';
 
 export const runtime = "nodejs";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 /** GET ?email= | ?domain=   POST {email} | {domain} → may an account be created for this domain? */
 async function answer(req: NextRequest, input: unknown) {
-    const limited = enforceRateLimit({ namespace: "check-domain", limit: 30, windowMs: 60_000, request: req });
+    const limited = await enforcePersistentRateLimit({ namespace: "check-domain", limit: 30, windowMs: 60_000, request: req });
     if (limited) return limited;
     const value = typeof input === "string" ? input.trim() : "";
     if (!value || value.length > 320) return NextResponse.json({ allowed: false, code: "INVALID_INPUT", reason: "Send an email or a domain." }, { status: 400 });
