@@ -61,7 +61,7 @@ ScalePods sends and receives messages through Meta's **WhatsApp Business Platfor
 3. Add a payment method on Meta.
 4. Verify your business on Meta (not needed to start, but it raises your limits).
 5. Get at least one template approved in ${TEMPLATES}.
-6. Add leads with a WhatsApp number, and record how each one agreed to hear from you.
+6. Add leads with a WhatsApp number.
 7. Send a test to your own phone, then start a [campaign](${CAMPAIGNS}).
 
 Only connecting a number and having an approved template are required. The [WhatsApp overview](${HOME}) shows a checklist that ticks each step as you finish it.
@@ -438,14 +438,16 @@ ${CHECKED} Meta's guides: [Template review](${META}/templates/template-review/),
 /* ───────────────────────── Rules, limits, quality ───────────────────────── */
 
 const RULES = [
-  wa('rules', 'WhatsApp sending rules: opt-in, the 24-hour window and STOP', 'Who you may message, what you may send when, and what is not allowed.', SETTINGS,
+  wa('rules', 'WhatsApp sending rules: first messages, the 24-hour window and STOP', 'Who to message, what you may send when, and what is not allowed.', SETTINGS,
     'sending rules, opt in, consent, permission, 24 hour window, customer service window, stop, unsubscribe, opt out, policy, prohibited, restricted industries, cold messaging, bought list',
-    `## 1. Get permission first
-Message only people who gave you their number **and agreed** to hear from your business. The agreement should name your business, and you keep a record of it: a website form, an ad lead form, a signed form, a phone call.
+    `## 1. Who to message first
+Meta's policy asks that people **agree to hear from your business** before you message them. ScalePods doesn't ask you to prove it and doesn't block a campaign, so cold outreach can go out. The risk is yours to manage: if people block or report your messages, WhatsApp can lower your daily limit or restrict the number.
 
-**Don't message bought or scraped lists.** It gets numbers blocked and accounts restricted.
-
-ScalePods keeps the record for you. Campaigns don't start for people without one (you can change this under **Sending rules** in ${CONNECTION}). Record it when you upload leads, when you press Start, or in the chat.
+**Good practice**
+- People who asked (enquiries, form fills, past customers) reply best.
+- For cold lists, start small (20 to 50 a day), pick people the message fits, and say who you are and why you're writing.
+- Avoid bought or scraped lists. They get reported quickly.
+- Give an easy way out and watch the quality rating in ${CONNECTION}.
 
 ## 2. The 24-hour window
 | Situation | What you can send |
@@ -578,7 +580,7 @@ A connected number, at least one approved template and leads with WhatsApp numbe
 6. Under **Who gets it**, pick leads or **Upload your data**: Excel, CSV, TSV, ODS or JSON (up to 15 MB and 10,000 rows), a pasted list, or a Google Sheet link. A phone column is enough. Include country codes or choose the default country.
 7. Under **When it may send**, set first and last day, hours and days (10:00 to 19:00, Monday to Friday, to begin with), the wait between messages, a sending limit, the time zone or each lead's local time, the number, and **Stop when they reply**.
 8. In **Preview & test**, check real leads and **Send a test to your phone** (a real message, which Meta charges for).
-9. Press **Save**, then **Start** on the campaign list. If some people have no record that they agreed, ScalePods asks you to record it.
+9. Press **Save**, then **Start** on the campaign list.
 
 ## While it runs
 - Messages go out on their own, inside your hours.
@@ -736,7 +738,6 @@ The message on screen names the reason:
 - **A template isn't approved**, or isn't on the chosen number.
 - **No steps or no leads** with a WhatsApp number.
 - **A variable has no value** for some leads.
-- **No record that they agreed**: record it when asked.
 - **The number isn't live**: fix it in ${CONNECTION}.
 
 ## It is Active but nothing goes out
@@ -792,7 +793,7 @@ Only after deleting it from the WhatsApp app. A separate business number is bett
 Not with ScalePods today. Once connected, chat from ScalePods.
 
 ## Can I message anyone?
-No. Only people who agreed to hear from you, and first contact needs an approved template.
+ScalePods doesn't block cold messages, but Meta's policy asks that people agree to hear from you, and first contact needs an approved template. Blocks and reports can get a number restricted, so start small and write to people the message fits.
 
 ## Why do I need a template?
 Meta requires one for any message outside the 24-hour window.

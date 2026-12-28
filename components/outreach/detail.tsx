@@ -8,7 +8,6 @@ import { confirmDialog } from "@/components/platform/dialogs";
 import { LeadImportModal } from "@/components/email/LeadImportModal";
 import { PICKED_KEY, call } from "./add-to-campaign";
 import { CHANNEL_LABEL, STATUS, type OutreachRow } from "./list";
-import { OptInPrompt } from "./opt-in-prompt";
 
 type Channel = "email" | "whatsapp";
 type Enrolment = { status: string; step: number; next_send_at: string | null; note: string | null } | null;
@@ -57,7 +56,6 @@ export function OutreachDetail() {
     const [openLead, setOpenLead] = useState<string | null>(null);
     const [timeline, setTimeline] = useState<Timeline | null>(null);
     const [importing, setImporting] = useState(false);
-    const [optIn, setOptIn] = useState<{ campaignId: string; count: number } | null>(null);
 
     const load = useCallback(() => {
         call<Detail>(`/api/outreach/${id}?page=${page}`)
@@ -98,8 +96,7 @@ export function OutreachDetail() {
 
     const start = (channel?: Channel) =>
         act(async () => {
-            const out = await call<{ ok: boolean; warnings?: string[]; code?: string; count?: number; whatsapp_campaign_id?: string }>(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "start", channel }) });
-            if (!out.ok && out.code === "needs_opt_in") return setOptIn({ campaignId: out.whatsapp_campaign_id!, count: out.count ?? 0 });
+            const out = await call<{ ok: boolean; warnings?: string[] }>(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "start", channel }) });
             toast("Outreach running", { description: out.warnings?.join(" ") || "Messages go out in the sending hours." });
         }, "It couldn't start");
 
@@ -324,15 +321,6 @@ export function OutreachDetail() {
                     </ol>
                 )}
             </Modal>
-
-            <OptInPrompt
-                open={optIn}
-                onClose={() => setOptIn(null)}
-                onDone={() => {
-                    setOptIn(null);
-                    start();
-                }}
-            />
 
             <LeadImportModal
                 open={importing}

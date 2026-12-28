@@ -44,13 +44,7 @@ export const PATCH = handle(async (req, ctx) => {
         if (camp.status === "completed") throw new HttpError(409, "This campaign has finished.");
         let warnings: string[] = [];
         if (st.data.status === "active") {
-            const check = await whatsAppLaunchCheck(s.workspaceId, camp);
-            if (!check.ok) {
-                const n = check.count;
-                // the campaign list offers to record it; other screens show the sentence
-                return NextResponse.json({ error: `${n.toLocaleString()} ${n === 1 ? "person in this campaign has" : "people in this campaign have"} no record that they agreed to get WhatsApp messages. Press ${camp.status === "paused" ? "Resume" : "Start"} on the campaign list to record how they agreed.`, code: "needs_opt_in", count: n }, { status: 409 });
-            }
-            warnings = check.warnings;
+            warnings = (await whatsAppLaunchCheck(s.workspaceId, camp)).warnings;
         }
         const [updated] = await db.update<any[]>(`campaigns?id=${eq(id)}`, { status: st.data.status, updated_at: now });
         return { campaign: updated, warnings };

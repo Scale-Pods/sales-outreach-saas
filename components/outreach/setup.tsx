@@ -13,16 +13,16 @@ import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
 import { rowSlots, type Slot } from "@/lib/whatsapp/meta-template";
 import { encodeParamWithEmpty } from "@/lib/whatsapp/variables";
 import { PICKED_KEY, call } from "./add-to-campaign";
-import { OptInPrompt } from "./opt-in-prompt";
+import { WhatsAppGoodPractice } from "@/components/whatsapp/good-practice";
 
-type Preview = { total: number; email: number; phone: number; both: number; blocked: number; replied: number; shared_numbers: number; no_consent: number };
+type Preview = { total: number; email: number; phone: number; both: number; blocked: number; replied: number; shared_numbers: number };
 type Inbox = { id: string; email: string; is_active: boolean; connection_status?: string | null; status?: string | null };
 type Num = { id: string; status: string; is_default?: boolean; display_phone_number: string | null; verified_name: string | null };
 type Template = { name: string; language: string; status: string; category: string | null; body_text: string | null; components: any; parameter_format: string | null; connection_id: string | null };
 type EmailStep = { day: number; subject: string; body: string };
 type WaStep = { day: number; template: string; values: string[]; fallbacks: string[] };
 type Created = { outreach: { id: string }; added: { channel: "email" | "whatsapp"; added: number; message: string }[] };
-type Started = { ok: boolean; warnings?: string[]; code?: string; count?: number; whatsapp_campaign_id?: string };
+type Started = { ok: boolean; warnings?: string[] };
 
 const STEPS = ["Leads", "Channels", "Messages", "Rules", "Review"];
 const FIELDS = ["first_name", "last_name", "company"];
@@ -57,7 +57,6 @@ export function OutreachSetup() {
 
     const [busy, setBusy] = useState<"draft" | "start" | null>(null);
     const [created, setCreated] = useState<Created | null>(null);
-    const [optIn, setOptIn] = useState<{ campaignId: string; count: number } | null>(null);
 
     const email = useEmail && channels.email;
     const whatsapp = useWa && channels.whatsapp;
@@ -203,10 +202,6 @@ export function OutreachSetup() {
 
     const startIt = async (id: string) => {
         const out = await call<Started>(`/api/outreach/${id}`, { method: "PATCH", body: JSON.stringify({ action: "start" }) });
-        if (!out.ok && out.code === "needs_opt_in") {
-            setOptIn({ campaignId: out.whatsapp_campaign_id!, count: out.count ?? 0 });
-            return;
-        }
         toast("Outreach started", { description: out.warnings?.join(" ") || "Messages go out in the sending hours." });
         open(id);
     };
@@ -309,7 +304,7 @@ export function OutreachSetup() {
                         )}
                         {channels.whatsapp && (
                             <div className="space-y-2">
-                                <Checkbox checked={useWa} onChange={setUseWa} label="WhatsApp" description={preview ? `${preview.phone.toLocaleString()} of your leads have a phone number${preview.no_consent ? `, ${preview.no_consent.toLocaleString()} with no record that they agreed to WhatsApp messages` : ""}` : undefined} />
+                                <Checkbox checked={useWa} onChange={setUseWa} label="WhatsApp" description={preview ? `${preview.phone.toLocaleString()} of your leads have a phone number` : undefined} />
                                 {useWa && (
                                     <div className="ml-7 max-w-sm">
                                         {numbers === null ? (
@@ -460,7 +455,7 @@ export function OutreachSetup() {
                             {days.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ")}, {start} to {end} ({timezone}). {dailyLimit ? `At most ${dailyLimit} a day per person.` : "No daily limit."}
                             {email && whatsapp && unopened ? " WhatsApp only while the email is unopened." : ""}
                         </p>
-                        {whatsapp && preview && preview.no_consent > 0 && <Callout tone="amber">{preview.no_consent} have no record that they agreed to WhatsApp messages. You&apos;ll be asked about them when you start.</Callout>}
+                        {whatsapp && <WhatsAppGoodPractice />}
                     </div>
                 </Card>
             )}
@@ -484,21 +479,6 @@ export function OutreachSetup() {
                     </div>
                 )}
             </div>
-
-            <OptInPrompt
-                open={optIn}
-                onClose={() => created && open(created.outreach.id)}
-                onDone={async () => {
-                    setOptIn(null);
-                    if (!created) return;
-                    try {
-                        await startIt(created.outreach.id);
-                    } catch (e: any) {
-                        toast("It couldn't start", { description: e.message, tone: "error" });
-                        open(created.outreach.id);
-                    }
-                }}
-            />
 
             <LeadImportModal
                 open={importing}

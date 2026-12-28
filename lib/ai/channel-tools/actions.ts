@@ -44,7 +44,7 @@ export async function executeChannelAction(params: ChannelActionInput): Promise<
     await log('ai.campaign_created', 'campaign', campaign.id);
     try {
       const out = await enrolLeads(workspaceId, campaign.id, { lead_ids: audience.ids });
-      const note = enrolSummary({ added: out.added, already_in: out.already_in, no_address: out.no_whatsapp_number, opted_out: out.opted_out, already_replied: out.already_replied, in_other_campaign: 0, same_number: out.same_number, no_opt_in: out.no_opt_in }, 'whatsapp');
+      const note = enrolSummary({ added: out.added, already_in: out.already_in, no_address: out.no_whatsapp_number, opted_out: out.opted_out, already_replied: out.already_replied, in_other_campaign: 0, same_number: out.same_number }, 'whatsapp');
       return { summary: `Saved "${input.name}" as a draft with ${out.added} people. ${note} Press Start on the campaign when you're ready.`.replace(/\s+/g, ' '), scope: 'campaigns', campaignId: campaign.id };
     } catch (e) {
       console.error('[ai] adding leads to the draft:', (e as Error)?.message);

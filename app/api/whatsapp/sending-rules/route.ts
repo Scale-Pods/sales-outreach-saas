@@ -4,10 +4,10 @@ import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { saveSendingRules, sendingRules } from "@/lib/whatsapp/opt-in";
 import { readInput } from '@/lib/validation/input';
 
-/** The workspace's two sending rules: ask for a record of agreeing, and protect a poorly rated number. */
+/** The workspace's sending rule: protect a poorly rated number. */
 export const dynamic = "force-dynamic";
 
-const Body = z.object({ requireOptIn: z.boolean(), protectRating: z.boolean() });
+const Body = z.object({ protectRating: z.boolean() });
 
 export const GET = handle(async () => {
     const s = await requireWhatsAppAccess();

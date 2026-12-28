@@ -10,7 +10,6 @@ import { validateCampaignSettings } from "@/lib/email/schedule-engine";
 import { HttpError, UUID } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { StepInput, connectionPatch, replaceSteps, saveCampaignNumber, whatsAppLaunchCheck } from "@/lib/whatsapp/campaign-admin";
-import { leadsWithoutOptIn, sendingRules } from "@/lib/whatsapp/opt-in";
 import { templateTexts } from "@/lib/whatsapp/template-texts";
 import { readableBody } from "@/lib/whatsapp/chat";
 import { orderedLeadPhones } from "@/lib/whatsapp/multi-phone";
@@ -207,7 +206,7 @@ async function holdUntilStartDay(campaignId: string, day: number, leadIds?: stri
     for (const part of leadIds ? chunks(leadIds, 200) : [null]) await db.update(part ? `${rows}&lead_id=${inIds(part)}` : rows, { next_send_at: later(day - 1) });
 }
 
-export type StartResult = { ok: true; warnings: string[] } | { ok: false; code: "needs_opt_in"; count: number; whatsapp_campaign_id: string };
+export type StartResult = { ok: true; warnings: string[] };
 
 /** Starts, or resumes, every channel that has someone to send to (or just one). Nothing starts unless all of them can. */
 export async function startOutreach(who: Who, id: string, only?: OutreachChannel): Promise<StartResult> {
@@ -224,9 +223,7 @@ export async function startOutreach(who: Who, id: string, only?: OutreachChannel
     const warnings: string[] = [];
     const whatsapp = live.find((c) => c.channel === "whatsapp");
     if (whatsapp) {
-        const check = await whatsAppLaunchCheck(ws, whatsapp as any);
-        if (!check.ok) return { ok: false, code: "needs_opt_in", count: check.count, whatsapp_campaign_id: whatsapp.id };
-        warnings.push(...check.warnings);
+        warnings.push(...(await whatsAppLaunchCheck(ws, whatsapp as any)).warnings);
     }
     const email = live.find((c) => c.channel === "email");
     if (email) {
@@ -380,8 +377,6 @@ export async function previewLeads(workspaceId: string, ids: string[]) {
     const screened = await screenLeads(restStore, workspaceId, leads);
     const email = leads.filter((l) => cleanEmail(l.email));
     const phone = leads.filter((l) => l.phone_e164);
-    let noConsent = 0;
-    if (phone.length && (await sendingRules(workspaceId)).requireOptIn) noConsent = (await leadsWithoutOptIn(workspaceId, phone.map((l) => l.id))).size;
     return {
         total: leads.length,
         email: email.length,
@@ -390,6 +385,5 @@ export async function previewLeads(workspaceId: string, ids: string[]) {
         blocked: screened.blocked.size,
         replied: screened.replied.size,
         shared_numbers: screened.sharedPhones.size,
-        no_consent: noConsent,
     };
 }

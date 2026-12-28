@@ -22,7 +22,6 @@ export type Enrolled = {
     already_replied: number;
     in_other_campaign: number;
     same_number: number;
-    no_opt_in: number;
 };
 
 export type TargetCampaign = Record<string, any> & { id: string; name: string; status: string; channel: "email" | "whatsapp" };
@@ -36,11 +35,11 @@ export async function targetCampaign(workspaceId: string, id: string): Promise<T
 
 export async function enrolIntoCampaign(workspaceId: string, campaign: TargetCampaign, leadIds: string[], supabase?: any): Promise<Enrolled> {
     const ids = [...new Set(leadIds)].slice(0, ENROL_LIMIT);
-    const none: Enrolled = { added: 0, already_in: 0, no_address: 0, opted_out: 0, already_replied: 0, in_other_campaign: 0, same_number: 0, no_opt_in: 0 };
+    const none: Enrolled = { added: 0, already_in: 0, no_address: 0, opted_out: 0, already_replied: 0, in_other_campaign: 0, same_number: 0 };
     if (!ids.length) return none;
     if (campaign.channel === "whatsapp") {
         const out = await enrolLeads(workspaceId, campaign.id, { lead_ids: ids });
-        return { ...none, added: out.added, already_in: out.already_in, no_address: out.no_whatsapp_number, opted_out: out.opted_out, already_replied: out.already_replied, same_number: out.same_number, no_opt_in: out.no_opt_in };
+        return { ...none, added: out.added, already_in: out.already_in, no_address: out.no_whatsapp_number, opted_out: out.opted_out, already_replied: out.already_replied, same_number: out.same_number };
     }
     return enrolEmail(supabase ?? createAdminClient(), workspaceId, campaign, ids);
 }
@@ -112,7 +111,6 @@ async function enrolEmail(supabase: any, workspaceId: string, campaign: TargetCa
         already_replied: candidates.filter((l: any) => screened.replied.has(l.id)).length,
         in_other_campaign: inOther,
         same_number: 0,
-        no_opt_in: 0,
     };
 }
 
@@ -124,7 +122,6 @@ export function enrolSummary(e: Enrolled, channel: "email" | "whatsapp"): string
         e.already_in ? `${e.already_in} already in` : "",
         e.in_other_campaign ? `${e.in_other_campaign} in another campaign` : "",
         e.same_number ? `${e.same_number} with a number that's already in` : "",
-        e.no_opt_in ? `${e.no_opt_in} with no record that they agreed` : "",
     ].filter(Boolean);
     const warn = e.already_replied ? ` ${e.already_replied} of those added replied to you before.` : "";
     return `${left.length ? `Left out: ${left.join(", ")}.` : ""}${warn}`.trim();

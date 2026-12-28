@@ -15,7 +15,6 @@ import { confirmDialog } from "@/components/platform/dialogs";
 import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
 import { momentText, type StepTiming } from "@/lib/whatsapp/timing";
 import { NATURAL } from "@/lib/whatsapp/pacing";
-import { ConsentFields } from "@/components/whatsapp/chat-extras";
 import { versionB, type SendIf } from "@/lib/whatsapp/step-options";
 import { Badge, Button, Callout, Card, EmptyState, Field, Modal, Page, PageHeader, Select, StatRow, fmtDate, toast } from "@/components/saas/ui";
 
@@ -98,7 +97,6 @@ export function WhatsAppCampaigns() {
     const [viewing, setViewing] = useState<Campaign | null>(null);
     const [adding, setAdding] = useState<Campaign | null>(null);
     const [failedOf, setFailedOf] = useState<Campaign | null>(null);
-    const [consent, setConsent] = useState<{ campaign: Campaign; count: number } | null>(null);
     const [followUpList, setFollowUpList] = useState<string | null>(null);
 
     const load = useCallback(() => {
@@ -143,7 +141,6 @@ export function WhatsAppCampaigns() {
             }
             load();
         } catch (e: any) {
-            if (e.code === "needs_opt_in") return setConsent({ campaign: c, count: e.count });
             toast("Couldn't change the campaign", { description: e.message, tone: "error" });
         }
     };
@@ -344,18 +341,6 @@ export function WhatsAppCampaigns() {
                     }}
                 />
             )}
-            {consent && (
-                <ConsentStart
-                    campaign={consent.campaign}
-                    count={consent.count}
-                    onClose={() => setConsent(null)}
-                    onDone={() => {
-                        const c = consent.campaign;
-                        setConsent(null);
-                        void setStatus(c, "active");
-                    }}
-                />
-            )}
             {failedOf && <FailedLeads campaign={failedOf} onClose={() => (setFailedOf(null), load())} />}
             {adding && <AddLeads campaign={adding} onUpload={() => (setOpenUpload(true), edit(adding), setAdding(null))} onClose={() => setAdding(null)} onDone={() => (setAdding(null), load())} />}
         </Page>
@@ -375,14 +360,13 @@ function AddLeads({ campaign, onUpload, onClose, onDone }: { campaign: Campaign;
     const add = async () => {
         setBusy(true);
         try {
-            const out = await api<{ added: number; no_whatsapp_number: number; opted_out: number; already_in: number; no_opt_in?: number; already_replied?: number }>(`/api/whatsapp/campaigns/${campaign.id}/leads`, {
+            const out = await api<{ added: number; no_whatsapp_number: number; opted_out: number; already_in: number; already_replied?: number }>(`/api/whatsapp/campaigns/${campaign.id}/leads`, {
                 method: "POST",
                 body: JSON.stringify(source === "all" ? { all: true } : { list_id: source }),
             });
             const skipped = [
                 out.no_whatsapp_number ? `${out.no_whatsapp_number} without a WhatsApp number` : "",
                 out.opted_out ? `${out.opted_out} opted out` : "",
-                out.no_opt_in ? `${out.no_opt_in} with no record that they agreed (pause the campaign to add them, then record it when you resume)` : "",
                 out.already_in ? `${out.already_in} already in` : "",
             ].filter(Boolean);
             const warn = out.already_replied ? `${out.already_replied} of those added replied to you before: check you want to message them again.` : "";
@@ -439,45 +423,6 @@ type FailedItem = {
     can_retry: boolean;
     failed_at: string;
 };
-/** Before a start: people waiting with no record that they agreed. Record how they did, or leave them out. */
-function ConsentStart({ campaign, count, onClose, onDone }: { campaign: Campaign; count: number; onClose: () => void; onDone: () => void }) {
-    const [source, setSource] = useState("");
-    const [note, setNote] = useState("");
-    const [busy, setBusy] = useState<"record" | "skip" | null>(null);
-    const act = async (action: "record" | "skip") => {
-        setBusy(action);
-        try {
-            await api(`/api/whatsapp/campaigns/${campaign.id}/consent`, { method: "POST", body: JSON.stringify(action === "record" ? { action, source, note: note.trim() || undefined } : { action }) });
-            onDone();
-        } catch (e: any) {
-            toast("Couldn't do that", { description: e.message, tone: "error" });
-            setBusy(null);
-        }
-    };
-    const them = count === 1 ? "person has" : "people have";
-    return (
-        <Modal
-            open
-            onClose={onClose}
-            width={520}
-            title={`${count.toLocaleString()} ${them} no record of agreeing`}
-            description="WhatsApp only lets you message first people who agreed to it. Messaging others gets numbers blocked and reported."
-            footer={
-                <div className="flex w-full flex-wrap justify-end gap-2">
-                    <Button size="sm" variant="ghost" loading={busy === "skip"} disabled={!!busy} onClick={() => act("skip")}>
-                        Leave them out and start
-                    </Button>
-                    <Button size="sm" variant="primary" loading={busy === "record"} disabled={!!busy || !source} onClick={() => act("record")}>
-                        Save and start
-                    </Button>
-                </div>
-            }
-        >
-            <ConsentFields source={source} note={note} onSource={setSource} onNote={setNote} />
-        </Modal>
-    );
-}
-
 const CATEGORY_LABEL: Record<string, string> = {
     not_on_whatsapp: "Not on WhatsApp",
     marketing_opt_out: "Opted out",
@@ -490,7 +435,7 @@ const CATEGORY_LABEL: Record<string, string> = {
     temporary: "WhatsApp briefly down",
     invalid: "Bad number or message",
     handoff: "Stopped by a person",
-    no_opt_in: "No record they agreed",
+    no_opt_in: "Left out by the old agreement rule",
     unknown: "Other",
 };
 const WAITS = [
