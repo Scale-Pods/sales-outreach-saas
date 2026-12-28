@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -9,6 +10,11 @@ import { fetchAllRows } from '@/lib/email/chunked-supabase';
 
 import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS, summarizePipeline, winChancePercents } from '@/lib/email/crm-pipeline';
 import { loadWinChances } from '@/lib/email/crm-win-chances';
+import { crmSettings } from '@/lib/crm/auto-deal';
+import { leadSearchFilter, matchingLeadIds, withDealFacts } from '@/lib/crm/server';
+import { CRM_SCRIPT, DEAL_CHANNELS, dealChannel, dealTitle, phoneDigits, type DealChannel } from '@/lib/crm/shared';
+import { clientStore } from '@/lib/outreach/store';
+import { readPhone } from '@/lib/leads/phone';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +42,25 @@ export async function GET(request: NextRequest) {
     const ownerParam = request.nextUrl.searchParams.get('owner')?.trim() || 'all';
     const campaignParam = request.nextUrl.searchParams.get('campaign')?.trim() || 'all';
     const campaignFilter = UUID_RE.test(campaignParam) ? campaignParam : null;
+    const channelParam = request.nextUrl.searchParams.get('channel')?.trim() || 'all';
+    const channelFilter = DEAL_CHANNELS.includes(channelParam as DealChannel) || channelParam === 'none' ? channelParam : null;
 
+    // Deals are found by their own words, and by anything on the person's lead record (so a phone number works).
+    const [searchLeadIds, columnsReady] = search
+      ? await Promise.all([
+          matchingLeadIds(admin, workspace.id, search),
+          crmSettings(clientStore(admin), workspace.id).then((s) => s.ready),
+        ])
+      : [[] as string[], false];
+    const searchFilter = search
+      ? [
+          orIlikeContains(['title', 'company', 'contact_name', 'contact_email'], search),
+          searchLeadIds.length ? `lead_id.in.(${searchLeadIds.join(',')})` : '',
+          columnsReady && phoneDigits(search) ? orIlikeContains(['contact_phone'], phoneDigits(search)!) : '',
+        ].filter(Boolean).join(',')
+      : '';
+
+    const buildDealsQuery = () => {
     let dealsQuery = admin
       .from('crm_deals')
       .select(campaignFilter ? '*, campaign_leads!inner(campaign_id)' : '*')
@@ -68,15 +92,23 @@ export async function GET(request: NextRequest) {
 
     // Search in the database: filtering after .limit(500) only ever searched the
     // 500 most recent deals.
-    if (search) {
-      dealsQuery = dealsQuery.or(orIlikeContains(['title', 'company', 'contact_name', 'contact_email'], search));
+    if (searchFilter) {
+      dealsQuery = dealsQuery.or(searchFilter);
     }
 
-    dealsQuery = dealsQuery.limit(500);
+    return dealsQuery.order('id', { ascending: true });
+    };
+
+    // A channel is worked out per deal, so filtering by it has to read every deal, not the first 500.
+    const readDeals = async () => {
+      if (!channelFilter) return buildDealsQuery().limit(500);
+      const all = await fetchAllRows(buildDealsQuery, { orderColumn: null, maxRows: 20_000 });
+      return { data: all.rows, error: all.error };
+    };
 
     const [winChances, dealsRes, allTasksRes, leadsRes, campaignsRes] = await Promise.all([
       loadWinChances(admin, workspace.id).catch(() => null),
-      dealsQuery,
+      readDeals(),
       admin
         .from('crm_tasks')
         .select('id, deal_id, lead_id, title, due_at, completed, completed_at, created_at')
@@ -86,21 +118,24 @@ export async function GET(request: NextRequest) {
         .order('created_at', { ascending: false })
         .limit(250),
       includeExtras
-        ? admin
-            .from('leads')
-            .select(`
-              id, email, first_name, last_name, company, job_title, phone,
-              website, verification_status, esp_type, buyer_role, icp_fit_score, custom_variables, created_at,
-              campaign_leads ( id, status, crm_status, assigned_to_user_id, updated_at, campaigns ( id, name ) )
-            `)
-            .eq('workspace_id', workspace.id)
-            .order('created_at', { ascending: false })
-            .limit(200)
+        ? (() => {
+            // a search looks through every contact, not only the newest 200
+            let leadsQuery = admin
+              .from('leads')
+              .select(`
+                id, email, first_name, last_name, company, job_title, phone, phone_e164,
+                website, verification_status, esp_type, buyer_role, icp_fit_score, custom_variables, created_at,
+                campaign_leads ( id, status, crm_status, assigned_to_user_id, updated_at, campaigns ( * ) )
+              `)
+              .eq('workspace_id', workspace.id);
+            if (search) leadsQuery = leadsQuery.or(leadSearchFilter(search));
+            return leadsQuery.order('created_at', { ascending: false }).limit(200);
+          })()
         : Promise.resolve({ data: [] as any[] }),
       includeExtras
         ? admin
             .from('campaigns')
-            .select('id, name')
+            .select('*')
             .eq('workspace_id', workspace.id)
             .order('created_at', { ascending: false })
             .limit(200)
@@ -117,20 +152,17 @@ export async function GET(request: NextRequest) {
       openTaskCountByDeal.set(t.deal_id, (openTaskCountByDeal.get(t.deal_id) || 0) + 1);
     }
 
-    let deals = (dealsRes.data || []).map(({ campaign_leads: _joined, ...d }: any) => ({
-      ...d,
-      value_cents: Number(d.value_cents || 0),
-      open_tasks_count: openTaskCountByDeal.get(d.id) || 0,
-    }));
-
-    if (search) {
-      deals = deals.filter(
-        (d: any) =>
-          (d.title || '').toLowerCase().includes(search) ||
-          (d.company || '').toLowerCase().includes(search) ||
-          (d.contact_name || '').toLowerCase().includes(search) ||
-          (d.contact_email || '').toLowerCase().includes(search)
-      );
+    let deals = await withDealFacts(
+      admin,
+      workspace.id,
+      (dealsRes.data || []).map(({ campaign_leads: _joined, ...d }: any) => ({
+        ...d,
+        value_cents: Number(d.value_cents || 0),
+        open_tasks_count: openTaskCountByDeal.get(d.id) || 0,
+      }))
+    );
+    if (channelFilter) {
+      deals = deals.filter((d) => (d.channel ?? 'none') === channelFilter).slice(0, 500);
     }
 
     const dealById = new Map<string, any>(deals.map((d: any) => [d.id, d]));
@@ -140,11 +172,17 @@ export async function GET(request: NextRequest) {
         ...t,
         deal_title: parentDeal?.title || 'Deal',
         contact_email: parentDeal?.contact_email || null,
+        contact_phone: parentDeal?.contact_phone || null,
       };
     });
 
     const crmLeads = (leadsRes.data || []).map((l: any) => {
-      const clList = Array.isArray(l.campaign_leads) ? l.campaign_leads : [];
+      const clList = (Array.isArray(l.campaign_leads) ? [...l.campaign_leads] : []).sort((a: any, b: any) =>
+        String(b.updated_at || '').localeCompare(String(a.updated_at || ''))
+      );
+      const campaigns = clList
+        .map((c: any) => (Array.isArray(c.campaigns) ? c.campaigns[0] : c.campaigns))
+        .filter(Boolean);
       const primaryCl = clList[0] || null;
       const campRaw = primaryCl?.campaigns
         ? Array.isArray(primaryCl.campaigns)
@@ -160,7 +198,9 @@ export async function GET(request: NextRequest) {
         last_name: l.last_name,
         company: l.company,
         job_title: l.job_title,
-        phone: l.phone,
+        phone: shownPhone(l.phone_e164) ?? shownPhone(l.phone),
+        campaign_names: campaigns.map((c: any) => c.name).filter(Boolean),
+        channels: DEAL_CHANNELS.filter((ch) => campaigns.some((c: any) => dealChannel({}, c) === ch)),
         location: null,
         linkedin_url: customVars.linkedin_url || null,
         tags: Array.isArray(customVars.tags) ? customVars.tags : [],
@@ -189,7 +229,10 @@ export async function GET(request: NextRequest) {
       deals,
       tasks,
       crm_leads: crmLeads,
-      campaign_options: (campaignsRes.data || []).map((c: any) => ({ id: c.id, name: c.name || 'Untitled campaign' })),
+      campaign_options: (campaignsRes.data || []).map((c: any) => ({
+        id: c.id,
+        name: `${c.name || 'Untitled campaign'}${c.channel === 'whatsapp' ? ' (WhatsApp)' : ''}`,
+      })),
       summary: {
         ...pipeline,
         open_tasks: openTasks.length,
@@ -226,7 +269,7 @@ export async function POST(request: NextRequest) {
       const [{ data: campLeads, error: clErr }, { data: existingDeals }] = await Promise.all([
         admin
           .from('campaign_leads')
-          .select('id, lead_id, crm_status, crm_notes, leads ( id, email, first_name, last_name, company )')
+          .select('id, lead_id, crm_status, crm_notes, leads ( id, email, first_name, last_name, company, phone_e164 ), campaigns ( * )')
           .eq('workspace_id', workspace.id)
           .in('crm_status', qualifiedStatuses)
           .order('updated_at', { ascending: false })
@@ -247,6 +290,9 @@ export async function POST(request: NextRequest) {
       const existingEmails = new Set(
         (existingDeals || []).map((d: any) => (d.contact_email || '').toLowerCase()).filter(Boolean)
       );
+      // one deal per lead, also for a person with a phone and no email
+      const existingLeadIds = new Set((existingDeals || []).map((d: any) => d.lead_id).filter(Boolean));
+      const columns = (await crmSettings(clientStore(admin), workspace.id)).ready;
 
       const clIds = (campLeads || []).map((c: any) => c.id).filter(Boolean);
       const threadKeyByClId = new Map<string, string>();
@@ -269,14 +315,14 @@ export async function POST(request: NextRequest) {
       for (const cl of campLeads || []) {
         const leadRaw = Array.isArray(cl.leads) ? cl.leads[0] : cl.leads;
         const email = (leadRaw?.email || '').trim().toLowerCase();
-        if (existingClIds.has(cl.id) || (email && existingEmails.has(email))) continue;
+        if (existingClIds.has(cl.id) || (email && existingEmails.has(email)) || (cl.lead_id && existingLeadIds.has(cl.lead_id))) continue;
         if (email) existingEmails.add(email);
+        if (cl.lead_id) existingLeadIds.add(cl.lead_id);
 
         const fullName = [leadRaw?.first_name, leadRaw?.last_name].filter(Boolean).join(' ').trim();
         const company = (leadRaw?.company || '').trim();
-        const title = company
-          ? `${company}${fullName ? ` — ${fullName}` : ''}`
-          : fullName || email || 'Qualified Lead';
+        const title = leadRaw ? dealTitle({ ...leadRaw, email }) : 'Qualified Lead';
+        const campaign: any = Array.isArray((cl as any).campaigns) ? (cl as any).campaigns[0] : (cl as any).campaigns;
 
         toInsert.push({
           workspace_id: workspace.id,
@@ -291,6 +337,7 @@ export async function POST(request: NextRequest) {
           value_cents: 0,
           owner_user_id: user.id,
           notes: cl.crm_notes || null,
+          ...(columns ? { contact_phone: leadRaw?.phone_e164 || null, source_channel: dealChannel({}, campaign) } : {}),
         });
       }
 
@@ -355,8 +402,37 @@ export async function POST(request: NextRequest) {
       ? String(body.contact_email).trim().toLowerCase()
       : null;
 
+    let contactPhone: string | null = null;
+    let leadId: string | null = body.lead_id || null;
+    const phoneColumn = (await crmSettings(clientStore(admin), workspace.id)).ready;
+    if (body.contact_phone && String(body.contact_phone).trim()) {
+      const read = readPhone(String(body.contact_phone).slice(0, 50), 'IN');
+      if (!read.ok) {
+        return NextResponse.json(
+          { success: false, error: 'That phone number doesn\'t look right. Add the country code, like +91 98450 12345.' },
+          { status: 400 }
+        );
+      }
+      contactPhone = read.e164;
+      if (!leadId) {
+        const { data: match } = await admin
+          .from('leads')
+          .select('id')
+          .eq('workspace_id', workspace.id)
+          .eq('phone_e164', contactPhone)
+          .limit(2);
+        if (match?.length === 1) leadId = match[0].id;
+      }
+      if (!phoneColumn && !leadId) {
+        return NextResponse.json(
+          { success: false, error: `To keep a phone number on a deal for someone who isn't a lead, run ${CRM_SCRIPT} in Supabase first.` },
+          { status: 503 }
+        );
+      }
+    }
+
     // Coalesce concurrent double-click submissions + 5-second sequential deduplication guard
-    const inflightKey = `${workspace.id}:${normalizedTitle}:${contactEmailNormalized || ''}:${stage}:${valueCents}`;
+    const inflightKey = `${workspace.id}:${normalizedTitle}:${contactEmailNormalized || ''}:${contactPhone || ''}:${stage}:${valueCents}`;
     const inflightMap: Map<string, Promise<{ deal: any; error?: string }>> =
       ((globalThis as any).__scalepods_deal_create_inflight__ ||= new Map());
 
@@ -400,8 +476,9 @@ export async function POST(request: NextRequest) {
         .from('crm_deals')
         .insert({
           workspace_id: workspace.id,
-          lead_id: body.lead_id || null,
+          lead_id: leadId,
           campaign_lead_id: body.campaign_lead_id || null,
+          ...(phoneColumn ? { contact_phone: contactPhone } : {}),
           thread_key: body.thread_key || null,
           title: normalizedTitle,
           company: body.company ? String(body.company).trim() : null,

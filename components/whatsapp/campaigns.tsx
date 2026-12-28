@@ -375,7 +375,7 @@ function AddLeads({ campaign, onUpload, onClose, onDone }: { campaign: Campaign;
     const add = async () => {
         setBusy(true);
         try {
-            const out = await api<{ added: number; no_whatsapp_number: number; opted_out: number; already_in: number; no_opt_in?: number }>(`/api/whatsapp/campaigns/${campaign.id}/leads`, {
+            const out = await api<{ added: number; no_whatsapp_number: number; opted_out: number; already_in: number; no_opt_in?: number; already_replied?: number }>(`/api/whatsapp/campaigns/${campaign.id}/leads`, {
                 method: "POST",
                 body: JSON.stringify(source === "all" ? { all: true } : { list_id: source }),
             });
@@ -385,7 +385,8 @@ function AddLeads({ campaign, onUpload, onClose, onDone }: { campaign: Campaign;
                 out.no_opt_in ? `${out.no_opt_in} with no record that they agreed (pause the campaign to add them, then record it when you resume)` : "",
                 out.already_in ? `${out.already_in} already in` : "",
             ].filter(Boolean);
-            toast(`${out.added} lead${out.added === 1 ? "" : "s"} added`, { description: skipped.length ? `Skipped: ${skipped.join(", ")}.` : undefined });
+            const warn = out.already_replied ? `${out.already_replied} of those added replied to you before: check you want to message them again.` : "";
+            toast(`${out.added} lead${out.added === 1 ? "" : "s"} added`, { description: [skipped.length ? `Skipped: ${skipped.join(", ")}.` : "", warn].filter(Boolean).join(" ") || undefined });
             onDone();
         } catch (e: any) {
             toast("Couldn't add leads", { description: e.message, tone: "error" });

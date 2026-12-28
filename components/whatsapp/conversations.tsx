@@ -2,12 +2,18 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pollWhileVisible } from "@/lib/platform/poll-while-visible";
-import { ArrowLeft, Check, CheckCheck, RefreshCw, Search, Send, Wand2 } from "lucide-react";
-import { Button, Callout, Field, Input, Modal, Page, PageHeader, Select, Textarea, cx, toast } from "@/components/saas/ui";
+import { ArrowLeft, Check, CheckCheck, PanelRight, RefreshCw, Send, Wand2 } from "lucide-react";
+import { Button, Callout, Field, Input, Modal, Select, Textarea, cx, toast } from "@/components/saas/ui";
 import { rowSlots, type RawMetaComponent } from "@/lib/whatsapp/meta-template";
 import { fillVariables } from "@/lib/whatsapp/template-rules";
 import { composerState } from "@/lib/whatsapp/chat";
 import { AttachButton, ChatBar, FileView, NoteBubble, SavedReplies, inboxAction, type ChatFile, type ChatNote, type Inbox, type OptInInfo } from "@/components/whatsapp/chat-extras";
+import { type OpenChatTag } from "@/components/whatsapp/reply-tag";
+import { ChatList, type ChatListData } from "@/components/whatsapp/chat-list";
+import { ChatDetails } from "@/components/whatsapp/chat-details";
+import { Avatar, dayOf, hoursLeft, timeOf } from "@/components/whatsapp/chat-format";
+import { NO_FILTERS, readFilters, writeFilters, type ChatFilters } from "@/lib/whatsapp/chat-list";
+import type { ChatCampaign } from "@/lib/whatsapp/chat-list-data";
 import { AiMark } from '@/components/platform/ai-mark';
 
 /**
@@ -17,26 +23,6 @@ import { AiMark } from '@/components/platform/ai-mark';
  */
 const ACCENT = "#10B981";
 
-type Conversation = {
-    contact: string;
-    name: string | null;
-    lead_id: string | null;
-    last_body: string | null;
-    last_at: string;
-    last_direction: "inbound" | "outbound";
-    last_status: string;
-    unanswered: number;
-    window_open: boolean;
-    /** which of the workspace's numbers this chat is on, when it has several */
-    number?: string | null;
-    /** a person has taken over: the AI and campaign steps are paused */
-    paused?: boolean;
-    /** AI replies waiting for approval */
-    drafts?: number;
-    assigned_to?: string | null;
-    assigned_email?: string | null;
-    labels?: string[];
-};
 type Message = {
     id: string;
     direction: "inbound" | "outbound";
@@ -54,7 +40,7 @@ type Message = {
 type Draft = { id: string; body: string; status: "pending" | "scheduled"; send_at: string | null; trigger_name: string | null; created_at: string };
 type Thread = {
     contact: string;
-    lead: { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; whatsapp_status: string | null } | null;
+    lead: { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; phone: string | null; whatsapp_status: string | null } | null;
     hold: { until: string | null; reason: string | null; created_at: string; created_by_email?: string | null } | null;
     ai: { mode: "off" | "approval" | "auto"; paused: boolean };
     drafts: Draft[];
@@ -64,10 +50,12 @@ type Thread = {
     messages: Message[];
     assigned_to: string | null;
     labels: string[];
+    reply_tag: OpenChatTag;
     notes: ChatNote[];
     /** null: not recorded here yet; false: no record */
     opt_in: OptInInfo | false | null;
     clicked_at: string | null;
+    campaigns: ChatCampaign[];
 };
 type Template = { name: string; language: string; status: string; category?: string | null; body_text?: string | null; components?: RawMetaComponent[] | null; parameter_format?: string | null };
 
@@ -84,22 +72,6 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
     return json as T;
 }
 
-const hoursLeft = (ms: number) => {
-    const h = Math.floor(ms / 3600_000);
-    return h >= 1 ? `${h}h` : `${Math.max(1, Math.round(ms / 60_000))}m`;
-};
-
-const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
-const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", TIME);
-/** "Today", "Yesterday", "23 Dec", or with the year once it's an older one. */
-function dayOf(iso: string) {
-    const d = new Date(iso);
-    const now = new Date();
-    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400_000);
-    if (days === 0) return "Today";
-    if (days === 1) return "Yesterday";
-    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
-}
 /** "today at 18:52", "tomorrow at 09:00" or "26 Dec at 12:52". */
 function whenText(iso: string) {
     const d = new Date(iso);
@@ -107,24 +79,26 @@ function whenText(iso: string) {
     const day = d.toDateString() === new Date().toDateString() ? "today" : tomorrow ? "tomorrow" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
     return `${day} at ${timeOf(iso)}`;
 }
-const initials = (name: string | null) => (name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "#";
-
-function Avatar({ name }: { name: string | null }) {
-    return (
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tint/[0.08] text-[12px] font-semibold text-fg-2" aria-hidden>
-            {initials(name)}
-        </span>
-    );
-}
+/** How many chats the list asks for at a time. */
+const PAGE_OF_CHATS = 100;
+const DETAILS_KEY = "wa-chat-details";
 
 export function WhatsAppConversations() {
-    const [list, setList] = useState<Conversation[] | null>(null);
-    const [q, setQ] = useState("");
-    const [query, setQuery] = useState("");
+    const [data, setData] = useState<ChatListData | null>(null);
+    const [filters, setFilters] = useState<ChatFilters>(NO_FILTERS);
+    const [search, setSearch] = useState("");
+    const [limit, setLimit] = useState(PAGE_OF_CHATS);
+    /** the address has been read, so the list can be asked for */
+    const [ready, setReady] = useState(false);
+    /** which request the list on screen answers */
+    const [answered, setAnswered] = useState("");
     const [active, setActive] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [inbox, setInbox] = useState<Inbox>(NO_INBOX);
-    const [filter, setFilter] = useState("all");
+    const [details, setDetails] = useState(false);
+    // the alert e-mail's link: ?contact=+91… opens that chat, &take_over=1 opens "Take over" on it
+    const [takeOver, setTakeOver] = useState(false);
+    const asked = useRef(0);
 
     const loadInbox = useCallback(() => {
         api<Inbox>("/api/whatsapp/inbox")
@@ -132,159 +106,138 @@ export function WhatsAppConversations() {
             .catch(() => undefined);
     }, []);
     useEffect(() => loadInbox(), [loadInbox]);
-    const changedInbox = () => {
-        loadInbox();
-        loadList();
-    };
 
-    const shown = useMemo(
-        () =>
-            list?.filter((c) =>
-                filter === "waiting" ? c.unanswered > 0 : filter === "mine" ? c.assigned_to === inbox.me : filter === "unassigned" ? !c.assigned_to : filter.startsWith("label:") ? c.labels?.includes(filter.slice(6)) : true,
-            ) ?? null,
-        [list, filter, inbox.me],
-    );
-
-    useEffect(() => {
-        const t = setTimeout(() => setQuery(q), 300);
-        return () => clearTimeout(t);
-    }, [q]);
-
-    const loadList = useCallback(() => {
-        api<{ conversations: Conversation[] }>(`/api/whatsapp/conversations${query ? `?q=${encodeURIComponent(query)}` : ""}`)
-            .then((d) => {
-                setList(d.conversations);
-                setError(null);
-            })
-            .catch((e: Error) => setError(e.message));
-    }, [query]);
-
-    useEffect(() => {
-        loadList();
-        return pollWhileVisible(loadList, 15_000);
-    }, [loadList]);
-
-    // the alert e-mail's link: ?contact=+91… opens that chat, &take_over=1 opens "Take over" on it
-    const [takeOver, setTakeOver] = useState(false);
+    // search, filters and sorting are kept in the address, so a refresh of the page keeps them
     useEffect(() => {
         const sp = new URLSearchParams(window.location.search);
+        const from = readFilters(sp);
+        setFilters(from);
+        setSearch(from.q);
         const c = sp.get("contact");
         if (c) {
             setActive(c.trim());
             setTakeOver(sp.get("take_over") === "1");
         }
+        setDetails(localStorage.getItem(DETAILS_KEY) === "1");
+        setReady(true);
     }, []);
-    const open = (c: string | null) => {
-        setActive(c);
-        setTakeOver(false);
-        const url = new URL(window.location.href);
-        url.search = c ? `?contact=${encodeURIComponent(c)}` : "";
-        history.replaceState(null, "", url.toString());
+
+    const change = useCallback((patch: Partial<ChatFilters>) => {
+        setFilters((f) => ({ ...f, ...patch }));
+        setLimit(PAGE_OF_CHATS);
+    }, []);
+    useEffect(() => {
+        const q = search.trim();
+        if (!ready || q === filters.q) return;
+        const t = setTimeout(() => change({ q }), 300);
+        return () => clearTimeout(t);
+    }, [ready, search, filters.q, change]);
+    const clear = () => {
+        setSearch("");
+        change(NO_FILTERS);
+    };
+
+    const request = useMemo(() => {
+        const sp = writeFilters(filters);
+        sp.set("limit", String(limit));
+        return sp.toString();
+    }, [filters, limit]);
+    const loadList = useCallback(() => {
+        const mine = ++asked.current;
+        api<ChatListData>(`/api/whatsapp/conversations?${request}`)
+            .then((d) => {
+                // a slower answer to an earlier search must not replace a newer one
+                if (mine !== asked.current) return;
+                setData(d);
+                setAnswered(request);
+                setError(null);
+            })
+            .catch((e: Error) => {
+                if (mine !== asked.current) return;
+                setAnswered(request);
+                setError(e.message);
+            });
+    }, [request]);
+
+    useEffect(() => {
+        if (!ready) return;
+        loadList();
+        return pollWhileVisible(loadList, 15_000);
+    }, [ready, loadList]);
+
+    const changedInbox = () => {
+        loadInbox();
+        loadList();
     };
 
     useEffect(() => {
-        if (!active && list?.length && window.matchMedia("(min-width: 1024px)").matches) setActive(list[0].contact);
-    }, [list, active]);
+        if (!ready) return;
+        const url = new URL(window.location.href);
+        writeFilters(filters, url.searchParams);
+        history.replaceState(null, "", url.toString());
+    }, [ready, filters]);
+
+    const open = useCallback((c: string | null) => {
+        setActive(c);
+        setTakeOver(false);
+        const url = new URL(window.location.href);
+        url.searchParams.delete("take_over");
+        if (c) url.searchParams.set("contact", c);
+        else url.searchParams.delete("contact");
+        history.replaceState(null, "", url.toString());
+    }, []);
+
+    const showDetails = (on: boolean) => {
+        setDetails(on);
+        localStorage.setItem(DETAILS_KEY, on ? "1" : "0");
+    };
+
+    useEffect(() => {
+        if (!active && data?.conversations.length && window.matchMedia("(min-width: 1024px)").matches) setActive(data.conversations[0].contact);
+    }, [data, active]);
 
     return (
-        <Page width="max-w-7xl">
-            <PageHeader
-                title="Conversations"
-                description="Your WhatsApp chats. You can type a reply for 24 hours after a customer's message."
-                actions={
-                    <Button variant="ghost" size="sm" icon={RefreshCw} onClick={loadList}>
-                        Refresh
-                    </Button>
-                }
-            />
+        <div className="mx-auto w-full max-w-[1440px] space-y-3 sp-rise">
+            <div className="flex items-center justify-between gap-4">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+                    <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-fg">Conversations</h1>
+                    <p className="text-[12.5px] text-fg-3">You can type a reply for 24 hours after a customer's message.</p>
+                </div>
+                <Button variant="ghost" size="sm" icon={RefreshCw} onClick={loadList}>
+                    Refresh
+                </Button>
+            </div>
             {error && <Callout tone="red" title="Couldn't load your chats">{error}</Callout>}
-            <div className="grid h-[calc(100dvh-262px)] min-h-[400px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border bg-surface lg:grid-cols-[320px_minmax(0,1fr)]" style={{ borderColor: "var(--line)" }}>
+            <div className="grid h-[calc(100dvh-196px)] min-h-[420px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border bg-surface lg:grid-cols-[340px_minmax(0,1fr)]" style={{ borderColor: "var(--line)" }}>
                 <div className={cx("min-h-0 flex-col lg:flex lg:border-r", active ? "hidden" : "flex")} style={{ borderColor: "var(--line)" }}>
-                    <div className="relative border-b p-3" style={{ borderColor: "var(--line)" }}>
-                        <Search size={14} className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-fg-3" />
-                        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" aria-label="Search chats" className="!pl-8" />
-                    </div>
-                    <div className="border-b px-3 py-2" style={{ borderColor: "var(--line)" }}>
-                        <Select
-                            aria-label="Which chats to show"
-                            className="!min-h-[30px] !py-1 !text-[12px]"
-                            value={filter}
-                            onChange={(e) => setFilter(e.target.value)}
-                            options={[
-                                { value: "all", label: "All chats" },
-                                { value: "waiting", label: "Waiting for a reply" },
-                                ...(inbox.ready
-                                    ? [{ value: "mine", label: "Assigned to me" }, { value: "unassigned", label: "Not assigned" }, ...inbox.labels.map((l) => ({ value: `label:${l}`, label: `Label: ${l}` }))]
-                                    : []),
-                            ]}
-                        />
-                    </div>
-                    <div className="sp-scroll min-h-0 flex-1 overflow-y-auto">
-                        {shown === null ? (
-                            <div className="animate-pulse" aria-busy="true" aria-label="Loading chats">
-                                {[0, 1, 2, 3, 4].map((i) => (
-                                    <div key={i} className="flex items-center gap-3 px-3 py-3">
-                                        <div className="h-9 w-9 shrink-0 rounded-full bg-tint/[0.08]" />
-                                        <div className="min-w-0 flex-1 space-y-1.5">
-                                            <div className="h-3.5 w-28 rounded bg-tint/[0.08]" />
-                                            <div className="h-3 w-44 max-w-full rounded bg-tint/[0.06]" />
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : shown.length === 0 ? (
-                            <p className="px-4 py-10 text-center text-[13px] text-fg-3">{query ? "No chat matches that search." : filter !== "all" ? "No chat matches that filter." : "Messages you send and replies you get show here."}</p>
-                        ) : (
-                            shown.map((c) => (
-                                <button
-                                    key={c.contact}
-                                    type="button"
-                                    onClick={() => open(c.contact)}
-                                    aria-current={active === c.contact}
-                                    className={cx("flex w-full items-center gap-3 border-b px-3 py-3 text-left hover:bg-tint/[0.04]", active === c.contact && "bg-tint/[0.07]")}
-                                    style={{ borderColor: "var(--line)" }}
-                                >
-                                    <Avatar name={c.name} />
-                                    <span className="min-w-0 flex-1">
-                                        <span className="flex items-baseline justify-between gap-2">
-                                            <span className={cx("truncate text-[13.5px] text-fg", c.unanswered > 0 ? "font-semibold" : "font-medium")}>{c.name || c.contact}</span>
-                                            <span className="shrink-0 text-[11px] text-fg-3">{dayOf(c.last_at) === "Today" ? timeOf(c.last_at) : dayOf(c.last_at)}</span>
-                                        </span>
-                                        <span className="flex items-center justify-between gap-2">
-                                            <span className={cx("truncate text-[12.5px]", c.unanswered > 0 ? "text-fg-2" : "text-fg-3")}>
-                                                {c.last_direction === "outbound" ? "You: " : ""}
-                                                {c.last_body || "(no text)"}
-                                            </span>
-                                            {c.unanswered > 0 && (
-                                                <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full px-1 text-[10.5px] font-semibold text-white" style={{ background: "#047857" }} title="Messages waiting for a reply">
-                                                    {c.unanswered}
-                                                </span>
-                                            )}
-                                        </span>
-                                        {Boolean(c.drafts || c.paused || c.number || c.assigned_email || c.labels?.length) && (
-                                            <span className="block truncate text-[11px] text-fg-3">
-                                                {[c.drafts ? "Suggested reply ready" : "", c.paused ? "Your team is replying" : "", c.assigned_email ? (c.assigned_to === inbox.me ? "Yours" : c.assigned_email.split("@")[0]) : "", ...(c.labels ?? []), c.number ? `on ${c.number}` : ""].filter(Boolean).join(" · ")}
-                                            </span>
-                                        )}
-                                    </span>
-                                </button>
-                            ))
-                        )}
-                    </div>
+                    <ChatList
+                        data={data}
+                        loading={!ready || answered !== request}
+                        failed={Boolean(error)}
+                        search={search}
+                        onSearch={setSearch}
+                        filters={filters}
+                        onFilters={change}
+                        onClear={clear}
+                        inbox={inbox}
+                        active={active}
+                        onOpen={open}
+                        onMore={() => setLimit((n) => n + PAGE_OF_CHATS)}
+                    />
                 </div>
                 {active ? (
-                    <ThreadView key={active} contact={active} takeOver={takeOver} inbox={inbox} onBack={() => open(null)} onChanged={changedInbox} />
+                    <ThreadView key={active} contact={active} takeOver={takeOver} inbox={inbox} details={details} onDetails={showDetails} onBack={() => open(null)} onChanged={changedInbox} />
                 ) : (
                     <div className="hidden items-center justify-center lg:flex">
                         <p className="text-[13px] text-fg-3">Pick a chat on the left to read it and reply.</p>
                     </div>
                 )}
             </div>
-        </Page>
+        </div>
     );
 }
 
-function ThreadView({ contact, takeOver, inbox, onBack, onChanged }: { contact: string; takeOver?: boolean; inbox: Inbox; onBack: () => void; onChanged: () => void }) {
+function ThreadView({ contact, takeOver, inbox, details, onDetails, onBack, onChanged }: { contact: string; takeOver?: boolean; inbox: Inbox; details: boolean; onDetails: (on: boolean) => void; onBack: () => void; onChanged: () => void }) {
     const [t, setT] = useState<Thread | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [pausing, setPausing] = useState(false);
@@ -331,10 +284,11 @@ function ThreadView({ contact, takeOver, inbox, onBack, onChanged }: { contact: 
     };
     const name = t?.lead ? [t.lead.first_name, t.lead.last_name].filter(Boolean).join(" ") : "";
     const state = t ? composerState({ optedOut: t.opted_out, windowOpen: t.window.windowOpen, aiMode: t.ai.mode, held: Boolean(t.hold) }) : null;
-    const details = [name ? contact : "", t?.lead?.company, t?.lead?.job_title, t?.lead?.email].filter(Boolean).join(" · ");
+    const about = [name ? contact : "", t?.lead?.company, t?.lead?.job_title, t?.lead?.email].filter(Boolean).join(" · ");
 
     return (
-        <div className="flex min-h-0 min-w-0 flex-col">
+        <div className="relative flex min-h-0 min-w-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-3" style={{ borderColor: "var(--line)" }}>
                 <div className="flex min-w-0 items-center gap-3">
                     <button type="button" className="-ml-1 rounded p-1 text-fg-3 lg:hidden" onClick={onBack} aria-label="All chats">
@@ -343,23 +297,30 @@ function ThreadView({ contact, takeOver, inbox, onBack, onChanged }: { contact: 
                     <Avatar name={name || null} />
                     <div className="min-w-0">
                         <p className="truncate text-[14.5px] font-semibold text-fg">{name || contact}</p>
-                        <p className="truncate text-[12px] text-fg-3">{details || (t ? "Not in your leads" : "")}</p>
+                        <p className="truncate text-[12px] text-fg-3">{about || (t ? "Not in your leads" : "")}</p>
                     </div>
                 </div>
-                {t && !t.opted_out && (
+                {t && (
                     <div className="flex shrink-0 items-center gap-3">
-                        <span className="text-[12.5px] text-fg-3">{whoReplies(t)}</span>
-                        {t.hold ? (
-                            <ResumeButton contact={contact} aiOn={t.ai.mode !== "off"} onDone={changed} />
-                        ) : (
-                            <Button size="sm" variant="secondary" onClick={() => setPausing(true)}>
-                                {t.ai.mode === "off" ? "Pause campaign" : "Take over"}
-                            </Button>
+                        {!t.opted_out && (
+                            <>
+                                <span className="text-[12.5px] text-fg-3">{whoReplies(t)}</span>
+                                {t.hold ? (
+                                    <ResumeButton contact={contact} aiOn={t.ai.mode !== "off"} onDone={changed} />
+                                ) : (
+                                    <Button size="sm" variant="secondary" onClick={() => setPausing(true)}>
+                                        {t.ai.mode === "off" ? "Pause campaign" : "Take over"}
+                                    </Button>
+                                )}
+                            </>
                         )}
+                        <Button size="sm" variant={details ? "secondary" : "ghost"} icon={PanelRight} aria-pressed={details} onClick={() => onDetails(!details)}>
+                            Details
+                        </Button>
                     </div>
                 )}
             </div>
-            {t && <ChatBar contact={contact} inbox={inbox} assignedTo={t.assigned_to} labels={t.labels ?? []} optIn={t.opted_out ? null : t.opt_in} clickedAt={t.clicked_at} onChanged={changed} />}
+            {t && <ChatBar contact={contact} inbox={inbox} replyTag={t.reply_tag.tag || t.stats.inbound > 0 ? t.reply_tag : null} assignedTo={t.assigned_to} labels={t.labels ?? []} optIn={t.opted_out ? null : t.opt_in} clickedAt={t.clicked_at} onChanged={changed} />}
             {t?.hold && (
                 <p className="border-b px-4 py-2 text-[12px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                     {t.ai.mode === "off" ? "Campaign messages are paused for this person" : "The AI and campaign messages are paused for this person"}
@@ -446,6 +407,8 @@ function ThreadView({ contact, takeOver, inbox, onBack, onChanged }: { contact: 
                     }}
                 />
             )}
+        </div>
+        {details && t && <ChatDetails person={t} inbox={inbox} onClose={() => onDetails(false)} />}
         </div>
     );
 }

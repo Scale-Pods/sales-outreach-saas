@@ -23,6 +23,9 @@ import {
 import { recordWhatsAppError } from "@/lib/whatsapp/error-tracking";
 import { recordReplyInCrm } from "@/lib/whatsapp/crm";
 import { keepInboundMedia } from "@/lib/whatsapp/media";
+import { noteContactEvent } from "@/lib/outreach/contact";
+import { isAutomaticMessage, isNotAReply } from "@/lib/outreach/auto-reply";
+import { restStore } from "@/lib/outreach/store";
 
 /**
  * Meta WhatsApp webhook for numbers connected in the sales app.
@@ -169,8 +172,8 @@ async function handleInbound(
     const [byPhone, lastSent, quoted, lastCampaign] = await Promise.all([
         db.get<LeadName[]>(`leads?workspace_id=${eq(workspaceId)}&phone_e164=${eq(contact)}&select=id,first_name,last_name&limit=50`),
         // a campaign may have reached the lead on their second or third number, which isn't phone_e164
-        db.get<{ lead_id: string | null }[]>(
-            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&lead_id=not.is.null&select=lead_id&order=sent_at.desc&limit=1`,
+        db.get<{ lead_id: string | null; sent_at?: string | null }[]>(
+            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.outbound&contact=${eq(contact)}&lead_id=not.is.null&select=lead_id,sent_at&order=sent_at.desc&limit=1`,
         ),
         msg.replyToWamid
             ? db.get<{ id: string; campaign_id: string | null; campaign_lead_id: string | null }[]>(
@@ -196,7 +199,12 @@ async function handleInbound(
     const leadIds = `lead_id=in.(${leads.map((l) => encodeURIComponent(l.id)).join(",")})`;
     const campaignId: string | null = quoted[0]?.campaign_id ?? lastCampaign[0]?.campaign_id ?? null;
     const campaignLeadId: string | null = quoted[0]?.campaign_lead_id ?? (quoted[0]?.campaign_id ? null : (lastCampaign[0]?.campaign_lead_id ?? null));
-    if (quoted[0]) {
+    // a reaction, a WhatsApp notice, or their phone's own greeting or away message is shown in the
+    // inbox and is not the person answering: it stops nothing and the AI doesn't answer it
+    const since = lastSent[0]?.sent_at ? (Date.parse(msg.sentAt) - Date.parse(lastSent[0].sent_at)) / 1000 : null;
+    const automatic = !msg.isOptOut && !msg.quickReplyPayload && isAutomaticMessage(msg.bodyText, since === null ? null : Math.max(0, since));
+    const notAReply = isNotAReply(msg.messageType);
+    if (quoted[0] && !automatic && !notAReply) {
         const lower = lowerRankedStatuses("replied");
         await db.update(`channel_messages?id=${eq(quoted[0].id)}&status=in.(${lower.join(",")})`, { status: "replied" }).catch(() => undefined);
     }
@@ -222,7 +230,7 @@ async function handleInbound(
                 message_type: msg.messageType,
                 connection_id: connectionId,
                 sent_at: msg.sentAt,
-                meta: { ...(msg.isOptOut ? { reply: { group: "opted_out", intent: "unsubscribe", confidence: 1, urgency: 0, model: "keyword" } } : {}), ...(msg.quickReplyPayload ? { quick_reply: msg.quickReplyPayload } : {}), ...(msg.mediaId ? { media_id: msg.mediaId, media_mime: msg.mediaMimeType, media_filename: msg.mediaFilename } : {}) },
+                meta: { ...(msg.isOptOut ? { reply: { group: "opted_out", intent: "unsubscribe", confidence: 1, urgency: 0, model: "keyword" } } : automatic ? { reply: { group: "auto", intent: "out_of_office", confidence: 1, urgency: 0, model: "keyword" } } : {}), ...(msg.quickReplyPayload ? { quick_reply: msg.quickReplyPayload } : {}), ...(msg.mediaId ? { media_id: msg.mediaId, media_mime: msg.mediaMimeType, media_filename: msg.mediaFilename } : {}) },
             },
         )
         .catch((e: any) => {
@@ -238,6 +246,8 @@ async function handleInbound(
 
     // a photo, voice note or document: fetched now, since Meta keeps it only for a few days
     if (msg.mediaId) defer(() => keepInboundMedia(workspaceId, inserted[0].id).catch((e) => console.error("[webhooks/whatsapp] media:", redactSecrets(e?.message))));
+
+    if (automatic || notAReply) return;
 
     const crm = { workspaceId, contact, name: profileName || [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || null, text: msg.bodyText, leadId: lead?.id ?? null, campaignId, campaignLeadId };
     const tellCrm = (extra: { sort: Awaited<ReturnType<typeof sortReply>>; optedOut?: boolean }) =>
@@ -265,6 +275,8 @@ async function handleInbound(
             { upsert: "workspace_id,value" },
         );
         if (lead) await db.update(`campaign_leads?workspace_id=${eq(workspaceId)}&${leadIds}&${ACTIVE_ENROLMENT}`, { status: "unsubscribed", updated_at: new Date().toISOString() });
+        // and the same person's email campaigns and other records stop too
+        await noteContactEvent(restStore, { workspaceId, channel: "whatsapp", kind: "opt_out", phone: contact, leadId: lead?.id ?? null, campaignId, at: msg.sentAt, key: msg.wamid });
         // saying stop withdraws their agreement to messages
         await db.remove(`whatsapp_opt_ins?workspace_id=${eq(workspaceId)}&phone=${eq(contact)}`).catch(() => undefined);
         defer(async () => void (await tellCrm({ sort: null, optedOut: true })));
@@ -287,6 +299,9 @@ async function handleInbound(
             if (stop.length) await db.update(`campaign_leads?id=in.(${stop.map(encodeURIComponent).join(",")})`, { status: "replied", replied_at: now, updated_at: now });
         }
     }
+
+    // recorded for every channel: their other records and campaigns stop too, and later sends are checked against it
+    await noteContactEvent(restStore, { workspaceId, channel: "whatsapp", kind: "reply", phone: contact, leadId: lead?.id ?? null, campaignId, campaignLeadId, at: msg.sentAt, key: msg.wamid });
 
     // after Meta has its answer: the AI acts on the message first (reply, draft, handoff), then one e-mail
     // alert goes out, for a positive, keyword-matched or (if chosen) any reply, or because a person is needed

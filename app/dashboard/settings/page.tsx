@@ -5,7 +5,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, Ban, Bell, Building2, Download, KeyRound, Mail, Settings, Trash2, UserCircle2, Users, Webhook } from "lucide-react";
 import { Button, Card, Checkbox, Field, Input, Page, PageHeader, SaveBar, Select, Tabs, ToggleRow, toast } from "@/components/saas/ui";
-import { useDraft } from "@/lib/saas/store";
+import { useDraft, usePersistentState } from "@/lib/saas/store";
+import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
 import { forgotPassword } from "@/app/actions/auth";
 import { getMarketingConsent, setMarketingConsent } from "@/app/actions/consent";
 import { cachedFetchJson } from "@/lib/email/client-cache";
@@ -132,6 +133,12 @@ export default function SettingsPage() {
 type General = { name: string; slug: string; website: string; industry: string; timezone: string; currency: string; language: string; dateFormat: string };
 
 function GeneralTab() {
+    const [channels, setChannels] = usePersistentState(CHANNELS_KEY, ALL_CHANNELS);
+    const onCount = Object.values(channels).filter(Boolean).length;
+    const turn = (channel: keyof typeof ALL_CHANNELS, on: boolean) => {
+        if (!on && onCount <= 1) return toast("Keep at least one channel on", { tone: "info" });
+        setChannels({ [channel]: on });
+    };
     const { draft, set, save, reset, dirty } = useDraft<General>("workspace.general", {
         name: "My workspace",
         slug: "my-workspace",
@@ -152,6 +159,13 @@ function GeneralTab() {
                     <Field label="Industry">
                         <Select value={draft.industry} onChange={(e) => set({ industry: e.target.value })} options={["B2B SaaS", "Agency", "Real Estate", "Education", "Finance", "Healthcare", "E-commerce", "Other"]} />
                     </Field>
+                </div>
+            </Card>
+            <Card title="Channels you use" description="Turning one off hides its pages for everyone in this workspace. It doesn't stop campaigns that are already running." icon={Settings} accent="#3B82F6">
+                <div className="space-y-3">
+                    <ToggleRow title="Voice" checked={channels.voice} onChange={(v) => turn("voice", v)} />
+                    <ToggleRow title="Email" checked={channels.email} onChange={(v) => turn("email", v)} />
+                    <ToggleRow title="WhatsApp" checked={channels.whatsapp} onChange={(v) => turn("whatsapp", v)} />
                 </div>
             </Card>
             <Card title="Regional" icon={Settings} accent="#3B82F6">

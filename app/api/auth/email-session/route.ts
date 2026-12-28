@@ -38,7 +38,7 @@ export async function GET(req: Request) {
             ? safe
             : "/dashboard";
     const forEmail =
-        next.startsWith("/dashboard/email") || next === "/admin" || next.startsWith("/admin/");
+        next.startsWith("/dashboard/email") || next.startsWith("/dashboard/crm") || next.startsWith("/dashboard/copilot") || next === "/admin" || next.startsWith("/admin/");
     // other dashboard pages work without the email session: go on to them instead of the explanation page
     const fail = (reason: string) => {
         const res = go(forEmail ? `/dashboard/email-setup?reason=${reason}` : next);

@@ -5,6 +5,8 @@
 import { db, eq } from "@/lib/supabase/admin";
 import { dispatchWebhookEvent } from "@/lib/email/supabase-webhooks";
 import { resolveNextCrmStatus } from "@/lib/email/supabase-reply-sync";
+import { dealFromReply } from "@/lib/crm/auto-deal";
+import { restStore } from "@/lib/outreach/store";
 import type { ReplySort } from "./replies";
 import { isAutomatic } from "./reply-groups";
 
@@ -23,7 +25,7 @@ export function crmStatusFor(sort: Pick<ReplySort, "sorted"> | null): string | n
 /** Pipeline stages a reply may move a deal between. A deal is never moved back, won or closed by a message. */
 const DEAL_ORDER = ["lead", "interested", "meeting_booked"];
 
-async function advanceDeals(workspaceId: string, leadId: string, status: string) {
+export async function advanceDeals(workspaceId: string, leadId: string, status: string) {
     const to = DEAL_ORDER.indexOf(status);
     if (to <= 0) return;
     const behind = DEAL_ORDER.slice(0, to);
@@ -69,5 +71,7 @@ export async function recordReplyInCrm(input: ReplyEvent): Promise<{ status: str
         }
     }
     if (input.leadId) await advanceDeals(workspaceId, input.leadId, status).catch((e) => console.error("[whatsapp/crm] deal:", e?.message));
+    // an interested reply also opens a deal (or moves one saved on their other record): lib/crm/auto-deal.ts
+    await dealFromReply(restStore, { workspaceId, channel: "whatsapp", status, leadId: input.leadId, phone: input.contact, campaignLeadId: enrolment?.id ?? input.campaignLeadId });
     return { status: changed };
 }

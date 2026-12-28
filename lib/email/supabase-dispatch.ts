@@ -32,6 +32,8 @@ import {
 } from './unsubscribe';
 import { renderSafeEmailTemplate } from './body-composer';
 import { isEmailSuppressed } from './suppression';
+import { mayContact, type MayContact } from '@/lib/outreach/contact';
+import { clientStore } from '@/lib/outreach/store';
 import { getAppUrl } from './config';
 import { getPublicLinkBase, isProductionRuntime } from './app-url';
 import { sendEmailViaGmail } from './google';
@@ -909,6 +911,57 @@ export async function runDispatchPass(
               reason: `Lead verification status is ${vStatus}`,
             });
             continue;
+        }
+
+        // The rules every channel shares: opted out on any channel, replied, taken over, paused,
+        // today's limit. A follow-up written for someone who replied only stops on a later reply.
+        let may: MayContact;
+        try {
+          may = await mayContact(clientStore(admin), {
+            workspaceId: campaign.workspace_id,
+            channel: 'email',
+            leadId: claimedLead.lead_id,
+            email: leadEmail,
+            enrolledAt:
+              claimedLead.subsequence_id && claimedLead.replied_at
+                ? new Date(Date.parse(claimedLead.replied_at) + 1000).toISOString()
+                : claimedLead.created_at,
+            stopOnReply: campaign.stop_on_reply,
+            outreachId: campaign.outreach_id,
+            timezone: campaign.timezone,
+            now,
+          });
+        } catch (checkErr: any) {
+          // Not knowing whether they may be contacted, nothing is sent.
+          console.error('[dispatch] may contact:', checkErr?.message);
+          may = { ok: false, reason: 'paused', message: "Couldn't check whether this person may be emailed. It tries again in an hour." };
+        }
+        if (!may.ok) {
+          const patch: Record<string, unknown> =
+            may.reason === 'opted_out'
+              ? { status: 'unsubscribed', unsubscribed_at: nowIso, next_send_at: null }
+              : may.reason === 'replied'
+                ? { status: 'replied', next_send_at: null }
+                : may.reason === 'bad_address'
+                  ? { status: 'failed', next_send_at: null }
+                  : {
+                      status: 'pending',
+                      next_send_at: may.until ?? new Date(nowTs + (may.reason === 'paused' ? 1 : 24) * 3600_000).toISOString(),
+                    };
+          await admin
+            .from('campaign_leads')
+            .update({ ...patch, dispatch_lock_until: null, last_error: may.message, updated_at: nowIso })
+            .eq('id', claimedLead.id)
+            .eq('status', 'queued');
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: `skipped_${may.reason}`,
+            reason: may.message,
+          });
+          continue;
         }
 
         // Determine step (or active subsequence follow-up)

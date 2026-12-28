@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { readRange } from "@/lib/date-range";
 import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { NextRequest, NextResponse } from 'next/server';
@@ -287,7 +288,7 @@ export async function GET(request: NextRequest) {
         last_name: l.last_name || '',
         company: l.company || '',
         job_title: l.job_title || '',
-        phone: l.phone || '',
+        phone: shownPhone(l.phone) || '',
         website: l.website || '',
         esp_type: l.esp_type || 'other',
         verification_status: l.verification_status || 'unverified',

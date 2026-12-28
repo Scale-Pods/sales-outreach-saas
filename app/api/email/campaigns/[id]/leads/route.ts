@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { mergeWithStoredLeads, upsertLeadRows } from '@/lib/email/lead-merge';
 import { withLeadLocationFields } from '@/lib/email/lead-timezone';
 import { stepOneNextSendAtForLead } from '@/lib/email/lead-schedule';
@@ -8,6 +9,8 @@ import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforceLeadQuotaBeforeInsert, getWorkspaceLeadQuotaStatus } from '@/lib/email/quotas';
 import { acquireLeadImportLock, releaseLeadImportLock, leadImportMayProceed, LEAD_IMPORT_BUSY_MESSAGE } from '@/lib/email/lead-import-lock';
 import { findActiveSuppressions } from '@/lib/email/suppression';
+import { screenLeads } from '@/lib/outreach/screen';
+import { clientStore } from '@/lib/outreach/store';
 import { computeStepOneInitialNextSendAt } from '@/lib/email/scheduling';
 import {
   autoMapImportHeaders,
@@ -278,7 +281,7 @@ export async function GET(
                 first_name: r.leads?.first_name || '',
                 last_name: r.leads?.last_name || '',
                 company: r.leads?.company || '',
-                phone: r.leads?.phone || '',
+                phone: shownPhone(r.leads?.phone) || '',
                 job_title: r.leads?.job_title || '',
                 website: r.leads?.website || '',
                 custom_fields: r.leads?.custom_fields || {},
@@ -429,7 +432,7 @@ export async function POST(
                 first_name: item.first_name?.trim() || null,
                 last_name: item.last_name?.trim() || null,
                 company: item.company?.trim() || null,
-                phone: item.phone?.trim() || null,
+                phone: shownPhone(item.phone),
                 job_title: item.job_title?.trim() || null,
                 website: item.website?.trim() || null,
                 custom_fields:
@@ -637,6 +640,18 @@ export async function POST(
 
             const duplicates = Math.max(0, nonBlockedLeads.length - imported - skippedOtherCampaign);
 
+            // a warning only: whether to write again to someone who replied is the person's call
+            let alreadyReplied = 0;
+            try {
+              const screened = await screenLeads(clientStore(supabase), workspace.id, nonBlockedLeads.flatMap((l) => {
+                const id = leadIdMap.get(l.email);
+                return id && !otherCampaignLeadIds.has(id) ? [{ id, email: l.email }] : [];
+              }));
+              alreadyReplied = screened.replied.size;
+            } catch (screenErr: any) {
+              console.error('[campaign leads] replied check:', screenErr?.message);
+            }
+
             // Background Lead Scoring (Slice 24): score up to 50 newly imported unscored leads cleanly
             const candidateIds = Array.from(leadIdMap.values()).slice(0, 50);
             if (candidateIds.length > 0 && imported > 0) {
@@ -704,6 +719,7 @@ export async function POST(
               skipped_other_campaign: skippedOtherCampaign,
               blocked_dnc: blockedCount,
               suppressed_skipped: blockedCount,
+              already_replied: alreadyReplied,
               invalid: invalidCount,
               total_submitted: leadsToInsert.length,
               leadIds: enrollments.map((e: any) => e.lead_id),

@@ -124,7 +124,8 @@ async function route(request: NextRequest, preview: boolean) {
         // and come back. Never sign the user out of the whole app.
         const emailSignIn = !!(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY);
         const triedRecently = request.cookies.get('sp_email_session_tried')?.value === '1';
-        const isEmailPage = pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/');
+        // the CRM and the AI copilot read through the email session too, as they did when they sat under /dashboard/email
+        const isEmailPage = pathname === '/dashboard/email' || pathname.startsWith('/dashboard/email/') || pathname === '/dashboard/crm' || pathname === '/dashboard/copilot';
         // Only page loads are sent to re-open the e-mail session: a POST (server actions such as sign-out,
         // form submits) can't follow that redirect and would fail with 405.
         const isPageLoad = (request.method === 'GET' || request.method === 'HEAD') && !request.headers.get('next-action');

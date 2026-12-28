@@ -448,14 +448,14 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     );
 
     const enrol = async (campaignId: string, ids: string[]) => {
-        const sum = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, no_opt_in: 0 };
+        const sum = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, no_opt_in: 0, already_replied: 0 };
         for (let i = 0; i < ids.length; i += 5000) {
             const out = await api<typeof sum>(`/api/whatsapp/campaigns/${campaignId}/leads`, { method: "POST", body: JSON.stringify({ lead_ids: ids.slice(i, i + 5000) }) });
             for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += out[k] ?? 0;
         }
         return sum;
     };
-    const told = (out: { added: number; no_whatsapp_number: number; opted_out: number; already_in: number; same_number?: number; no_opt_in?: number }) => {
+    const told = (out: { added: number; no_whatsapp_number: number; opted_out: number; already_in: number; same_number?: number; no_opt_in?: number; already_replied?: number }) => {
         const skipped = [
             out.no_whatsapp_number ? `${out.no_whatsapp_number} without a WhatsApp number` : "",
             out.opted_out ? `${out.opted_out} opted out` : "",
@@ -463,7 +463,8 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
             out.same_number ? `${out.same_number} with a number that's already in` : "",
             out.no_opt_in ? `${out.no_opt_in} with no record that they agreed (pause the campaign to add them, then record it when you resume)` : "",
         ].filter(Boolean);
-        toast(`${plural(out.added, "lead")} added`, { description: skipped.length ? `Left out: ${skipped.join(", ")}.` : undefined });
+        const warn = out.already_replied ? `${out.already_replied} of those added replied to you before: check you want to message them again.` : "";
+        toast(`${plural(out.added, "lead")} added`, { description: [skipped.length ? `Left out: ${skipped.join(", ")}.` : "", warn].filter(Boolean).join(" ") || undefined });
     };
 
     const save = async (andResume = false) => {

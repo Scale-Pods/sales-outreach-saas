@@ -10,7 +10,10 @@ import { CampaignScheduleInput } from "./campaign-schedule";
 import { activeConnection } from "./connections";
 import { campaignBlockers, joinReasons, trackedButtons, type RawMetaComponent } from "./meta-template";
 import { leadsWithoutOptIn, sendingRules } from "./opt-in";
+import { checkMissingVariableCoverage } from "./variables";
 import { isSendIf, versionB } from "./step-options";
+import { screenLeads } from "@/lib/outreach/screen";
+import { restStore } from "@/lib/outreach/store";
 import { MAX } from "@/lib/validation/limits";
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -256,14 +259,14 @@ async function inChunks<T>(values: string[], q: (list: string) => string): Promi
  */
 export async function enrolLeads(workspaceId: string, campaignId: string, src: { lead_ids?: string[]; list_id?: string; all?: boolean }) {
     const ws = eq(workspaceId);
-    type Lead = { id: string; phone_e164: string | null };
+    type Lead = { id: string; phone_e164: string | null; email?: string | null };
     const [blocked, existing] = await Promise.all([
         allRows<{ value: string }>(`global_blocklist?workspace_id=${ws}&type=eq.phone&resubscribed_at=is.null&select=value`),
         allRows<{ lead_id: string }>(`campaign_leads?campaign_id=${eq(campaignId)}&select=lead_id`),
     ]);
     const blockedSet = new Set(blocked.map((b) => b.value));
     const existingSet = new Set(existing.map((e) => e.lead_id));
-    const out = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, no_opt_in: 0, more: false };
+    const out = { added: 0, no_whatsapp_number: 0, opted_out: 0, already_in: 0, same_number: 0, no_opt_in: 0, already_replied: 0, more: false };
     const candidates: Lead[] = [];
     const consider = (l: Lead) => {
         if (!l.phone_e164) out.no_whatsapp_number++;
@@ -273,7 +276,7 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
 
     if (src.all) {
         for (let offset = 0; offset < AUDIENCE_SCAN; offset += 1000) {
-            const page = await db.get<Lead[]>(`leads?workspace_id=${ws}&phone_e164=not.is.null&select=id,phone_e164&order=id.asc&limit=1000&offset=${offset}`);
+            const page = await db.get<Lead[]>(`leads?workspace_id=${ws}&phone_e164=not.is.null&select=id,phone_e164,email&order=id.asc&limit=1000&offset=${offset}`);
             for (const l of page) existingSet.has(l.id) ? out.already_in++ : consider(l);
             if (page.length < 1000) break;
             if (candidates.length >= AUDIENCE_CAP) {
@@ -292,7 +295,7 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
         const wanted = ids.slice(0, AUDIENCE_SCAN).filter((id) => !existingSet.has(id));
         out.already_in = Math.min(ids.length, AUDIENCE_SCAN) - wanted.length;
         for (let i = 0; i < wanted.length; i += 1000) {
-            (await inChunks<Lead>(wanted.slice(i, i + 1000), (list) => `leads?workspace_id=${ws}&id=in.(${list})&select=id,phone_e164`)).forEach(consider);
+            (await inChunks<Lead>(wanted.slice(i, i + 1000), (list) => `leads?workspace_id=${ws}&id=in.(${list})&select=id,phone_e164,email`)).forEach(consider);
             if (candidates.length >= AUDIENCE_CAP && i + 1000 < wanted.length) {
                 out.more = true;
                 break;
@@ -302,6 +305,14 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
     if (candidates.length > AUDIENCE_CAP) {
         candidates.length = AUDIENCE_CAP;
         out.more = true;
+    }
+
+    // someone who opted out on another channel stays out; someone who replied before is counted, so the person knows
+    const screened = await screenLeads(restStore, workspaceId, candidates);
+    for (let i = candidates.length - 1; i >= 0; i--) {
+        if (!screened.blocked.has(candidates[i].id)) continue;
+        candidates.splice(i, 1);
+        out.opted_out++;
     }
 
     // numbers already in the campaign under another lead
@@ -329,5 +340,46 @@ export async function enrolLeads(workspaceId: string, campaignId: string, src: {
     for (let i = 0; i < rows.length; i += 500) {
         await db.insert("campaign_leads", rows.slice(i, i + 500), { upsert: "campaign_id,lead_id", ignoreDuplicates: true });
     }
-    return { ...out, added: rows.length, same_number: candidates.length - rows.length - out.no_opt_in };
+    return { ...out, added: rows.length, same_number: candidates.length - rows.length - out.no_opt_in, already_replied: rows.filter((r) => screened.replied.has(r.lead_id as string)).length };
+}
+
+/** People still waiting for their first message. */
+async function waitingForFirst(campaignId: string): Promise<string[]> {
+    const ids: string[] = [];
+    for (let offset = 0; offset < 50_000; offset += 1000) {
+        const page = await db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(campaignId)}&status=eq.pending&current_step_order=eq.1&select=lead_id&order=id.asc&limit=1000&offset=${offset}`);
+        ids.push(...page.map((r) => r.lead_id));
+        if (page.length < 1000) break;
+    }
+    return ids;
+}
+
+/**
+ * Everything that has to be true before a WhatsApp campaign may start. Throws what's wrong, and returns
+ * { ok: false } when the only thing missing is a record that some people agreed.
+ */
+export async function whatsAppLaunchCheck(workspaceId: string, camp: { id: string; whatsapp_connection_id?: string | null }): Promise<{ ok: true; warnings: string[] } | { ok: false; count: number }> {
+    const id = camp.id;
+    const steps = await db.get<any[]>(`campaign_steps?campaign_id=${eq(id)}&select=step_order,whatsapp_template,whatsapp_language,whatsapp_params,variants`);
+    if (!steps.length) throw new HttpError(409, "Add at least one step first.");
+    const problems = await templateProblems(workspaceId, steps, camp.whatsapp_connection_id ?? null);
+    if (problems.length) throw new HttpError(409, `Can't start yet: ${problems.join(" ")}`);
+    const enrolled = await db.get<{ lead_id: string }[]>(`campaign_leads?campaign_id=${eq(id)}&select=lead_id&limit=1000`);
+    if (!enrolled.length) throw new HttpError(409, "Add leads with a WhatsApp number first.");
+    const leadRows = await db
+        .get<any[]>(
+            `leads?workspace_id=${eq(workspaceId)}&id=in.(${[...new Set(enrolled.map((e) => e.lead_id))].slice(0, 200).map(encodeURIComponent).join(",")})&select=first_name,last_name,company,job_title,email,website,city,state,country,custom_fields,custom_variables`,
+        )
+        .catch(() => []);
+    const versions = steps.flatMap((x) => {
+        const b = versionB(x.variants);
+        return b ? [x, { ...x, whatsapp_template: b.template, whatsapp_language: b.language, whatsapp_params: b.params }] : [x];
+    });
+    const coverage = checkMissingVariableCoverage(versions, leadRows);
+    if (coverage.blocking.length) throw new HttpError(409, `Can't start yet: ${coverage.blocking.join(" ")}`);
+    if ((await sendingRules(workspaceId)).requireOptIn) {
+        const unrecorded = await leadsWithoutOptIn(workspaceId, await waitingForFirst(id));
+        if (unrecorded.size) return { ok: false, count: unrecorded.size };
+    }
+    return { ok: true, warnings: coverage.warnings };
 }

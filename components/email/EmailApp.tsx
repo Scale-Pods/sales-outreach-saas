@@ -26,7 +26,6 @@ import {
   KpiRowSkeleton,
   TableSkeleton,
   SplitPaneSkeleton,
-  CardGridSkeleton,
 } from '@/components/email/ui';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { resolveDeepLinkWorkspaceDecision } from '@/lib/email/url-safety';
@@ -44,12 +43,6 @@ const DynamicSkeleton = () => (
 );
 
 const DynamicSplitSkeleton = () => <SplitPaneSkeleton />;
-const DynamicCardsSkeleton = () => (
-  <div className="space-y-4">
-    <KpiRowSkeleton count={4} />
-    <CardGridSkeleton cards={4} />
-  </div>
-);
 
 const SupabaseEmailAccountsView = dynamic(
   () => import('@/components/email/SupabaseEmailAccountsView').then((m) => m.SupabaseEmailAccountsView),
@@ -62,14 +55,6 @@ const SupabaseCampaignsView = dynamic(
 const SupabaseUniboxView = dynamic(
   () => import('@/components/email/SupabaseUniboxView').then((m) => m.SupabaseUniboxView),
   { ssr: false, loading: DynamicSplitSkeleton }
-);
-const SupabaseCrmView = dynamic(
-  () => import('@/components/email/SupabaseCrmView').then((m) => m.SupabaseCrmView),
-  { ssr: false, loading: DynamicCardsSkeleton }
-);
-const SupabaseAiSettingsView = dynamic(
-  () => import('@/components/email/SupabaseAiSettingsView'),
-  { ssr: false, loading: DynamicSkeleton }
 );
 const SupabaseLeadsCrmView = dynamic(
   () => import('@/components/email/SupabaseLeadsCrmView').then((m) => m.SupabaseLeadsCrmView),
@@ -133,6 +118,9 @@ import {
   Search,
   LifeBuoy,
 } from 'lucide-react';
+
+import { CRM_PATH } from '@/lib/crm/shared';
+import { COPILOT_PATH } from '@/lib/ai/business-profile';
 
 type TabView =
   | 'fleet'
@@ -270,6 +258,12 @@ function DashboardContent() {
       { history: 'push' }
     );
   };
+  // The CRM and the AI copilot have their own pages now; anything that still asks for one as an
+  // email section goes there.
+  useEffect(() => {
+    if (activeTab === 'crm') window.location.replace(CRM_PATH);
+    if (activeTab === 'ai-settings') window.location.replace(COPILOT_PATH);
+  }, [activeTab]);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [verificationJobs, setVerificationJobs] = useState<VerificationJobRecord[]>([]);
   const [reviewJob, setReviewJob] = useState<VerificationJobRecord | null>(null);
@@ -698,17 +692,11 @@ function DashboardContent() {
       case 'unibox':
         void import('@/components/email/SupabaseUniboxView');
         break;
-      case 'crm':
-        void import('@/components/email/SupabaseCrmView');
-        break;
       case 'reports':
         void import('@/components/email/SupabaseReportsView');
         break;
       case 'agents':
         void import('@/components/email/SupabaseAgentsView');
-        break;
-      case 'ai-settings':
-        void import('@/components/email/SupabaseAiSettingsView');
         break;
       case 'settings':
         void import('@/components/email/SupabaseSettingsHub');
@@ -984,21 +972,9 @@ function DashboardContent() {
                 <SupabaseUniboxView onActiveThreadChange={setActiveThreadKey} />
               )}
 
-              {activeTab === 'crm' && (
-                <div className="max-w-7xl mx-auto">
-                  <SupabaseCrmView />
-                </div>
-              )}
-
               {activeTab === 'agents' && (
                 <div className="max-w-7xl mx-auto">
                   <SupabaseAgentsView />
-                </div>
-              )}
-
-              {activeTab === 'ai-settings' && (
-                <div className="max-w-7xl mx-auto">
-                  <SupabaseAiSettingsView />
                 </div>
               )}
 

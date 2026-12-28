@@ -31,6 +31,8 @@ import { dailyLimitForTier, ratingOf, roomLeft, sharedLimit, sharingLimit } from
 import { sendingRules, type SendingRules } from "./opt-in";
 import { isSendIf, meetsCondition, versionB, versionFor } from "./step-options";
 import { activeHolds } from "./holds";
+import { mayContact, type MayContact } from "@/lib/outreach/contact";
+import { restStore } from "@/lib/outreach/store";
 
 /** Automatic retries per step for failures Meta says can pass (rate limits, outages…). */
 export const MAX_AUTO_RETRIES = 3;
@@ -91,6 +93,9 @@ export type WhatsAppCampaign = {
     send_window_end: string | null;
     /** the number this campaign sends from (9_multiple_numbers.sql); null means the default number */
     whatsapp_connection_id?: string | null;
+    stop_on_reply?: boolean | null;
+    /** set when this campaign is one channel of an Outreach (20270121_outreach.sql) */
+    outreach_id?: string | null;
 };
 
 type LeadRow = {
@@ -384,6 +389,46 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
                 continue;
             }
 
+            // the rules every channel shares: opted out, replied, taken over, paused, today's limit
+            let may: MayContact;
+            try {
+                may = await mayContact(restStore, {
+                    workspaceId: campaign.workspace_id,
+                    channel: "whatsapp",
+                    leadId: lead.id,
+                    email: lead.email,
+                    phone: nextPhoneToTry(lead, triedPhones) || lead.phone_e164,
+                    enrolledAt: en.created_at,
+                    stopOnReply: campaign.stop_on_reply,
+                    outreachId: campaign.outreach_id,
+                    timezone: campaign.timezone,
+                });
+            } catch (e: any) {
+                // not knowing whether they may be contacted, nothing is sent
+                console.error("[whatsapp] may contact:", e?.message);
+                await updateEnrolment(`id=${eq(en.id)}&status=eq.queued`, { status: en.status, next_send_at: new Date(Date.now() + 3600_000).toISOString(), last_error: "Couldn't check whether this person may be messaged. It tries again in an hour.", updated_at: now });
+                result.held++;
+                continue;
+            }
+            if (!may.ok) {
+                const row = `id=${eq(en.id)}&status=eq.queued`;
+                if (may.reason === "opted_out") await updateEnrolment(row, { status: "unsubscribed", next_send_at: null, last_error: may.message, updated_at: now });
+                else if (may.reason === "replied") await updateEnrolment(row, { status: "replied", next_send_at: null, last_error: may.message, updated_at: now });
+                else if (may.reason === "not_needed") {
+                    const after = steps.find((x) => x.step_order === en.current_step_order + 1);
+                    await updateEnrolment(row, { status: "sent", current_step_order: en.current_step_order + 1, next_send_at: after ? stepDueAt(after) : null, last_error: may.message, updated_at: now });
+                    result.notNeeded = (result.notNeeded ?? 0) + 1;
+                    continue;
+                } else if (may.reason === "bad_address") await updateEnrolment(row, { status: "failed", next_send_at: null, last_error: may.message, updated_at: now });
+                else {
+                    // held, paused or today's message is used up: the same step, later
+                    const later = may.until ?? new Date(Date.now() + (may.reason === "paused" ? 1 : 24) * 3600_000).toISOString();
+                    await updateEnrolment(row, { status: en.status, next_send_at: later, last_error: may.message, updated_at: now });
+                }
+                result.held++;
+                continue;
+            }
+
             // a follow-up with "only send if": someone it isn't for moves on to the step after
             if (step.step_order > 1 && isSendIf(step.whatsapp_send_if)) {
                 let did: { read: boolean; clicked: boolean };
@@ -554,7 +599,7 @@ export async function runWhatsAppCampaignPass(opts: { deadlineMs?: number; maxSe
     return result;
 }
 
-type DueRow = { id: string; lead_id: string; status: string; current_step_order: number; retry_count?: number | null; tried_phones?: string[] | null };
+type DueRow = { id: string; lead_id: string; status: string; created_at?: string | null; current_step_order: number; retry_count?: number | null; tried_phones?: string[] | null };
 
 /**
  * The enrolments to send now, with their leads. On each lead's local time, or for steps with days, hours

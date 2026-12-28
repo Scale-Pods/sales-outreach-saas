@@ -1,23 +1,29 @@
+import { shownPhone } from "@/lib/leads/shown-phone";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { computeWhatsAppWindow } from "@/lib/whatsapp/inbound";
 import { toE164 } from "@/lib/whatsapp/meta";
 import { describeFailure } from "@/lib/whatsapp/failures";
-import { activeHold, activeHolds } from "@/lib/whatsapp/holds";
-import { openDraftCounts, openDrafts } from "@/lib/whatsapp/ai-drafts";
+import { activeHold } from "@/lib/whatsapp/holds";
+import { openDrafts } from "@/lib/whatsapp/ai-drafts";
 import { aiMode } from "@/lib/whatsapp/ai-reply";
 import { readableBody } from "@/lib/whatsapp/chat";
 import { templateTexts } from "@/lib/whatsapp/template-texts";
 import { chatMetas, notesFor } from "@/lib/whatsapp/inbox";
 import { optInsFor } from "@/lib/whatsapp/opt-in";
+import { replyTags } from "@/lib/whatsapp/reply-tags-data";
+import { chatCampaigns, listChats } from "@/lib/whatsapp/chat-list-data";
+import { readFilters } from "@/lib/whatsapp/chat-list";
 
 /**
  * WhatsApp conversations, one per contact.
- *   GET ?q=            → the latest conversations (who, last message, whether the 24-hour reply window is open)
+ *   GET ?q=&view=…     → conversations searched, filtered and sorted over every chat (see readFilters), a screenful
+ *                        at a time (?limit=), with counts for the tabs and tags; ?attention=1: only those waiting
  *   GET ?contact=+91…  → one conversation's messages, oldest first, plus the lead, window and opt-out state,
  *                        whether the AI or a person is handling it, AI replies waiting for approval and counts,
- *                        who it's assigned to, the team's notes, their agreement to messages and files
+ *                        who it's assigned to, the team's notes, their agreement to messages, files, reply tag
+ *                        and campaigns
  */
 export const dynamic = "force-dynamic";
 
@@ -76,17 +82,22 @@ export const GET = handle(async (req) => {
             db.get<{ last_clicked_at: string }[]>(`whatsapp_links?workspace_id=${eq(s.workspaceId)}&contact=${eq(contact)}&clicks=gt.0&select=last_clicked_at&order=last_clicked_at.desc&limit=1`).catch(() => [] as { last_clicked_at: string }[]),
         ]);
         const lastIn = rows.find((r) => r.direction === "inbound")?.sent_at ?? null;
-        const texts = await templateTexts(s.workspaceId, rows.map((r) => r.body));
+        const [texts, tags, campaigns] = await Promise.all([
+            templateTexts(s.workspaceId, rows.map((r) => r.body)),
+            replyTags(s.workspaceId, [contact]),
+            chatCampaigns(s.workspaceId, lead[0]?.id ?? null, rows.map((r) => r.campaign_id)),
+        ]);
         return {
             contact,
             lead: lead[0]
-                ? { id: lead[0].id, first_name: lead[0].first_name, last_name: lead[0].last_name, company: lead[0].company, job_title: lead[0].job_title, email: lead[0].email, whatsapp_status: lead[0].whatsapp_status ?? null }
+                ? { id: lead[0].id, first_name: lead[0].first_name, last_name: lead[0].last_name, company: lead[0].company, job_title: lead[0].job_title, email: lead[0].email, phone: shownPhone(lead[0].phone), whatsapp_status: lead[0].whatsapp_status ?? null }
                 : null,
             hold,
             // "auto": the AI answers by itself; "approval": it drafts; "off": not set up. A hold means a person has it.
             ai: { mode, paused: Boolean(hold) },
             drafts,
             stats: { inbound: counts[0], outbound: counts[1], total: counts[0] + counts[1] },
+            reply_tag: { ...tags.of(contact), ready: tags.ready },
             assigned_to: metas.get(contact)?.assigned_to ?? null,
             assigned_email: metas.get(contact)?.assigned_email ?? null,
             labels: metas.get(contact)?.labels ?? [],
@@ -94,6 +105,7 @@ export const GET = handle(async (req) => {
             /** null: not kept yet (the database script hasn't run); false: no record */
             opt_in: optIns === null ? null : (optIns.get(contact) ?? false),
             clicked_at: clicks[0]?.last_clicked_at ?? null,
+            campaigns,
             opted_out: blocked.length > 0,
             window: computeWhatsAppWindow(lastIn),
             messages: rows.reverse().map(({ meta, ...r }) => ({
@@ -108,55 +120,6 @@ export const GET = handle(async (req) => {
         };
     }
 
-    const q = (sp.get("q") || "").replace(/[^\p{L}\p{N}+\- ]/gu, "").trim().slice(0, 60);
-    const search = q ? `&or=(contact.ilike.*${encodeURIComponent(q)}*,contact_name.ilike.*${encodeURIComponent(q)}*)` : "";
-    const [rows, numbers] = await Promise.all([
-        db.get<(Row & { connection_id?: string | null })[]>(`${base}${search}&select=id,direction,status,contact,contact_name,body,sent_at,lead_id,connection_id&order=sent_at.desc&limit=3000`),
-        db.get<{ id: string; display_phone_number: string | null; phone_number_id: string }[]>(`whatsapp_connections?workspace_id=${eq(s.workspaceId)}&select=id,display_phone_number,phone_number_id`).catch(() => []),
-    ]);
-    // with several numbers, each chat says which of the workspace's numbers it's on
-    const numberLabel = new Map(numbers.map((n) => [n.id, n.display_phone_number || n.phone_number_id]));
-    const byContact = new Map<string, any>();
-    for (const r of rows) {
-        if (!r.contact) continue;
-        let c = byContact.get(r.contact);
-        if (!c) {
-            c = {
-                contact: r.contact,
-                name: r.contact_name,
-                lead_id: r.lead_id,
-                last_body: r.body,
-                last_at: r.sent_at,
-                last_direction: r.direction,
-                last_status: r.status,
-                last_inbound_at: null,
-                unanswered: 0,
-                number: numbers.length > 1 && r.connection_id ? (numberLabel.get(r.connection_id) ?? null) : null,
-            };
-            byContact.set(r.contact, c);
-        }
-        if (!c.name && r.contact_name) c.name = r.contact_name;
-        if (!c.lead_id && r.lead_id) c.lead_id = r.lead_id;
-        if (r.direction === "inbound" && !c.last_inbound_at) c.last_inbound_at = r.sent_at;
-    }
-    // inbound messages newer than our last outbound one: what's waiting for an answer (one pass, newest first)
-    const answered = new Set<string>();
-    for (const r of rows) {
-        if (!r.contact || answered.has(r.contact)) continue;
-        if (r.direction === "outbound") answered.add(r.contact);
-        else byContact.get(r.contact).unanswered++;
-    }
-    const list = [...byContact.values()].slice(0, 200);
-    const [holds, drafts, metas] = await Promise.all([activeHolds(s.workspaceId, list.map((c) => c.contact)), openDraftCounts(s.workspaceId), chatMetas(s.workspaceId, list.map((c) => c.contact))]);
-    const texts = await templateTexts(s.workspaceId, list.map((c) => c.last_body));
-    for (const c of list) {
-        c.last_body = readableBody(c.last_body, texts);
-        c.window_open = computeWhatsAppWindow(c.last_inbound_at).windowOpen;
-        c.paused = holds.has(c.contact);
-        c.drafts = drafts.get(c.contact) ?? 0;
-        c.assigned_to = metas.get(c.contact)?.assigned_to ?? null;
-        c.assigned_email = metas.get(c.contact)?.assigned_email ?? null;
-        c.labels = metas.get(c.contact)?.labels ?? [];
-    }
-    return { conversations: list };
+    const limit = Math.min(Math.max(Number(sp.get("limit")) || 100, 1), 2000);
+    return listChats({ workspaceId: s.workspaceId, me: s.userId, filters: readFilters(sp), limit, attention: sp.get("attention") === "1" });
 });

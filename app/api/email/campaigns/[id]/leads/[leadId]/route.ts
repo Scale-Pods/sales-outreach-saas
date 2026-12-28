@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -150,7 +151,7 @@ export async function PATCH(
             first_name: updated.leads?.first_name || '',
             last_name: updated.leads?.last_name || '',
             company: updated.leads?.company || '',
-            phone: updated.leads?.phone || '',
+            phone: shownPhone(updated.leads?.phone) || '',
             job_title: updated.leads?.job_title || '',
             website: updated.leads?.website || '',
             status: updated.status,

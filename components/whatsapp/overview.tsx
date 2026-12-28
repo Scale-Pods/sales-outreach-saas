@@ -12,7 +12,7 @@ import { ArrowRight, BarChart2, Inbox, MessageSquare, RefreshCw, Reply, Send, Se
 import { Badge, Button, Callout, Card, EmptyState, Page, PageHeader, cx, fmtDate } from "@/components/saas/ui";
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import { CampaignIcon } from "@/components/platform/campaign-icon";
-import { Bars, COLORS, REPLIES, SENDS, Tile, Trend, type Answer } from "@/components/whatsapp/analytics";
+import { Bars, COLORS, NothingBefore, REPLIES, SENDS, Tile, Trend, hasActivity, type Answer } from "@/components/whatsapp/analytics";
 import { WhatsAppGettingStarted } from "@/components/whatsapp/getting-started";
 import { WhatsAppNumberHealth } from "@/components/whatsapp/number-health";
 import { REPLY_LABEL } from "@/lib/whatsapp/reply-groups";
@@ -56,12 +56,13 @@ const Placeholder = ({ className }: { className: string }) => <div className={cx
 function Funnel({ steps }: { steps: { label: string; count: number; color: string }[] }) {
     const top = Math.max(steps[0]?.count ?? 0, 1);
     return (
-        <ol className="space-y-3">
+        <ol>
             {steps.map((s) => (
-                <li key={s.label} className="grid grid-cols-[84px_minmax(0,1fr)_96px] items-center gap-3 text-[12.5px]">
+                <li key={s.label} className="grid grid-cols-[76px_minmax(0,1fr)_84px] items-center gap-3 text-[12.5px]">
                     <span className="text-fg-2">{s.label}</span>
-                    <span className="h-6 overflow-hidden rounded-md bg-tint/[0.05]">
-                        <span className="block h-full rounded-md" style={{ width: `${s.count ? Math.max(1.5, (s.count / top) * 100) : 0}%`, background: s.color }} />
+                    {/* the left edge is one baseline down all five rows */}
+                    <span className="border-l py-2" style={{ borderColor: "var(--line-strong)" }}>
+                        <span className="block h-2.5 rounded-r-[4px]" style={{ width: `${s.count ? Math.max(1.5, (s.count / top) * 100) : 0}%`, background: s.color }} />
                     </span>
                     <span className="text-right tabular-nums text-fg">
                         {n(s.count)} <span className="text-[11px] text-fg-3">{pct(s.count, steps[0].count)}</span>
@@ -85,7 +86,7 @@ export function WhatsAppOverview() {
     const [tick, setTick] = useState(0);
     const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
     const stats = useJson<Answer>(`/api/whatsapp/analytics?${query}&tz=${encodeURIComponent(tz)}`, tick);
-    const chats = useJson<{ conversations: Chat[] }>("/api/whatsapp/conversations", tick);
+    const chats = useJson<{ conversations: Chat[] }>("/api/whatsapp/conversations?attention=1&limit=200", tick);
     const campaigns = useJson<{ campaigns: Campaign[] }>("/api/whatsapp/campaigns", tick);
     const latest = useJson<Recent>("/api/channels/whatsapp?view=overview", tick);
     const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -93,6 +94,7 @@ export function WhatsAppOverview() {
     const d = stats.data;
     const t = d?.totals;
     const p = d?.previous;
+    const before = hasActivity(p) ? p : undefined;
     const nothingSent = Boolean(d && d.empty);
 
     const waiting = (chats.data?.conversations ?? []).filter((c) => c.unanswered > 0 || c.drafts > 0);
@@ -154,12 +156,13 @@ export function WhatsAppOverview() {
                     <div className={cx("space-y-5 transition-opacity", stats.loading && "opacity-60")}>
                         {d.truncated && <Callout tone="blue" title="Showing the newest messages">There are more messages in these dates than this page counts at once. Pick fewer days for exact numbers.</Callout>}
                         <div className="glass grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg px-1 py-1 md:grid-cols-3 lg:grid-cols-6">
-                            <Tile label="Sent" value={n(t.sent)} now={t.sent} before={p?.sent} />
-                            <Tile label="Delivered" value={pct(t.delivered, t.sent)} detail={n(t.delivered)} now={t.delivered} before={p?.delivered} />
-                            <Tile label="Read" value={pct(t.read, t.sent)} detail={n(t.read)} now={t.read} before={p?.read} hint="Some people turn off read receipts, so the real number can be higher." />
-                            <Tile label="Replies" value={pct(t.replied, t.sent)} detail={n(t.replied)} now={t.replied} before={p?.replied} hint="People who wrote back, each counted once." />
-                            <Tile label="Positive replies" value={n(t.positive)} now={t.positive} before={p?.positive} hint="Interested, or wants to book." />
-                            <Tile label="Failed" value={n(t.failed)} now={t.failed} before={p?.failed} lowerIsBetter />
+                            <Tile label="Sent" value={n(t.sent)} now={t.sent} before={before?.sent} />
+                            <Tile label="Delivered" value={pct(t.delivered, t.sent)} detail={`${n(t.delivered)} of ${n(t.sent)}`} now={t.delivered} before={before?.delivered} />
+                            <Tile label="Read" value={pct(t.read, t.sent)} detail={`${n(t.read)} of ${n(t.sent)}`} now={t.read} before={before?.read} hint="Some people turn off read receipts, so the real number can be higher." />
+                            <Tile label="Replies" value={pct(t.replied, t.sent)} detail={`${n(t.replied)} of ${n(t.sent)}`} now={t.replied} before={before?.replied} hint="People who wrote back, each counted once." />
+                            <Tile label="Positive replies" value={n(t.positive)} now={t.positive} before={before?.positive} hint="Interested, or wants to book." />
+                            <Tile label="Failed" value={n(t.failed)} now={t.failed} before={before?.failed} lowerIsBetter />
+                            {p && !before && <NothingBefore />}
                         </div>
 
                         <div className="grid gap-5 lg:grid-cols-2">
@@ -176,7 +179,7 @@ export function WhatsAppOverview() {
                             </Card>
                             <Card title="What people said" description="Each person once, by what they meant.">
                                 {d.groups.length ? (
-                                    <Bars rows={[...d.groups].sort((a, b) => b.count - a.count).slice(0, 6).map((g) => ({ key: g.group, label: REPLY_LABEL[g.group], count: g.count }))} color="var(--v-replied)" />
+                                    <Bars rows={[...d.groups].sort((a, b) => b.count - a.count).slice(0, 6).map((g) => ({ key: g.group, label: REPLY_LABEL[g.group], count: g.count }))} color="var(--v-positive)" />
                                 ) : (
                                     <p className="text-[13px] text-fg-3">No replies in these dates.</p>
                                 )}
@@ -185,16 +188,16 @@ export function WhatsAppOverview() {
 
                         <div className="grid gap-5 lg:grid-cols-2">
                             <Card title="Messages by day">
-                                <Trend data={d.days} series={SENDS} />
+                                <Trend data={d.days} series={SENDS} empty="Nothing sent on these days." />
                             </Card>
                             <Card title="Replies by day">
-                                <Trend data={d.days} series={REPLIES} />
+                                <Trend data={d.days} series={REPLIES} empty="No replies on these days." />
                             </Card>
                         </div>
 
                         {d.failures.length > 0 && (
                             <Card title="Why messages didn't arrive" description="The most common reasons Meta gave." actions={<More href="/dashboard/whatsapp/analytics">Full analytics</More>}>
-                                <Bars rows={d.failures.slice(0, 3).map((f) => ({ key: `${f.category}:${f.reason}`, label: f.reason, note: f.guidance, count: f.count }))} color="var(--v-read)" />
+                                <Bars rows={d.failures.slice(0, 3).map((f) => ({ key: `${f.category}:${f.reason}`, label: f.reason, note: f.guidance, count: f.count }))} color="var(--v-failed)" />
                             </Card>
                         )}
                     </div>
@@ -250,7 +253,7 @@ export function WhatsAppOverview() {
                                                     </Badge>
                                                 </div>
                                                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-tint/[0.08]" role="progressbar" aria-label={`${c.name}: leads finished`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={finished}>
-                                                    <div className="h-full rounded-full" style={{ width: `${total ? (finished / total) * 100 : 0}%`, background: "var(--v-sent)" }} />
+                                                    <div className="h-full rounded-full" style={{ width: `${total ? (finished / total) * 100 : 0}%`, background: "var(--v-delivered)" }} />
                                                 </div>
                                                 <p className="mt-1 text-[11.5px] tabular-nums text-fg-3">
                                                     {total ? `${n(finished)} of ${n(total)} leads finished` : "No leads yet"}

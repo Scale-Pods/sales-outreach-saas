@@ -32,6 +32,8 @@ const ROUTE_LABELS: Record<string, string> = {
   '/dashboard/email?tab=reports': 'Open Reports',
   '/dashboard/email?tab=agents': 'Open AI Agents',
   '/dashboard/email?tab=ai-settings': 'Open AI Copilot Settings',
+  '/dashboard/copilot': 'Open AI Copilot Settings',
+  '/dashboard/outreach': 'Open Outreach',
   '/dashboard/email?tab=settings': 'Open Email Settings',
   '/dashboard/leads': 'Open Leads',
   '/dashboard/leads/discover': 'Open Lead Discovery',
@@ -45,6 +47,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/dashboard/whatsapp/settings': 'Open WhatsApp Settings',
   '/dashboard/credentials': 'Open Credentials',
   '/dashboard/billing': 'Open Billing',
+  '/dashboard/crm': 'Open Sales CRM',
   '/dashboard/settings': 'Open Settings',
 };
 

@@ -57,6 +57,9 @@ import {
   isMachineGeneratedInbound,
   isPlatformSystemMailer,
 } from './reply-suppression';
+import { noteContactEvent } from '@/lib/outreach/contact';
+import { dealFromReply } from '@/lib/crm/auto-deal';
+import { clientStore } from '@/lib/outreach/store';
 import { classifyUniboxMessage } from './decision-engine';
 import { detectSystemMail } from './system-mail';
 import { assertSafeMailServerHost } from './ssrf';
@@ -914,6 +917,26 @@ export async function processIncomingSupabaseMessage(params: {
           .maybeSingle()
       : { data: null };
 
+    // Someone on the lead list writing outside an email campaign has still answered: their
+    // WhatsApp follow-ups stop.
+    if (
+      leadBaseRow &&
+      !isBounce &&
+      !isSystemMail &&
+      !detectRfcAutoReply({ fromEmail, subject, body: bodyText || snippet || '', headers }) &&
+      !detectOooText({ subject, body: bodyText || snippet || '' })
+    ) {
+      await noteContactEvent(clientStore(admin), {
+        workspaceId: account.workspace_id,
+        channel: 'email',
+        kind: 'reply',
+        email: leadBaseRow.email || fromEmail,
+        leadId: leadBaseRow.id,
+        at: nowIso,
+        key: messageId,
+      });
+    }
+
     const leadBaseAgent = leadBaseRow
       ? await findMatchingReplyAgent(account.workspace_id, null)
       : null;
@@ -1227,6 +1250,21 @@ export async function processIncomingSupabaseMessage(params: {
     });
   }
 
+  // Recorded for every channel: their other email and WhatsApp campaigns stop too.
+  if (!isAutoReplyDetected) {
+    await noteContactEvent(clientStore(admin), {
+      workspaceId: account.workspace_id,
+      channel: 'email',
+      kind: 'reply',
+      email: matchedLead.leads?.email || fromEmail,
+      leadId: matchedLead.lead_id,
+      campaignId: matchedLead.campaign_id,
+      campaignLeadId: matchedLead.id,
+      at: nowIso,
+      key: messageId,
+    });
+  }
+
   {
 
     // 3b. Catch-up backlog guard: ingest into Unibox & stop_on_reply, but NEVER trigger AI/alerts for old backlog
@@ -1264,6 +1302,26 @@ export async function processIncomingSupabaseMessage(params: {
         campaignId: matchedLead.campaign_id,
         reason: 'backlog_exceeded_max_age_hours',
       };
+    }
+
+    // A new reply that says they're interested opens their deal (lib/crm/auto-deal.ts). Old mail
+    // caught up on a first sync returned above, so it never fills the CRM.
+    if (
+      !existingTriagedAt &&
+      !isAutoReplyDetected &&
+      preSyncTriage &&
+      (preSyncTriage.crm_intent === 'interested' || preSyncTriage.crm_intent === 'meeting_booked') &&
+      preSyncTriage.confidence >= presyncCrmMinConfidence(preSyncTriage.crm_intent)
+    ) {
+      await dealFromReply(clientStore(admin), {
+        workspaceId: account.workspace_id,
+        channel: 'email',
+        status: preSyncTriage.crm_intent,
+        leadId: matchedLead.lead_id,
+        email: matchedLead.leads?.email || fromEmail,
+        campaignLeadId: matchedLead.id,
+        threadKey,
+      });
     }
 
     // 4. Stage 1 & Stage 2 Two-Stage Inbound Triage

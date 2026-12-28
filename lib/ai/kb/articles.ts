@@ -330,11 +330,11 @@ Apple Mail and some security scanners open emails automatically. ScalePods filte
     content_md: `## 4-Pane Unibox & Sales CRM
 
 - Open **Unibox** (\`/dashboard/email?tab=unibox\`) to read sanitized prospect threads, assign conversations to team members, update CRM stages, and log private **Internal Team Notes** (never sent externally).
-- Open **Sales CRM** (\`/dashboard/email?tab=crm\`) to manage deals across pipeline stages.
+- Open **Sales CRM** (\`/dashboard/crm\`) to manage deals from email and WhatsApp across pipeline stages.
 
 ## AI Reply Agents (\`/dashboard/email?tab=agents\`)
 
-Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=agents\`) or Copilot preferences under **AI Copilot** (\`/dashboard/email?tab=ai-settings\`):
+Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=agents\`) or Copilot preferences under **AI Copilot** in the Workspace menu (\`/dashboard/copilot\`):
 - **Modes:** \`review\` (creates drafts for human approval) or \`autopilot\`.
 - **Natural Reply Delay (\`reply_delay_minutes\`):** When \`reply_delay_minutes > 0\`, autopilot saves scheduled drafts with \`scheduled_send_at\` and dispatches them asynchronously on \`cron/tick\` after re-checking DNC and manual replies.
 - **Safety Gates:** \`skip_ooo\`, \`skip_auto_replies\`, \`skip_not_interested\`, \`max_auto_replies_per_lead\`, and prompt-injection delimiters.`,

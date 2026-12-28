@@ -17,6 +17,7 @@ import { cachedFetchJson } from "@/lib/email/client-cache";
 import { resolveEmailTabKey, resolveEmailTabLabel } from "@/lib/email/tab-labels";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
+import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
 import { logout } from "@/app/actions/auth";
 import { openCookieSettings } from "@/components/legal/cookie-consent";
 import { ThemeToggle } from "@/components/platform/theme";
@@ -30,6 +31,9 @@ type NavGroup = { key: string; label: string; color: string; icon: NavItem["icon
 const OVERVIEW: NavItem[] = [
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { title: "Leads", href: "/dashboard/leads", icon: Users },
+    { title: "Outreach", href: "/dashboard/outreach", icon: Rocket },
+    // one CRM for email and WhatsApp
+    { title: "Sales CRM", href: "/dashboard/crm", icon: Briefcase },
     // its own top-level item (it feeds every channel, not only email)
     ...(process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === "true"
         ? [{ title: "Lead Discovery", href: "/dashboard/leads/discover", icon: Search }]
@@ -63,10 +67,8 @@ const GROUPS: NavGroup[] = [
             { title: "Campaigns", href: "/dashboard/email?tab=campaigns", icon: Send },
             { title: "Leads", href: "/dashboard/email?tab=leads", icon: Users },
             { title: "Unibox", href: "/dashboard/email?tab=unibox", icon: Inbox },
-            { title: "Sales CRM", href: "/dashboard/email?tab=crm", icon: Briefcase },
             { title: "Reports", href: "/dashboard/email?tab=reports", icon: BarChart2 },
             { title: "AI agents", href: "/dashboard/email?tab=agents", icon: Bot },
-            { title: "AI copilot", href: "/dashboard/email?tab=ai-settings", icon: Sparkles },
             { title: "Email settings", href: "/dashboard/email?tab=settings", icon: Settings2 },
         ],
     },
@@ -87,6 +89,8 @@ const GROUPS: NavGroup[] = [
 ];
 
 const WORKSPACE: NavItem[] = [
+    // one AI copilot for email and WhatsApp
+    { title: "AI copilot", href: "/dashboard/copilot", icon: Sparkles },
     { title: "Credentials", href: "/dashboard/credentials", icon: KeyRound },
     { title: "Billing", href: "/dashboard/billing", icon: CreditCard },
     { title: "Settings", href: "/dashboard/settings", icon: Settings },
@@ -146,6 +150,8 @@ function Shell({ children }: { children: ReactNode }) {
     const [mobileOpen, setMobileOpen] = useState(false);
     const [ui, patchUi] = usePersistentState<{ sidebarCollapsed: boolean }>("ui.layout", { sidebarCollapsed: false });
     const collapsed = ui.sidebarCollapsed;
+    // a workspace can hide the channels it doesn't use (Settings); the one on screen always shows
+    const [channels] = usePersistentState(CHANNELS_KEY, ALL_CHANNELS);
     const [userEmail, setUserEmail] = useState<string | null>(null);
     // profile photo and name from Settings > Account (kept in sync when the photo changes)
     const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
@@ -158,7 +164,8 @@ function Shell({ children }: { children: ReactNode }) {
     // locks apply after mount: the server render never has them, and a mismatch would rebuild the page
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
-    const isLocked = (href: string) => mounted && tour.isLocked(href);
+    // the CRM stays open during the voice setup guide, as it did when it sat under Email
+    const isLocked = (href: string) => mounted && href !== "/dashboard/crm" && tour.isLocked(href);
 
     useEffect(() => {
         fetch("/api/auth/session")
@@ -323,12 +330,12 @@ function Shell({ children }: { children: ReactNode }) {
                 <nav data-no-modal className="sp-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4">
                     {sectionLabel("Overview")}
                     <div className="space-y-0.5">
-                        {OVERVIEW.map((i) => renderLink(i))}
+                        {OVERVIEW.filter((i) => (i.href !== "/dashboard/outreach" && i.href !== "/dashboard/crm") || channels.email || channels.whatsapp).map((i) => renderLink(i))}
                     </div>
 
                     {sectionLabel("Channels")}
                     <div className="space-y-0.5">
-                        {GROUPS.map((g) => {
+                        {GROUPS.filter((g) => channels[g.key as keyof typeof ALL_CHANNELS] !== false || activeGroup === g.key).map((g) => {
                             const open = !!openGroups[g.key];
                             const GIcon = g.icon;
                             const groupActive = activeGroup === g.key;

@@ -2,13 +2,14 @@ import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requireWhatsAppAccess } from "@/lib/whatsapp/auth";
 import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-limit";
-import { DEFAULT_CAMPAIGN_AI, campaignAiSettings, saveCampaignAi } from "@/lib/whatsapp/campaign-ai";
-import { campaignSchedules, saveCampaignSchedule } from "@/lib/whatsapp/campaign-schedule";
+import { DEFAULT_CAMPAIGN_AI, campaignAiSettings } from "@/lib/whatsapp/campaign-ai";
+import { campaignSchedules } from "@/lib/whatsapp/campaign-schedule";
 import { CAMPAIGN_TIME } from "@/lib/whatsapp/country-hours";
 import { sendingRules } from "@/lib/whatsapp/opt-in";
 import { ratingOf } from "@/lib/whatsapp/protection";
 import { defaultOf } from "@/lib/whatsapp/connections";
-import { CampaignInput, connectionPatch, enrolmentCounts, replaceSteps, saveCampaignNumber, validTimezone } from "@/lib/whatsapp/campaign-admin";
+import { CampaignInput, enrolmentCounts } from "@/lib/whatsapp/campaign-admin";
+import { createCampaignDraft } from "@/lib/whatsapp/campaign-create";
 import { readInput } from '@/lib/validation/input';
 import { plainIssue } from '@/lib/validation/limits';
 
@@ -96,32 +97,6 @@ export const POST = handle(async (req) => {
     const parsed = CampaignInput.safeParse(await readInput(req, null, { names: { name: 'Campaign name' } }));
     if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check the campaign details."));
     const c = parsed.data;
-    if (!validTimezone(c.timezone)) throw new HttpError(400, "That time zone isn't recognised.");
-    if (c.send_window_start === c.send_window_end) throw new HttpError(400, "The sending hours can't start and end at the same time.");
-    const numberPatch = await connectionPatch(s.workspaceId, c.connection_id);
-    const now = new Date().toISOString();
-    let created: any[];
-    try {
-        created = await db.insert<any[]>("campaigns", {
-            workspace_id: s.workspaceId,
-            created_by: s.userId,
-            name: c.name,
-            channel: "whatsapp",
-            status: "draft",
-            timezone: c.timezone,
-            send_days: c.send_days,
-            send_window_start: c.send_window_start,
-            send_window_end: c.send_window_end,
-            stop_on_reply: c.stop_on_reply,
-            updated_at: now,
-        });
-    } catch (e) {
-        if (missingColumn(e)) throw new HttpError(503, MIGRATION);
-        throw e;
-    }
-    await replaceSteps(s.workspaceId, created[0].id, c.steps);
-    await saveCampaignNumber(created[0].id, numberPatch);
-    if (c.ai) await saveCampaignAi(s.workspaceId, created[0].id, c.ai, s.userId);
-    if (c.schedule) await saveCampaignSchedule(s.workspaceId, created[0].id, c.schedule, s.userId);
-    return { campaign: { ...created[0], ...numberPatch } };
+    const campaign = await createCampaignDraft(s.workspaceId, s.userId, c);
+    return { campaign };
 });

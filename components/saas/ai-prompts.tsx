@@ -3,7 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Button, Field, Input, NumberInput, SaveBar, Select, Textarea, Toggle, ToggleRow, cx, toast } from "./ui";
-import { useDraft, uid } from "@/lib/saas/store";
+import { useDraft, usePersistentState, uid } from "@/lib/saas/store";
+import { BUSINESS_PROFILE_KEY, COPILOT_PATH, type BusinessSharing } from "@/lib/ai/business-profile";
 import { defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, ReplyTrigger } from "@/lib/saas/channels";
 import { TestChat } from "@/components/whatsapp/test-chat";
@@ -69,21 +70,45 @@ function Part({ title, text, children }: { title: string; text?: ReactNode; chil
     );
 }
 
-export function AiPrompts() {
-    const { draft, set, save, reset, dirty } = useDraft<AiConfig>("whatsapp.ai", defaultAiConfig("whatsapp"));
+/** `floatingSave={false}` puts the save bar at the end of the page, for pages with other settings tabs that do. */
+export function AiPrompts({ floatingSave = true }: { floatingSave?: boolean }) {
+    const [profile, , , ready] = usePersistentState<BusinessSharing>(BUSINESS_PROFILE_KEY, { whatsapp: null });
+    // the form starts once we know whether the business profile fills its gaps
+    if (!ready) return <p className="text-[13px] text-fg-3">Loading…</p>;
+    return <ReplySettings shared={profile.whatsapp === true} floatingSave={floatingSave} />;
+}
+
+const FROM_PROFILE = { value: "", label: "Same as Your business" };
+
+function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave: boolean }) {
+    const starting = defaultAiConfig("whatsapp");
+    const { draft, set, save, reset, dirty } = useDraft<AiConfig>("whatsapp.ai", shared ? { ...starting, tone: "" } : starting);
+    const tones = shared || !draft.tone ? [FROM_PROFILE, ...TONES.map((t) => ({ value: t, label: t }))] : TONES;
     const updateTrigger = (id: string, p: Partial<ReplyTrigger>) => set({ triggers: draft.triggers.map((t) => (t.id === id ? { ...t, ...p } : t)) });
     const zones = TIMEZONES.includes(draft.timezone) ? TIMEZONES : [draft.timezone, ...TIMEZONES];
 
     return (
         <div className="space-y-5">
             <div className="glass divide-y divide-tint/[0.08] rounded-lg">
-                <Part title="Who's replying" text="How the AI introduces itself and sounds.">
+                <Part
+                    title="Who's replying"
+                    text={
+                        <>
+                            How the AI introduces itself and sounds.{" "}
+                            {shared ? "Your company, offer and tone come from " : "Company details shared with email are in "}
+                            <a className="text-brand hover:underline" href={`${COPILOT_PATH}#business`}>
+                                Your business
+                            </a>
+                            {shared ? " unless you fill them in here." : "."}
+                        </>
+                    }
+                >
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Name and role" className="sm:col-span-2">
                             <Input value={draft.persona} onChange={(e) => set({ persona: e.target.value })} placeholder="Sarah, Sales" />
                         </Field>
                         <Field label="Tone">
-                            <Select value={draft.tone} onChange={(e) => set({ tone: e.target.value })} options={TONES} />
+                            <Select value={draft.tone} onChange={(e) => set({ tone: e.target.value })} options={tones} />
                         </Field>
                         <Field label="Language">
                             <Select value={draft.language} onChange={(e) => set({ language: e.target.value })} options={LANGS} />
@@ -103,7 +128,14 @@ export function AiPrompts() {
                     >
                         <Textarea rows={6} value={draft.systemPrompt} onChange={(e) => set({ systemPrompt: e.target.value })} />
                     </Field>
-                    <Field label="Your booking link" hint="Where customers can pick a time to talk. Leave the example as it is if you don't have one.">
+                    <Field
+                        label="Your booking link"
+                        hint={
+                            shared
+                                ? "Leave the example as it is to use the link from Your business."
+                                : "Where customers can pick a time to talk. Leave the example as it is if you don't have one."
+                        }
+                    >
                         <Input value={draft.bookingLink} onChange={(e) => set({ bookingLink: e.target.value })} />
                     </Field>
                     <Field label="Topics to avoid" hint="Separate with commas. If someone asks, the AI says a colleague will follow up.">
@@ -184,6 +216,7 @@ export function AiPrompts() {
             <TestChat config={draft} />
 
             <SaveBar
+                floating={floatingSave}
                 onSave={() => {
                     save();
                     toast("Saved", { description: "The AI uses these from the next message." });
