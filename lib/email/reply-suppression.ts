@@ -2,6 +2,8 @@ import { createAdminClient } from './supabase/admin';
 import { dispatchWebhookNonBlocking } from './supabase-webhooks';
 import { stripQuotedHistoryAndSignature } from './notification-template';
 import { removeListFooterText } from './system-mail';
+import { noteContactEvent } from '@/lib/outreach/contact';
+import { clientStore } from '@/lib/outreach/store';
 
 export function isPlatformSystemMailer(email: string | null | undefined): boolean {
   const clean = String(email || '').toLowerCase().trim();
@@ -362,6 +364,18 @@ export async function enforceCampaignAutoSuppression(params: {
           blocklisted = true;
         }
       }
+    }
+
+    // They asked to stop: that goes for every channel, not only this campaign.
+    if (isHardUnsub && cleanEmail) {
+      await noteContactEvent(clientStore(admin), {
+        workspaceId: params.workspaceId,
+        channel: 'email',
+        kind: 'opt_out',
+        email: cleanEmail,
+        campaignId: params.campaignId,
+        at: nowIso,
+      });
     }
 
     dispatchWebhookNonBlocking(params.workspaceId, 'email.unsubscribed', {

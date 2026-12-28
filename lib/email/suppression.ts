@@ -1,6 +1,8 @@
 import { escapeLikePattern } from './postgrest-filter';
 import { dispatchWebhookEvent } from './supabase-webhooks';
 import { recordAuditLog } from './audit-log';
+import { noteContactEvent } from '@/lib/outreach/contact';
+import { clientStore } from '@/lib/outreach/store';
 
 export type SuppressionSource = 'one_click_header' | 'body_link' | 'manual' | 'import';
 
@@ -238,6 +240,17 @@ export async function recordWorkspaceUnsubscribe(
       throw new Error(`Could not save the unsubscribe: ${upsertRes.error.message}`);
     }
   }
+
+  // The person, not only this address: their WhatsApp campaigns and other records stop too.
+  await noteContactEvent(clientStore(admin), {
+    workspaceId,
+    channel: 'email',
+    kind: 'opt_out',
+    email: normalizedEmail,
+    leadId: resolvedLeadId,
+    campaignId: resolvedCampaignId,
+    at: nowIso,
+  });
 
   // Suppress all pending/queued/active campaign enrollments for this email in the workspace
   let suppressedCount = 0;

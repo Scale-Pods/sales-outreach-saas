@@ -57,6 +57,8 @@ import {
   isMachineGeneratedInbound,
   isPlatformSystemMailer,
 } from './reply-suppression';
+import { noteContactEvent } from '@/lib/outreach/contact';
+import { clientStore } from '@/lib/outreach/store';
 import { classifyUniboxMessage } from './decision-engine';
 import { detectSystemMail } from './system-mail';
 import { assertSafeMailServerHost } from './ssrf';
@@ -914,6 +916,26 @@ export async function processIncomingSupabaseMessage(params: {
           .maybeSingle()
       : { data: null };
 
+    // Someone on the lead list writing outside an email campaign has still answered: their
+    // WhatsApp follow-ups stop.
+    if (
+      leadBaseRow &&
+      !isBounce &&
+      !isSystemMail &&
+      !detectRfcAutoReply({ fromEmail, subject, body: bodyText || snippet || '', headers }) &&
+      !detectOooText({ subject, body: bodyText || snippet || '' })
+    ) {
+      await noteContactEvent(clientStore(admin), {
+        workspaceId: account.workspace_id,
+        channel: 'email',
+        kind: 'reply',
+        email: leadBaseRow.email || fromEmail,
+        leadId: leadBaseRow.id,
+        at: nowIso,
+        key: messageId,
+      });
+    }
+
     const leadBaseAgent = leadBaseRow
       ? await findMatchingReplyAgent(account.workspace_id, null)
       : null;
@@ -1224,6 +1246,21 @@ export async function processIncomingSupabaseMessage(params: {
       message_id: messageId,
       thread_key: threadKey,
       timestamp: Date.now(),
+    });
+  }
+
+  // Recorded for every channel: their other email and WhatsApp campaigns stop too.
+  if (!isAutoReplyDetected) {
+    await noteContactEvent(clientStore(admin), {
+      workspaceId: account.workspace_id,
+      channel: 'email',
+      kind: 'reply',
+      email: matchedLead.leads?.email || fromEmail,
+      leadId: matchedLead.lead_id,
+      campaignId: matchedLead.campaign_id,
+      campaignLeadId: matchedLead.id,
+      at: nowIso,
+      key: messageId,
     });
   }
 

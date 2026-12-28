@@ -144,6 +144,9 @@ export function parseInboundWhatsAppMessage(
     const list = Array.isArray(msg.contacts) ? (msg.contacts as Record<string, any>[]) : [];
     const cards = list.map((c) => [c?.name?.formatted_name, c?.phones?.[0]?.phone].filter(Boolean).join(" ")).filter(Boolean);
     bodyText = `Shared a contact${cards.length ? `: ${cards.join("; ")}` : ""}`;
+  } else if (rawType === "reaction") {
+    const reaction = msg.reaction as Record<string, unknown> | undefined;
+    bodyText = reaction?.emoji ? `Reacted ${reaction.emoji}` : "Removed a reaction";
   } else {
     bodyText = `[${rawType} message]`;
   }

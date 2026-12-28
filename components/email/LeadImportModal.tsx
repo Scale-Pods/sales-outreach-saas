@@ -480,6 +480,7 @@ export function LeadImportModal({
       let totalDuplicates = 0;
       let totalBlockedDnc = 0;
       let totalInvalid = 0;
+      let totalReplied = 0;
       let totalSubmitted = 0;
       const allLeadIds: string[] = [];
       let lastData: any = null;
@@ -527,6 +528,7 @@ export function LeadImportModal({
         totalDuplicates += data.duplicates || 0;
         totalBlockedDnc += data.blocked_dnc || 0;
         totalInvalid += data.invalid || 0;
+        totalReplied += data.already_replied || 0;
         totalSubmitted += data.total_submitted || batch.length;
         if (Array.isArray(data.leadIds)) {
           allLeadIds.push(...data.leadIds);
@@ -568,7 +570,7 @@ export function LeadImportModal({
 
       notify(
         'success',
-        `Added ${totalImported} leads (${totalDuplicates} duplicates skipped, ${totalBlockedDnc} blocked)`
+        `Added ${totalImported} leads (${totalDuplicates} duplicates skipped, ${totalBlockedDnc} blocked)${totalReplied ? `. ${totalReplied} of them replied to you before: check you want to email them again` : ''}`
       );
 
       setManualText('');
