@@ -17,6 +17,7 @@ import { cachedFetchJson } from "@/lib/email/client-cache";
 import { resolveEmailTabKey, resolveEmailTabLabel } from "@/lib/email/tab-labels";
 import { useWorkspacePlan } from "@/lib/platform/use-workspace-plan";
 import { usePersistentState } from "@/lib/saas/store";
+import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
 import { logout } from "@/app/actions/auth";
 import { openCookieSettings } from "@/components/legal/cookie-consent";
 import { ThemeToggle } from "@/components/platform/theme";
@@ -30,6 +31,7 @@ type NavGroup = { key: string; label: string; color: string; icon: NavItem["icon
 const OVERVIEW: NavItem[] = [
     { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { title: "Leads", href: "/dashboard/leads", icon: Users },
+    { title: "Outreach", href: "/dashboard/outreach", icon: Rocket },
     // its own top-level item (it feeds every channel, not only email)
     ...(process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === "true"
         ? [{ title: "Lead Discovery", href: "/dashboard/leads/discover", icon: Search }]
@@ -146,6 +148,8 @@ function Shell({ children }: { children: ReactNode }) {
     const [mobileOpen, setMobileOpen] = useState(false);
     const [ui, patchUi] = usePersistentState<{ sidebarCollapsed: boolean }>("ui.layout", { sidebarCollapsed: false });
     const collapsed = ui.sidebarCollapsed;
+    // a workspace can hide the channels it doesn't use (Settings); the one on screen always shows
+    const [channels] = usePersistentState(CHANNELS_KEY, ALL_CHANNELS);
     const [userEmail, setUserEmail] = useState<string | null>(null);
     // profile photo and name from Settings > Account (kept in sync when the photo changes)
     const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
@@ -323,12 +327,12 @@ function Shell({ children }: { children: ReactNode }) {
                 <nav data-no-modal className="sp-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4">
                     {sectionLabel("Overview")}
                     <div className="space-y-0.5">
-                        {OVERVIEW.map((i) => renderLink(i))}
+                        {OVERVIEW.filter((i) => i.href !== "/dashboard/outreach" || channels.email || channels.whatsapp).map((i) => renderLink(i))}
                     </div>
 
                     {sectionLabel("Channels")}
                     <div className="space-y-0.5">
-                        {GROUPS.map((g) => {
+                        {GROUPS.filter((g) => channels[g.key as keyof typeof ALL_CHANNELS] !== false || activeGroup === g.key).map((g) => {
                             const open = !!openGroups[g.key];
                             const GIcon = g.icon;
                             const groupActive = activeGroup === g.key;
