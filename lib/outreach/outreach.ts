@@ -370,18 +370,48 @@ export async function setLeadPaused(who: Who, id: string, leadId: string, paused
     if (!rows.length) throw new HttpError(404, "That lead isn't in this outreach.");
 }
 
+type ListRow = { campaign_id: string; lead_id: string; status: string; sent_at: string | null; replied_at: string | null };
+
+/** People, not rows: someone on both channels counts once. */
+export function outreachProgress(rows: Pick<ListRow, "lead_id" | "status" | "sent_at" | "replied_at">[]) {
+    const reached = new Set<string>();
+    const replied = new Set<string>();
+    const optedOut = new Set<string>();
+    for (const r of rows) {
+        // only a message that went out: a reply on one channel also marks the other, which may have sent nothing
+        if (r.sent_at) reached.add(r.lead_id);
+        if (r.status === "replied" || r.replied_at) replied.add(r.lead_id);
+        if (r.status === "unsubscribed") optedOut.add(r.lead_id);
+    }
+    return { reached: reached.size, replied: replied.size, opted_out: optedOut.size };
+}
+
+/** Every enrolment of these campaigns. null when there are too many to count here. */
+async function enrolmentsOf(workspaceId: string, campaignIds: string[]): Promise<ListRow[] | null> {
+    const rows: ListRow[] = [];
+    if (!campaignIds.length) return rows;
+    for (let offset = 0; offset < 100_000; offset += 1000) {
+        const part = await db.get<ListRow[]>(`campaign_leads?workspace_id=${eq(workspaceId)}&campaign_id=${inIds(campaignIds)}&select=campaign_id,lead_id,status,sent_at,replied_at&order=id.asc&limit=1000&offset=${offset}`);
+        rows.push(...part);
+        if (part.length < 1000) return rows;
+    }
+    return null;
+}
+
 export async function listOutreaches(workspaceId: string) {
     const rows = await setUp(() => db.get<Outreach[]>(`outreaches?workspace_id=${eq(workspaceId)}&select=*&order=created_at.desc&limit=100`));
+    const listed = await Promise.all(rows.map(async (o) => ({ o, campaigns: await campaignsOf(workspaceId, o.id) })));
+    const enrolments = await enrolmentsOf(workspaceId, listed.flatMap((l) => l.campaigns.map((c) => c.id)));
     return Promise.all(
-        rows.map(async (o) => {
-            const campaigns = await campaignsOf(workspaceId, o.id);
+        listed.map(async ({ o, campaigns }) => {
             const shown = shownStatus(o.status, campaigns as any);
+            const ids = new Set(campaigns.map((c) => c.id));
             return {
                 ...o,
                 status: shown.status,
                 paused_channels: shown.paused,
                 leads: await db.count(`outreach_leads?outreach_id=${eq(o.id)}&select=lead_id`),
-                replied: await db.count(`campaign_leads?workspace_id=${eq(workspaceId)}&status=eq.replied&campaign_id=in.(${campaigns.map((c) => c.id).join(",") || "00000000-0000-0000-0000-000000000000"})`),
+                progress: enrolments ? outreachProgress(enrolments.filter((e) => ids.has(e.campaign_id))) : null,
             };
         }),
     );

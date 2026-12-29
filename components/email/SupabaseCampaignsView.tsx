@@ -91,6 +91,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { CampaignIcon } from '@/components/platform/campaign-icon';
+import { opensCampaign } from '@/components/platform/campaign-progress';
 import {
   DEFAULT_BUSINESS_DAYS,
   DEFAULT_WINDOW_END,
@@ -467,6 +468,16 @@ export function SupabaseCampaignsView({
       ctab: selectedCampaignId ? activeTab : null,
     });
   }, [selectedCampaignId, activeTab, onActiveCampaignChange]);
+
+  /** A click on a campaign shows how it is doing; a draft has nothing to show yet, so it opens to be written. */
+  const viewCampaign = (camp: SupabaseCampaign) => {
+    setActiveTab(camp.status === 'draft' ? 'editor' : 'analytics');
+    setSelectedCampaignId(camp.id);
+  };
+  const editCampaign = (id: string) => {
+    setActiveTab('editor');
+    setSelectedCampaignId(id);
+  };
 
   // Step editor & subsequence state
   const [selectedStepIndex, setSelectedStepIndex] = useState<number>(0);
@@ -988,7 +999,7 @@ export function SupabaseCampaignsView({
         setIsCreateModalOpen(false);
         setNewCampaignName('');
         await fetchCampaigns();
-        setSelectedCampaignId(data.campaign.id);
+        editCampaign(data.campaign.id);
       } else {
         showToast('error', data.error || 'Failed to create campaign');
       }
@@ -2539,6 +2550,16 @@ export function SupabaseCampaignsView({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {activeTab === 'analytics' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('editor')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-line bg-canvas text-fg-2 hover:text-fg flex items-center gap-1.5 transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit sequence</span>
+              </button>
+            )}
             {embedded && currentCampaign.status !== 'active' ? (
               <span className="text-xs text-fg-3">Start it with the outreach, at the top</span>
             ) : (
@@ -6640,16 +6661,16 @@ export function SupabaseCampaignsView({
                   return (
                   <tr
                     key={camp.id}
-                    onClick={() => setSelectedCampaignId(camp.id)}
+                    onClick={(e) => opensCampaign(e) && viewCampaign(camp)}
                     className="hover:bg-surface-2 cursor-pointer transition-colors group"
                   >
                     <td className="py-3.5 px-4 max-w-[300px]">
                       <div className="flex items-center gap-2.5">
                         <CampaignIcon seed={camp.id} size={32} />
                         <div className="min-w-0">
-                          <div className="font-medium text-xs text-fg group-hover:text-brand transition-colors truncate">
+                          <button type="button" onClick={() => viewCampaign(camp)} className="block max-w-full text-left font-medium text-xs text-fg group-hover:text-brand transition-colors truncate">
                             {camp.name}
-                          </div>
+                          </button>
                           <div className="text-[11px] text-fg-3 mt-0.5 truncate">
                             {camp.steps_count || 1} email step{(camp.steps_count || 1) === 1 ? '' : 's'} · {new Date(camp.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                           </div>
@@ -6692,7 +6713,7 @@ export function SupabaseCampaignsView({
                         </div>
                       </div>
                       <div className="text-[11px] text-fg-3 mt-0.5 tabular-nums">
-                        {completedLeads} / {totalLeads} leads
+                        {completedLeads} of {totalLeads} leads reached
                       </div>
                     </td>
 
@@ -6700,11 +6721,22 @@ export function SupabaseCampaignsView({
                       {(camp.sent_count || 0).toLocaleString()}
                     </td>
 
-                    {[camp.open_rate, camp.click_rate, camp.reply_rate].map((rate, i) => (
-                      <td key={i} className="py-3.5 px-4 text-right tabular-nums text-xs text-fg-2">
-                        {i === 0 && camp.track_opens === false && !camp.open_count
-                          ? 'Off'
-                          : camp.sent_count ? `${(rate || 0).toFixed(1)}%` : '—'}
+                    {([
+                      [camp.open_rate, camp.open_count, camp.track_opens === false && !camp.open_count],
+                      [camp.click_rate, camp.click_count, camp.track_clicks === false && !camp.click_count],
+                      [camp.reply_rate, camp.reply_count, false],
+                    ] as const).map(([rate, count, off], i) => (
+                      <td key={i} className="py-3.5 px-4 text-right tabular-nums text-xs">
+                        {off ? (
+                          <span className="text-fg-3" title="Tracking is turned off for this campaign">Off</span>
+                        ) : camp.sent_count ? (
+                          <>
+                            <span className="block text-fg">{(rate || 0).toFixed(1)}%</span>
+                            <span className="block text-[11px] text-fg-3">{(count || 0).toLocaleString()}</span>
+                          </>
+                        ) : (
+                          <span className="text-fg-3">—</span>
+                        )}
                       </td>
                     ))}
 
@@ -6735,7 +6767,7 @@ export function SupabaseCampaignsView({
                         </button>
 
                         <button
-                          onClick={() => setSelectedCampaignId(camp.id)}
+                          onClick={() => editCampaign(camp.id)}
                           className="px-2 py-1 rounded-lg text-xs text-fg-2 hover:text-fg hover:bg-tint/[0.07] transition-colors"
                         >
                           Edit
