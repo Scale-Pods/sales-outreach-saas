@@ -3,15 +3,43 @@
  * Kept apart from lead-retention.ts so the rules can be tested without these modules.
  */
 import { createAdminClient } from './supabase/admin';
-import { getWorkspaceEntitlements } from './billing/quotas';
 import { getAppBaseUrl } from './app-url';
 import { sendMail } from '@/lib/platform/mailer';
-import { runLeadCleanup, type LeadCleanupRunResult } from './lead-retention';
+import { leadStorage, runLeadCleanup, type LeadCleanupRunResult, type LeadStorage } from './lead-retention';
 import { logger } from './logger';
 
-export async function workspacePlanSlug(workspaceId: string): Promise<string> {
-  const ent = await getWorkspaceEntitlements(workspaceId);
-  return ent.effective_plan.slug;
+/** Reads billing for one workspace. Throws on any failed read, so nothing is removed on a guess. */
+export async function workspaceLeadStorage(
+  workspaceId: string,
+  now: number = Date.now(),
+  admin: any = createAdminClient()
+): Promise<LeadStorage> {
+  const [sub, invoice, override] = await Promise.all([
+    admin
+      .from('workspace_subscriptions')
+      .select('plan_slug, subscription_status, current_period_end')
+      .eq('workspace_id', workspaceId)
+      .maybeSingle(),
+    admin
+      .from('workspace_invoices')
+      .select('plan_slug, issued_at')
+      .eq('workspace_id', workspaceId)
+      .eq('status', 'paid')
+      .order('issued_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .schema('ops')
+      .from('admin_entitlement_overrides')
+      .select('plan_tier, expires_at')
+      .eq('workspace_id', workspaceId)
+      .order('expires_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  const failed = sub.error || invoice.error || override.error;
+  if (failed) throw new Error(`Could not read billing for lead storage: ${String(failed.message).slice(0, 160)}`);
+  return leadStorage({ subscription: sub.data, lastInvoice: invoice.data, override: override.data }, now);
 }
 
 export async function workspaceOwnerEmail(admin: any, workspaceId: string): Promise<string | null> {
@@ -29,7 +57,7 @@ export async function runScheduledLeadCleanup(
 ): Promise<LeadCleanupRunResult> {
   const res = await runLeadCleanup(admin, {
     deadlineMs: opts.deadlineMs,
-    getPlanSlug: workspacePlanSlug,
+    getStorage: (id, now) => workspaceLeadStorage(id, now, admin),
     getOwnerEmail: (id) => workspaceOwnerEmail(admin, id),
     sendMail: (m) => sendMail({ purpose: 'alert', ...m }),
     leadsUrl: `${getAppBaseUrl()}/dashboard/email?tab=leads`,

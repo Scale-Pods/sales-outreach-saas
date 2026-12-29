@@ -7,6 +7,8 @@ import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { recordWorkspaceAuditLog } from '@/lib/email/workspace-audit';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { createSupabaseLeadGenStore, enrichPreviewLeads, type LeadGenProviderId } from '@/lib/lead-gen';
+import { hasRealEmail, hasRealPhone } from '@/lib/lead-gen/credit-charge';
+import { loadStoredContacts, saveSearchResults, withStoredContact } from '@/lib/lead-gen/stored-contacts';
 import { leadGenOutOfCredits, leadRevealCredits } from '@/lib/lead-gen/credit-charge';
 import { freshAvailableCredits, openCreditHold } from '@/lib/lead-gen/credit-hold';
 import { markOwnedContacts, needsReveal } from '@/lib/lead-gen/job-progress';
@@ -139,11 +141,15 @@ export async function POST(request: NextRequest) {
 
     // The most these reveals can cost, checked and held before any provider is paid.
     const { preference, domainContactLimit = 5 } = parsed.data;
+    const adminDb = createAdminClient();
+    // A contact this workspace already paid for is filled in, not bought a second time.
+    const stored = await loadStoredContacts(adminDb, workspace.id);
+    const requested = parsed.data.leads.map((lead) => withStoredContact(lead as any, stored, preference) as typeof lead);
     const configured = configuredProviders();
     let needed = 0;
     let people = 0;
     let dearest = 0;
-    for (const lead of parsed.data.leads) {
+    for (const lead of requested) {
       if (!needsReveal(lead as any, preference)) continue;
       const own = lead.source_provider.toLowerCase();
       // Anything that isn't Hunter, PDL, Prospeo or Forager is revealed through Apollo.
@@ -157,7 +163,6 @@ export async function POST(request: NextRequest) {
     }
     needed = Math.round(needed * 100) / 100;
 
-    const adminDb = createAdminClient();
     const notEnough = (available: number) => {
       const affordable = dearest > 0 ? Math.min(people, Math.floor(available / dearest)) : 0;
       return NextResponse.json(
@@ -193,12 +198,12 @@ export async function POST(request: NextRequest) {
 
     // Match each returned lead to what was submitted, so only new reveals are charged.
     const keyOf = (l: any) => String(l?.id || l?.provider_person_id || l?.linkedin_url || `${l?.full_name}|${l?.domain}`);
-    const submitted = new Map(parsed.data.leads.map((l) => [keyOf(l), l]));
+    const submitted = new Map(requested.map((l) => [keyOf(l), l]));
     let result;
     let charged = 0;
     try {
       result = await enrichPreviewLeads({
-        leads: parsed.data.leads,
+        leads: requested as any,
         preference,
         domainContactLimit,
         icpFilterContext: parsed.data.icpFilterContext,
@@ -225,6 +230,22 @@ export async function POST(request: NextRequest) {
     } finally {
       await held.hold.close();
     }
+
+    // Kept so the revealed contacts can be downloaded again later.
+    const revealed = (result.leads || []).filter((l) => hasRealEmail(l) || hasRealPhone(l) || l.phone_poll_request_id);
+    await saveSearchResults({
+      store: createSupabaseLeadGenStore(adminDb, workspace.id, true),
+      admin: adminDb,
+      workspaceId: workspace.id,
+      userId: user.id,
+      leads: revealed,
+      search: {
+        filters: (parsed.data.icpFilterContext || {}) as Record<string, any>,
+        provider_order: Array.from(new Set(revealed.map((l) => String(l.source_provider).toLowerCase()))),
+        reveal_mode: preference,
+        target_count: revealed.length,
+      },
+    });
 
     void recordWorkspaceAuditLog({
       workspaceId: workspace.id,

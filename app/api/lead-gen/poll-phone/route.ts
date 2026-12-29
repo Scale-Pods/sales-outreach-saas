@@ -7,6 +7,8 @@ import { pollApolloPhoneResult } from '@/lib/lead-gen/adapters/apollo';
 import { resolveLeadGenApiKey } from '@/lib/lead-gen/keys';
 import { chargeWorkspaceCredits } from '@/lib/credits/charge';
 import { leadRevealCredits } from '@/lib/lead-gen/credit-charge';
+import { createAdminClient } from '@/lib/email/supabase/admin';
+import { addStoredPhone } from '@/lib/lead-gen/stored-contacts';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -61,6 +63,7 @@ export async function POST(request: NextRequest) {
         allowPartial: true,
       });
       creditsCharged = charge.charged;
+      await addStoredPhone(createAdminClient(), workspace.id, parsed.data.requestId, res.phone);
     }
 
     return NextResponse.json({

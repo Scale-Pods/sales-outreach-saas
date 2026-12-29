@@ -1,7 +1,7 @@
 /**
- * Lead storage by plan: leads outside every campaign are kept for the plan's period, the
- * owner is emailed first, only leads that email named are removed, and Lead Discovery
- * saves stop at the plan's lead limit.
+ * Lead storage by plan: nothing is removed while a workspace pays. On Free, or after a paid plan
+ * ends, leads outside every campaign are kept for the period, the owner is emailed first, only
+ * leads that email named are removed, and Lead Discovery saves stop at the plan's lead limit.
  * Run: SUPABASE_URL=https://fake.supabase.co node scripts/verify_lead_storage_by_plan.cjs
  */
 require('tsx/cjs');
@@ -53,7 +53,9 @@ function makeDb(seed, clock) {
   db.calls = calls;
   return db;
 }
-const lead = (id, ws, ageDays, extra = {}) => ({ id, workspace_id: ws, email: `${id}@acme.com`, created_at: iso(T0 - ageDays * DAY), left_campaign_at: null, ...extra });
+// Ages are counted past the first week, so "10" is a lead 17 days old.
+const lead = (id, ws, ageDays, extra = {}) => ({ id, workspace_id: ws, email: `${id}@acme.com`, created_at: iso(T0 - (ageDays + 7) * DAY), left_campaign_at: null, ...extra });
+const storage = (planSlug, more = {}) => async () => ({ paying: false, planSlug, endedAt: null, ...more });
 const seedWs = () => ({
   leads: [
     lead('old1', 'w1', 10), lead('old2', 'w1', 12), lead('old3', 'w1', 20),
@@ -71,7 +73,7 @@ const seedWs = () => ({
 });
 const deps = (clock, mail, extra = {}) => ({
   enabled: true,
-  getPlanSlug: async () => extra.plan || 'free',
+  getStorage: storage(extra.plan || 'free', extra.storage),
   getOwnerEmail: async () => (extra.noOwner ? null : 'owner@ws.test'),
   sendMail: async (m) => { mail.push(m); return extra.mailFails ? false : true; },
   leadsUrl: 'https://app.example.test/dashboard/email?tab=leads',
@@ -83,13 +85,95 @@ let ok = 0;
 const t = async (name, fn) => { await fn(); ok++; console.log('ok', name); };
 
 (async () => {
-  await t('storage period by plan, 7 days when unknown', async () => {
-    assert.strictEqual(R.leadRetentionDays('free'), 7);
+  await t('storage period by plan, 14 days when unknown', async () => {
+    assert.strictEqual(R.leadRetentionDays('free'), 14);
     assert.strictEqual(R.leadRetentionDays('basic_monthly'), 14);
-    assert.strictEqual(R.leadRetentionDays('pro_monthly'), 14);
+    assert.strictEqual(R.leadRetentionDays('pro_monthly'), 21);
     assert.strictEqual(R.leadRetentionDays('enterprise_monthly'), 30);
-    assert.strictEqual(R.leadRetentionDays('mystery'), 7);
-    assert.strictEqual(R.leadRetentionDays(null), 7);
+    assert.strictEqual(R.leadRetentionDays('mystery'), 14);
+    assert.strictEqual(R.leadRetentionDays(null), 14);
+  });
+
+  await t('who is paying, and when a paid plan ended', async () => {
+    const at = (sub, more = {}) => R.leadStorage({ subscription: sub, ...more }, T0);
+    const invoice = { plan_slug: 'pro_monthly', issued_at: iso(T0 - 40 * DAY) };
+    for (const status of ['active', 'authenticated', 'pending', 'paused']) {
+      assert.strictEqual(at({ plan_slug: 'basic_monthly', subscription_status: status }).paying, true, status);
+    }
+    // Cancelled but the paid month isn't over: still paying.
+    assert.strictEqual(at({ plan_slug: 'pro_monthly', subscription_status: 'cancelled', current_period_end: iso(T0 + DAY) }).paying, true);
+    // Cancelled and over, with the plan already turned to free: the invoice says which plan.
+    assert.deepStrictEqual(
+      at({ plan_slug: 'free', subscription_status: 'cancelled', current_period_end: iso(T0 - 2 * DAY) }, { lastInvoice: invoice }),
+      { paying: false, planSlug: 'pro_monthly', endedAt: T0 - 2 * DAY }
+    );
+    assert.deepStrictEqual(at({ plan_slug: 'basic_monthly', subscription_status: 'halted', current_period_end: iso(T0 - DAY) }),
+      { paying: false, planSlug: 'basic_monthly', endedAt: T0 - DAY });
+    // Never paid: no row, or a checkout that was started and left.
+    assert.deepStrictEqual(at(null), { paying: false, planSlug: 'free', endedAt: null });
+    assert.deepStrictEqual(at({ plan_slug: 'basic_monthly', subscription_status: 'created' }), { paying: false, planSlug: 'free', endedAt: null });
+    // Paid before but no date to count from: keep everything.
+    assert.strictEqual(at({ plan_slug: 'basic_monthly', subscription_status: 'cancelled' }).paying, true);
+    // A plan granted by an admin counts while it lasts, and ends like any other.
+    assert.strictEqual(at(null, { override: { plan_tier: 'enterprise_monthly', expires_at: iso(T0 + DAY) } }).paying, true);
+    assert.deepStrictEqual(at(null, { override: { plan_tier: 'enterprise_monthly', expires_at: iso(T0 - DAY) } }),
+      { paying: false, planSlug: 'enterprise_monthly', endedAt: T0 - DAY });
+  });
+
+  await t('while paying nothing is removed, even after an earlier notice', async () => {
+    const clock = { now: T0 };
+    const db = makeDb(seedWs(), clock);
+    const mail = [];
+    await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail));
+    clock.now = T0 + 60 * DAY;
+    const r = await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail, { plan: 'basic_monthly', storage: { paying: true } }));
+    assert.strictEqual(r.skipped, 'paying');
+    assert.strictEqual(db.tables.leads.length, 11);
+    assert.strictEqual(mail.length, 1);
+    assert.strictEqual(db.calls.filter((c) => c[0] === 'delete').length, 0);
+  });
+
+  await t('after a paid plan ends the period counts from that day', async () => {
+    const endedAt = T0;
+    const clock = { now: T0 + 10 * DAY };
+    const seed = seedWs();
+    // A notice from before the plan ended must not count.
+    seed.reply_notification_logs = [{ workspace_id: 'w1', status: 'sent', message_key: R.noticeKey(T0 - 30 * DAY, T0 - 30 * DAY), created_at: iso(T0 - 30 * DAY) }];
+    const db = makeDb(seed, clock);
+    const mail = [];
+    const opts = { plan: 'pro_monthly', storage: { endedAt } };
+    await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail, opts));
+    assert.strictEqual(mail.length, 0, 'day 10 of 21: too early for a notice');
+    clock.now = T0 + 18 * DAY;
+    const r = await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail, opts));
+    assert.strictEqual(mail.length, 1);
+    assert.match(mail[0].text, /Growth plan has ended/);
+    assert.strictEqual(r.noticeSent.removeOn, T0 + 21 * DAY);
+    assert.strictEqual(db.tables.leads.length, 11);
+    clock.now = T0 + 20 * DAY;
+    await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail, opts));
+    assert.strictEqual(db.tables.leads.length, 11, 'still inside the 21 days');
+    clock.now = T0 + 21 * DAY;
+    const done = await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail, opts));
+    assert.ok(done.removed > 0);
+  });
+
+  await t('saved search results follow the same period', async () => {
+    const rows = () => [
+      { job_id: 'j-old', workspace_id: 'w1', state: 'done', updated_at: iso(T0 - 20 * DAY) },
+      { job_id: 'j-new', workspace_id: 'w1', state: 'done', updated_at: iso(T0 - 5 * DAY) },
+      { job_id: 'j-run', workspace_id: 'w1', state: 'running', updated_at: iso(T0 - 20 * DAY) },
+      { job_id: 'j-other', workspace_id: 'w2', state: 'done', updated_at: iso(T0 - 20 * DAY) },
+    ];
+    const kept = async (opts) => {
+      const clock = { now: T0 };
+      const db = makeDb({ ...seedWs(), lead_gen_job_progress: rows() }, clock);
+      await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, [], opts));
+      return db.tables.lead_gen_job_progress.map((r) => r.job_id).sort();
+    };
+    assert.deepStrictEqual(await kept({}), ['j-new', 'j-other', 'j-run']);
+    assert.strictEqual((await kept({ storage: { paying: true } })).length, 4);
+    assert.strictEqual((await kept({ plan: 'basic_monthly', storage: { endedAt: T0 - 3 * DAY } })).length, 4, 'plan ended 3 days ago');
   });
 
   await t('off unless LEAD_CLEANUP_ENABLED=true', async () => {
@@ -129,7 +213,7 @@ const t = async (name, fn) => { await fn(); ok++; console.log('ok', name); };
     assert.strictEqual(mail.length, 1);
     assert.strictEqual(mail[0].to, 'owner@ws.test');
     assert.match(mail[0].subject, /^4 leads not in a campaign or list will be removed on December 4, 2026$/);
-    assert.match(mail[0].text, /Free plan keeps leads that aren't in a campaign or list for 7 days/);
+    assert.match(mail[0].text, /Free plan keeps leads that aren't in a campaign or list for 14 days/);
     assert.match(mail[0].html, /href="https:\/\/app\.example\.test\/dashboard\/email\?tab=leads"/);
     const log = db.tables.reply_notification_logs;
     assert.strictEqual(log.length, 1);
@@ -154,7 +238,7 @@ const t = async (name, fn) => { await fn(); ok++; console.log('ok', name); };
     r = await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail));
     assert.strictEqual(r.removed, 3);
     assert.deepStrictEqual(ids(db), ['call', 'deal', 'fresh', 'incamp', 'otherws', 'soon', 'talk', 'task']);
-    // "fresh" is now 4 days old: not named, not removed, even once it passes 7 days.
+    // "fresh" was not yet due: not named, not removed, even once it passes 14 days.
     clock.now = T0 + 6.5 * DAY;
     r = await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail));
     assert.ok(ids(db).includes('fresh'), 'a lead no notice named is never removed');
@@ -171,7 +255,7 @@ const t = async (name, fn) => { await fn(); ok++; console.log('ok', name); };
     clock.now = T0 + 7 * DAY;
     const r = await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail));
     assert.strictEqual(mail.length, 2);
-    assert.strictEqual(r.noticeSent.due, 1, 'fresh is now 8 days old');
+    assert.strictEqual(r.noticeSent.due, 1, 'fresh is now 15 days old');
     clock.now = T0 + 10 * DAY;
     await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail));
     assert.ok(!ids(db).includes('fresh'));
@@ -222,7 +306,7 @@ const t = async (name, fn) => { await fn(); ok++; console.log('ok', name); };
     await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail));
     clock.now = T0 + 3 * DAY;
     const r = await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, mail, { plan: 'enterprise_monthly' }));
-    assert.strictEqual(r.removed, 0, 'oldest is 23 days stale, under 30');
+    assert.strictEqual(r.removed, 0, 'oldest is 30 days, not over');
   });
 
   await t('Enterprise names nothing under 30 days', async () => {
@@ -238,12 +322,15 @@ const t = async (name, fn) => { await fn(); ok++; console.log('ok', name); };
     const clock = { now: T0 };
     const db = makeDb(seedWs(), clock);
     assert.strictEqual(await R.getLeadCleanupBanner(db, 'w1', { enabled: false, now: T0 }), null);
-    assert.strictEqual(await R.getLeadCleanupBanner(db, 'w1', { enabled: true, now: T0 }), null);
+    const free = { getStorage: storage('free') };
+    assert.strictEqual(await R.getLeadCleanupBanner(db, 'w1', { enabled: true, now: T0, ...free }), null);
     await R.runLeadCleanupForWorkspace(db, 'w1', deps(clock, []));
-    const b = await R.getLeadCleanupBanner(db, 'w1', { enabled: true, now: T0 + DAY, getPlanSlug: async () => 'free' });
-    assert.deepStrictEqual(b, { due: 4, removeOn: iso(T0 + 3 * DAY), retentionDays: 7 });
+    const b = await R.getLeadCleanupBanner(db, 'w1', { enabled: true, now: T0 + DAY, ...free });
+    assert.deepStrictEqual(b, { due: 4, removeOn: iso(T0 + 3 * DAY), retentionDays: 14, planEnded: false });
+    const paying = { getStorage: storage('basic_monthly', { paying: true }) };
+    assert.strictEqual(await R.getLeadCleanupBanner(db, 'w1', { enabled: true, now: T0 + DAY, ...paying }), null, 'no banner while paying');
     db.tables.campaign_leads.push({ id: 'cl3', lead_id: 'old1' });
-    const b2 = await R.getLeadCleanupBanner(db, 'w1', { enabled: true, now: T0 + DAY, getPlanSlug: async () => 'free' });
+    const b2 = await R.getLeadCleanupBanner(db, 'w1', { enabled: true, now: T0 + DAY, ...free });
     assert.strictEqual(b2.due, 3, 'a lead put in a campaign drops off the banner');
   });
 
