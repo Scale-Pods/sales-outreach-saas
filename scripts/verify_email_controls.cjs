@@ -241,8 +241,10 @@ async function placementTest() {
   });
   const mail = await placementContent(db, { workspaceId: WS, baseUrl: 'https://sales.example.com', sender: inbox('a1'), toEmail: 'seed@x.com', campaignId: 'c1' });
   assert.strictEqual(mail.subject, 'Hi Alex');
-  assert.strictEqual(mail.isHtml, false);
+  // a plain email whose unsubscribe link is a word goes as bare HTML, so the word can carry the link
+  assert.strictEqual(mail.isHtml, true);
   assert.ok(mail.body.includes('Hello Acme') && !mail.body.includes('<b>'), mail.body);
+  assert.match(mail.body, /<a href="[^"]*\/api\/email\/unsubscribe\?token=[^"]*">/);
   await assert.rejects(placementContent(db, { workspaceId: WS, baseUrl: 'x', sender: {}, toEmail: 'a@b.com', subject: '', text: '' }), /Write a subject/);
   console.log('ok  placement test limits, folders and content');
 }
