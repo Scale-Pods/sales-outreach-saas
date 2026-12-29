@@ -723,13 +723,17 @@ Check the number in ${CONNECTION}. If it says **Needs attention**, press **Repai
 ## Approve or automatic
 **Check replies before they're sent** is on by default: the AI writes a draft and you send it from Conversations. Turn it off to let it send by itself, within your office hours and the daily cap per person.
 
+## Who gets an answer
+A message no rule covers, a plain hello included, is answered too. Change **Messages no rule covers** to have the AI write it for you to check, or not reply.
+While a message waits for your team, the person gets a short note saying so, at most once a day. Change the words under **While a message waits for your team**, or empty it to send nothing. It isn't sent while you check replies first, or outside office hours.
+
 ## Why the AI didn't answer
 - AI settings were never saved.
 - A draft is waiting for your approval.
 - Someone took over that chat, or the AI handed it to a person (it then pauses for 7 days).
 - The message was only "ok" or "thanks", or an automatic message.
-- It was a photo, voice note, file or button tap: a person answers those.
-- No reply rule matched.
+- It was a photo, voice note or file with no words: a person answers those.
+- No reply rule covers it and **Messages no rule covers** is set to not reply.
 - Outside office hours: the reply waits as a draft.
 - The person reached the daily cap of AI replies.
 - The workspace has no AI credits left.
