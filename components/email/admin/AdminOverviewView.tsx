@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { AdminAttentionPanel } from './AdminAttentionPanel';
 import { ChannelSwitch } from '@/components/admin/portal/channel-switch';
@@ -267,6 +268,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingRollup ? 'animate-spin' : ''}`} />
               Refresh Rollup
             </button>
+            <InfoDot label="Refresh rollup">The totals below are worked out once and kept for up to 10 minutes. This works them out again now.</InfoDot>
             <button
               type="button"
               onClick={handleSendSamples}
@@ -312,7 +314,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
             <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-fg-3 truncate">Total Users</div>
+              <div className="text-[11px] text-fg-3">Total Users<InfoDot label="Total Users">Logins that exist on the platform, and the number of client workspaces.</InfoDot></div>
               <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? metrics.total_users.toLocaleString() : '—'}
               </div>
@@ -322,7 +324,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
             </div>
 
             <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-fg-3 truncate">Active Subscriptions</div>
+              <div className="text-[11px] text-fg-3">Active Subscriptions<InfoDot label="Active Subscriptions">Paid subscriptions that are active or being charged, split by rupee and dollar billing.</InfoDot></div>
               <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics
                   ? (metrics.active_subs_inr + metrics.active_subs_usd).toLocaleString()
@@ -340,7 +342,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <span className="text-[11px] text-fg-3 truncate">MRR (INR)</span>
                 <InfoHoverCard
                   title="INR Subscriptions MRR"
-                  description="Sum of active Indian Razorpay subscriptions in paise rendered in ₹ without FX conversion."
+                  description="Monthly value of active rupee subscriptions. The database counts ₹1, ₹2 or ₹3 per plan (the test prices), so it will be too low for anyone charged the real price."
                 />
               </div>
               <div className="text-xl font-semibold text-fg tabular-nums">
@@ -356,7 +358,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <span className="text-[11px] text-fg-3 truncate">MRR (USD)</span>
                 <InfoHoverCard
                   title="USD Subscriptions MRR"
-                  description="Sum of active international USD subscriptions kept separate from INR billing."
+                  description="Monthly value of active dollar subscriptions, counted apart from rupees. It uses the same test prices as the rupee figure, so do not rely on it."
                 />
               </div>
               <div className="text-xl font-semibold text-fg tabular-nums">
@@ -368,7 +370,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
             </div>
 
             <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-fg-3 truncate">24h Emails Sent</div>
+              <div className="text-[11px] text-fg-3">24h Emails Sent<InfoDot label="24h Emails Sent">E-mails sent by all clients in the last 24 hours. Connected inboxes are mailboxes that are signed in and turned on.</InfoDot></div>
               <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? metrics.emails_sent_24h.toLocaleString() : '—'}
               </div>
@@ -378,7 +380,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
             </div>
 
             <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-1 min-w-0">
-              <div className="text-[11px] text-fg-3 truncate">Global Bounce Rate (24h)</div>
+              <div className="text-[11px] text-fg-3">Global Bounce Rate (24h)<InfoDot label="Global Bounce Rate (24h)">Share of e-mails in the last 24 hours that the receiving mail server rejected.</InfoDot></div>
               <div className="text-xl font-semibold text-fg tabular-nums">
                 {metrics ? `${Number(metrics.bounce_rate_24h || 0).toFixed(2)}%` : '—'}
               </div>
@@ -398,6 +400,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <Activity className="w-4 h-4 text-fg-3 shrink-0" />
                 <h2 className="text-xs font-semibold text-fg truncate">
                   Worker Heartbeats
+                  <InfoDot label="Worker heartbeats">The background jobs that send and read e-mail. Each reports when it last ran. Stale means not for 30 minutes.</InfoDot>
                 </h2>
               </div>
               <span className="text-[11px] text-fg-3 tabular-nums shrink-0">
@@ -456,6 +459,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                   <AlertOctagon className="w-4 h-4 text-danger shrink-0" />
                   <h2 className="text-xs font-semibold text-fg truncate">
                     Recent Error Events (24h · {recentErrors.length})
+                    <InfoDot label="Recent errors">The newest errors across clients. Click one to open that account's errors.</InfoDot>
                   </h2>
                 </div>
                 <span className="text-[11px] text-fg-3 shrink-0">
@@ -561,12 +565,12 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
               <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] font-medium text-fg-3">
                 <th className="py-2.5 px-3 whitespace-nowrap">Workspace</th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Owner Email</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Plan / Status</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Errors (24h)</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Plan / Status<InfoDot label="Plan / Status">Their plan and the state of the subscription. Halted means payment failed.</InfoDot></th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Errors (24h)<InfoDot label="Errors (24h)">Errors the app recorded for them in the last 24 hours.</InfoDot></th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Country</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Inboxes</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Credits used / left</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Razorpay Sub ID</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Inboxes<InfoDot label="Inboxes">Mailboxes connected out of mailboxes added. Reconnect means a sign-in has expired.</InfoDot></th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Credits used / left<InfoDot label="Credits used / left">Credits spent this month, then what is left of the monthly allowance. 1 credit is $0.01.</InfoDot></th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Razorpay Sub ID<InfoDot label="Razorpay Sub ID">The subscription number in Razorpay, for looking it up there.</InfoDot></th>
                 <th className="py-2.5 px-3 whitespace-nowrap">Created</th>
                 <th className="py-2.5 px-3 whitespace-nowrap text-right">Action</th>
               </tr>

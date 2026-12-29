@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertOctagon, ArrowUpRight, CheckCircle2, Loader2, Mail, RefreshCw, Stethoscope } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import type { PlatformAttention } from '@/lib/email/admin/attention';
 
 const TONE = {
@@ -75,6 +76,7 @@ export function AdminAttentionPanel({ channel = 'email' }: { channel?: 'email' |
           <Stethoscope className="w-4 h-4 text-fg-3 shrink-0" />
           <h2 className="text-xs font-semibold text-fg truncate">
             Customers needing attention{data ? ` (${data.workspaces.length})` : ''}
+            <InfoDot label="Customers needing attention">Accounts with something broken or waiting, worst first. The labels say what it is. Diagnose opens the checks for that account.</InfoDot>
           </h2>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -94,6 +96,7 @@ export function AdminAttentionPanel({ channel = 'email' }: { channel?: 'email' |
           type="button"
           onClick={load}
           disabled={loading}
+          title="Run the checks again now"
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs text-fg disabled:opacity-60"
         >
           {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}

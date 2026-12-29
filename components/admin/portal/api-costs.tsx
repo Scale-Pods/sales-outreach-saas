@@ -31,7 +31,12 @@ const usd = (n: number) => `$${n.toFixed(n && n < 1 ? 4 : 2)}`;
 function Groups({ title, rows, label = (n) => n }: { title: string; rows: Group[]; label?: (name: string) => string }) {
     return (
         <Section title={title}>
-            <Table head={["Name", "AI calls", "Tokens in", "Tokens out", "Cost"]} min={560} pageSize={10} empty="No AI calls recorded in this period.">
+            <Table info={{
+                    "AI calls": "Requests sent to an AI model.",
+                    "Tokens in": "Text sent to the model, counted in tokens (about three quarters of a word each).",
+                    "Tokens out": "Text the model wrote back, in tokens.",
+                    Cost: "Worked out from the provider's list price. Unpriced calls used a model with no price set.",
+                }} head={["Name", "AI calls", "Tokens in", "Tokens out", "Cost"]} min={560} pageSize={10} empty="No AI calls recorded in this period.">
                 {rows.map((g) => (
                     <Row key={g.name} cells={[label(g.name), g.calls, g.input.toLocaleString(), g.output.toLocaleString(), `${usd(g.cost)}${g.unpriced ? ` (${g.unpriced} unpriced)` : ""}`]} />
                 ))}
@@ -62,11 +67,12 @@ export function ApiCosts() {
                 <>
                     {d.platform.missing && <Missing />}
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-                        <StatCard label="Recorded by the app" value={usd(d.platform.total)} icon={DollarSign} accent="rgb(var(--warning))" hint={`${d.platform.calls} AI calls, at list prices`} />
+                        <StatCard info="What the app counted for the chosen dates on ScalePods' own AI keys. It does not include lead data, e-mail checking or telephone fees." label="Recorded by the app" value={usd(d.platform.total)} icon={DollarSign} accent="rgb(var(--warning))" hint={`${d.platform.calls} AI calls, at list prices`} />
                         {d.billed.map((b) => (
                             <StatCard
                                 key={b.provider}
                                 label={`${b.provider} bill`}
+                                info="The amount the provider itself reports for these dates. It needs an admin key."
                                 value={b.total === null ? "—" : usd(b.total)}
                                 icon={Receipt}
                                 accent={ACCENT}
@@ -86,7 +92,7 @@ export function ApiCosts() {
                     <Groups title="By day" rows={d.platform.byDay} />
                     {d.billed.filter((b) => b.items.length).map((b) => (
                         <Section key={b.provider} title={`${b.provider} bill, by line`}>
-                            <Table head={["Line", "Cost"]} min={420} pageSize={10}>
+                            <Table info={{ Line: "The item as the provider names it on its bill." }} head={["Line", "Cost"]} min={420} pageSize={10}>
                                 {b.items.map((i) => (
                                     <Row key={i.name} cells={[i.name, usd(i.cost)]} />
                                 ))}

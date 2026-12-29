@@ -67,7 +67,14 @@ async function belongsTo(userId: string, workspaceId: string): Promise<boolean> 
     return yes;
 }
 
-export type SessionWorkspace = { email: string; userId: string | null; workspaceId: string; real: boolean };
+export type SessionWorkspace = {
+    email: string;
+    userId: string | null;
+    workspaceId: string;
+    real: boolean;
+    /** a ScalePods developer inside a client's workspace ("Enter workspace"): acts there as an admin */
+    developer?: boolean;
+};
 
 /**
  * Signed-in user + their workspace. `real` = a Supabase workspace (uuid) that the
@@ -90,7 +97,7 @@ export async function requireWorkspace(): Promise<SessionWorkspace> {
         // A developer inside a client's workspace ("Enter workspace") is not a member of it.
         const developer = typeof payload.viewingAs === "string" && isDeveloperEmail(email);
         if (developer || !userId || !supabaseConfigured() || (await belongsTo(userId, payload.workspaceId))) {
-            return { email, userId, workspaceId: payload.workspaceId, real: true };
+            return { email, userId, workspaceId: payload.workspaceId, real: true, ...(developer ? { developer } : {}) };
         }
     }
     if (userId && supabaseConfigured()) {
@@ -106,6 +113,23 @@ export async function requireRealWorkspace(): Promise<SessionWorkspace & { userI
     if (!supabaseConfigured()) throw new HttpError(503, "Supabase is not configured on the server. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to .env.local and restart.");
     if (!s.real || !s.userId) throw new HttpError(401, "Please sign out and sign in again to load your workspace.");
     return s as SessionWorkspace & { userId: string };
+}
+
+/**
+ * A developer inside a client's workspace: each change they make is written to that workspace's activity
+ * log with their e-mail. The e-mail pages already do this from their own sign-in; this covers the rest.
+ */
+async function logDeveloperWrite(req: Request) {
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method || "GET")) return;
+    // the portal's own APIs write their own, more detailed rows
+    if (new URL(req.url, "http://app").pathname.startsWith("/api/admin/")) return;
+    try {
+        const { readDeveloperView, logDeveloperChange } = await import("@/lib/email/developer-view");
+        const view = await readDeveloperView(req);
+        if (view) await logDeveloperChange(view, req);
+    } catch {
+        // the change itself already went through; the log is best effort
+    }
 }
 
 /**
@@ -125,6 +149,7 @@ export function handle(fn: (req: Request, ctx: any) => Promise<unknown>) {
         if (refusedCrossSite(req)) return fail({ error: "This request did not come from the app." }, 403);
         try {
             const out = await fn(req, ctx);
+            if (!(out instanceof Response) || out.ok) await logDeveloperWrite(req);
             return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });
         } catch (e) {
             if (e instanceof HttpError) return fail({ error: e.message }, e.status);

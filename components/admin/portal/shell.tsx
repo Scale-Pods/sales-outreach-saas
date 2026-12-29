@@ -11,9 +11,9 @@ import { ACCENT } from "./kit";
 import { ThemeToggle } from "@/components/platform/theme";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Item = { href: string; label: string; icon: ComponentType<any>; exact?: boolean; also?: string; badge?: number };
+type Item = { href: string; label: string; icon: ComponentType<any>; exact?: boolean; also?: string; badge?: number; title: string };
 
-/** Developer portal frame: its own sidebar (not the customer dashboard), voice + email ops in one place. */
+/** Developer portal frame: its own sidebar (not the customer dashboard), every channel's ops in one place. */
 export function PortalShell({ email, viewingAs, openTickets, children }: { email: string; viewingAs: string | null; openTickets: number; children: ReactNode }) {
     const path = usePathname() ?? "/admin";
     const [open, setOpen] = useState(false);
@@ -23,31 +23,31 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
             label: "Console",
             color: ACCENT,
             items: [
-                { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
-                { href: "/admin/workspaces", label: "Workspaces", icon: Building2 },
-                { href: "/admin/email", label: "Health & problems", icon: HeartPulse, exact: true, also: "/admin/whatsapp" },
-                { href: "/admin/support", label: "Support tickets", icon: LifeBuoy, badge: openTickets },
-                { href: "/admin/maqsam", label: "Maqsam rates", icon: Phone },
-                { href: "/admin/dialnexa", label: "Dialnexa rates", icon: Phone },
-                { href: "/admin/email/tickets", label: "Ticket workbench", icon: Inbox },
+                { href: "/admin", label: "Overview", title: "Figures and latest problems across all clients", icon: LayoutDashboard, exact: true },
+                { href: "/admin/workspaces", label: "Workspaces", title: "Every client account: open one, or enter it as the client", icon: Building2 },
+                { href: "/admin/email", label: "Health & problems", title: "E-mail and WhatsApp: who needs help and whether sending is running", icon: HeartPulse, exact: true, also: "/admin/whatsapp" },
+                { href: "/admin/support", label: "Support tickets", title: "Customer tickets and replies", icon: LifeBuoy, badge: openTickets },
+                { href: "/admin/maqsam", label: "Maqsam rates", title: "Voice call prices for Maqsam", icon: Phone },
+                { href: "/admin/dialnexa", label: "Dialnexa rates", title: "Voice call prices for Dialnexa", icon: Phone },
+                { href: "/admin/email/tickets", label: "Ticket workbench", title: "Answer a ticket while checking and fixing that account", icon: Inbox },
             ],
         },
         {
             label: "Logs",
             color: ACCENT,
             items: [
-                { href: "/admin/audit", label: "Activity log", icon: ClipboardList },
-                { href: "/admin/email/audit", label: "Fix history and undo", icon: Lock },
-                { href: "/admin/users", label: "Logins", icon: Users },
+                { href: "/admin/audit", label: "Activity log", title: "What was done, by whom, in which account", icon: ClipboardList },
+                { href: "/admin/email/audit", label: "Fix history and undo", title: "Fixes made from this portal, with undo where possible", icon: Lock },
+                { href: "/admin/users", label: "Logins", title: "Who can sign in: sign out or delete a login", icon: Users },
             ],
         },
         {
             label: "Channels and costs",
             color: ACCENT,
             items: [
-                { href: "/admin/voice", label: "Voice operations", icon: Phone },
-                { href: "/admin/costs", label: "API costs", icon: Receipt },
-                { href: "/admin/analytics", label: "Website insights", icon: Activity },
+                { href: "/admin/voice", label: "Voice operations", title: "Voice calling across all clients", icon: Phone },
+                { href: "/admin/costs", label: "API costs", title: "What ScalePods pays for AI", icon: Receipt },
+                { href: "/admin/analytics", label: "Website insights", title: "Visitors, clicks and heatmaps", icon: Activity },
             ],
         },
     ];
@@ -74,6 +74,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                                 <Link
                                     key={i.href}
                                     href={i.href}
+                                    title={i.title}
                                     onClick={() => setOpen(false)}
                                     className={cx("relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors", on ? "bg-tint/[0.07] text-fg" : "text-fg-2 hover:bg-tint/[0.04] hover:text-fg")}
                                 >
@@ -128,7 +129,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                     <button type="button" className="text-fg-2 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Menu">
                         {open ? <X size={18} /> : <Menu size={18} />}
                     </button>
-                    <p className="truncate text-[12px] text-fg-3">Developer portal · every workspace, voice and email</p>
+                    <p className="truncate text-[12px] text-fg-3">Developer portal · every workspace</p>
                     {viewingAs && (
                         <span className="ml-auto flex items-center gap-2 rounded-full px-3 py-1 text-[11.5px] font-semibold" style={{ background: "rgb(var(--warning) / 0.12)", color: "rgb(var(--warning))" }}>
                             <Eye size={12} /> Inside “{viewingAs}”

@@ -41,7 +41,17 @@ export async function POST(
         .eq('workspace_id', id)
         .maybeSingle();
 
-      const reconciled = await reconcileSubscription(id);
+      // Razorpay answers "the ID could not be found" for a subscription made with other API keys
+      const reconciled = await reconcileSubscription(id).catch((e: any) => {
+        if (e?.statusCode === 400 && /could not be found|does not exist/i.test(String(e?.error?.description || ''))) {
+          throw new AdminAuthError(
+            404,
+            'RAZORPAY_SUBSCRIPTION_NOT_FOUND',
+            `Razorpay has no subscription ${beforeSub?.razorpay_subscription_id} under the API keys this app uses now. It was probably made with other keys (test mode, or another Razorpay account). Look it up in Razorpay in both Test and Live mode. Nothing was changed.`
+          );
+        }
+        throw e;
+      });
 
       const { data: afterSub } = await publicDb
         .from('workspace_subscriptions')

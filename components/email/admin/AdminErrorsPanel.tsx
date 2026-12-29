@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Loader2, RotateCcw } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import { PagedItems } from '@/components/ui/pager';
 import { isResolvedError } from '@/lib/email/admin/error-resolution';
 
@@ -77,10 +78,10 @@ export function AdminErrorsPanel({
                 <th className="py-2 px-3 w-6"></th>
                 <th className="py-2 px-3">Time</th>
                 <th className="py-2 px-3">Source</th>
-                <th className="py-2 px-3">Route</th>
-                <th className="py-2 px-3">Code</th>
+                <th className="py-2 px-3">Route<InfoDot label="Route">The page or server address where it happened.</InfoDot></th>
+                <th className="py-2 px-3">Code<InfoDot label="Code">The web status number and the app's short name for the error.</InfoDot></th>
                 <th className="py-2 px-3">Message</th>
-                <th className="py-2 px-3 text-right">Action</th>
+                <th className="py-2 px-3 text-right">Action<InfoDot label="Action">Resolve hides an error from the open list. It does not fix the cause.</InfoDot></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-tint/[0.06]">

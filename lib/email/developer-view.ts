@@ -57,12 +57,12 @@ export async function developerViewFromToken(token: string | null | undefined): 
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, getJwtSecretKey());
-    if (!(await sessionAllowed(payload as Record<string, unknown>))) return null;
     const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
     const workspaceId = typeof payload.workspaceId === 'string' ? payload.workspaceId.trim() : '';
     const viewingAs = typeof payload.viewingAs === 'string' ? payload.viewingAs : null;
     if (!email || viewingAs === null || !UUID.test(workspaceId)) return null;
     if (!developerEmails().includes(email)) return null;
+    if (!(await sessionAllowed(payload as Record<string, unknown>))) return null;
     return { workspaceId, workspaceName: viewingAs, adminEmail: email };
   } catch {
     return null;
@@ -133,8 +133,8 @@ export async function logDeveloperChange(view: DeveloperView, request?: Request,
       workspace_id: view.workspaceId,
       actor_user_id: null,
       actor_email: view.adminEmail,
-      action: 'admin.email_change',
-      resource_type: 'email_api',
+      action: path.startsWith('/api/email/') ? 'admin.email_change' : 'admin.change',
+      resource_type: path.startsWith('/api/email/') ? 'email_api' : 'api',
       resource_id: null,
       metadata: { method, path },
     });

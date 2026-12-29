@@ -7,6 +7,7 @@ import type { ButtonHTMLAttributes, ComponentType, CSSProperties, InputHTMLAttri
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, Copy, Eye, EyeOff, Info, Loader2, Minus, Plus, X } from "lucide-react";
 import * as RSelect from "@radix-ui/react-select";
 import * as RCheckbox from "@radix-ui/react-checkbox";
+import { InfoDot } from "@/components/whatsapp/hint";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -56,7 +57,10 @@ export function Card({
     bodyClassName,
     footer,
     panel,
+    info,
 }: {
+    /** what the card shows or does, on hover over the "i" by its title */
+    info?: string;
     title?: ReactNode;
     description?: ReactNode;
     icon?: IconType;
@@ -77,7 +81,12 @@ export function Card({
                     <div className="flex min-w-0 flex-[1_1_220px] items-start gap-3">
                         {Icon && <Icon size={16} className="mt-0.5 shrink-0 text-fg-3" />}
                         <div className="min-w-0 pt-0.5">
-                            {title && <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-fg">{title}</h2>}
+                            {title && (
+                                <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-fg">
+                                    {title}
+                                    {info && <InfoDot label={typeof title === "string" ? title : "this card"}>{info}</InfoDot>}
+                                </h2>
+                            )}
                             {description && <p className="mt-0.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
                         </div>
                     </div>
@@ -711,11 +720,14 @@ export function StatRow({ items, bare, className }: { items: { label: string; va
     );
 }
 
-export function StatCard({ label, value, hint, icon: Icon }: { label: string; value: ReactNode; hint?: ReactNode; icon?: IconType; accent?: string }) {
+export function StatCard({ label, value, hint, info, icon: Icon }: { label: string; value: ReactNode; hint?: ReactNode; /** what the figure means, on hover */ info?: string; icon?: IconType; accent?: string }) {
     return (
         <div className="glass relative overflow-hidden rounded-2xl p-4">
             <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>{label}</span>
+                <span className="flex items-center gap-1 text-[12px] font-medium" style={{ color: "var(--text-3)" }}>
+                    {label}
+                    {info && <InfoDot label={label}>{info}</InfoDot>}
+                </span>
                 {Icon && <Icon size={15} className="text-fg-4" />}
             </div>
             <div className="mt-2 text-[24px] font-semibold tabular-nums tracking-[-0.03em] text-fg">{value}</div>
