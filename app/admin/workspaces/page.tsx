@@ -40,7 +40,15 @@ export default function WorkspacesPage() {
                 <Select className="w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} />
                 <span className="text-[12px]" style={{ color: "var(--text-3)" }}>{list.length} of {data.workspaces.length}</span>
             </div>
-            <Table head={["Workspace", "Owner", "Voice", "Calls", "Email", "Support", "Keys", ""]} min={980} empty="No workspace matches." resetKey={`${needle}|${filter}`}>
+            <Table info={{
+                Workspace: "The client account, its plan and the day it was created.",
+                Owner: "The login that owns the workspace, and how many people belong to it.",
+                Voice: "Whether voice calling is on, how many calls can run at once, and how many agents and campaigns it has.",
+                Calls: "Voice calls ever made, in the last 24 hours, and in progress now.",
+                Email: "Mailboxes connected for email outreach.",
+                Support: "Their tickets that are not resolved.",
+                Keys: "Outside services they saved their own API key for.",
+            }} head={["Workspace", "Owner", "Voice", "Calls", "Email", "Support", "Keys", ""]} min={980} empty="No workspace matches." resetKey={`${needle}|${filter}`}>
                 {list.map((w) => (
                     <Row
                         key={w.id}
@@ -60,7 +68,7 @@ export default function WorkspacesPage() {
                             w.open_tickets ? <Badge key="t" tone="amber">{w.open_tickets} open</Badge> : <span key="t" style={{ color: "var(--text-3)" }}>—</span>,
                             w.credentials.length ? <span key="k">{w.credentials.map((c) => <Badge key={c} tone="green" className="mb-1 mr-1 capitalize">{c}</Badge>)}</span> : <span key="k" style={{ color: "var(--text-3)" }}>none</span>,
                             !w.is_mine ? (
-                                <LinkBtn key="x" onClick={() => enterWorkspace(w)}>
+                                <LinkBtn key="x" title="Open the app as this client. What you change applies to them." onClick={() => enterWorkspace(w)}>
                                     <LogIn size={11} className="mr-1 inline" />Enter
                                 </LinkBtn>
                             ) : null,

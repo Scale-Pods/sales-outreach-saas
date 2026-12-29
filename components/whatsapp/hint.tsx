@@ -60,3 +60,12 @@ export function Tip({ text, children }: { text: string; children: ReactElement }
         </T.Provider>
     );
 }
+
+/** The same "i" beside a heading, a column name or a figure, without making that line any taller. */
+export function InfoDot({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <span className="-my-1.5 inline-flex align-middle font-normal normal-case tracking-normal">
+            <Hint label={label}>{children}</Hint>
+        </span>
+    );
+}

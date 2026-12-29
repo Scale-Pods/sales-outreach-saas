@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "@/components/saas/ui";
 import { Pager, usePaged } from "@/components/ui/pager";
+import { InfoDot } from "@/components/whatsapp/hint";
 
 export const ACCENT = "rgb(var(--brand))";
 
@@ -62,7 +63,7 @@ export async function enterWorkspace(w: { id: string; name: string }, path = "/d
 }
 
 /** Portal table. Long lists are split into pages; `resetKey` (a search or filter) goes back to page 1. */
-export function Table({ head, children, min = 860, empty, pageSize = 15, resetKey }: { head: string[]; children: ReactNode; min?: number; empty?: string; pageSize?: number; resetKey?: unknown }) {
+export function Table({ head, children, min = 860, empty, pageSize = 15, resetKey, info }: { head: string[]; children: ReactNode; min?: number; empty?: string; pageSize?: number; resetKey?: unknown; /** column name → what it means, shown on hover */ info?: Record<string, string> }) {
     const all = (Array.isArray(children) ? children : [children]).filter(Boolean);
     const { rows, pager } = usePaged(all, pageSize, resetKey);
     return (
@@ -72,7 +73,10 @@ export function Table({ head, children, min = 860, empty, pageSize = 15, resetKe
                     <tr className="text-[11px] " style={{ color: "var(--text-3)" }}>
                         {head.map((h, i) => (
                             <th key={i} className="px-4 py-3 font-semibold">
-                                {h}
+                                <span className="inline-flex items-center gap-0.5">
+                                    {h}
+                                    {info?.[h] && <InfoDot label={h}>{info[h]}</InfoDot>}
+                                </span>
                             </th>
                         ))}
                     </tr>
@@ -114,12 +118,13 @@ export function Err({ v }: { v?: string | null }) {
     return v ? <span className="text-[11.5px] text-danger">{v}</span> : null;
 }
 
-export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, action, children, info }: { title: string; action?: ReactNode; children: ReactNode; info?: string }) {
     return (
         <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
                 <p className="text-[12px] font-medium " style={{ color: "var(--text-3)" }}>
                     {title}
+                    {info && <InfoDot label={title}>{info}</InfoDot>}
                 </p>
                 {action}
             </div>
@@ -137,10 +142,11 @@ export function Loading() {
 }
 
 /** Small inline text button used inside table rows. */
-export function LinkBtn({ children, onClick, tone = "pink" }: { children: ReactNode; onClick: () => void; tone?: "pink" | "red" }) {
+export function LinkBtn({ children, onClick, tone = "pink", title }: { children: ReactNode; onClick: () => void; tone?: "pink" | "red"; title?: string }) {
     return (
         <button
             type="button"
+            title={title}
             onClick={(e) => {
                 e.stopPropagation();
                 onClick();

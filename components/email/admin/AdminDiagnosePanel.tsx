@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertOctagon, AlertTriangle, Check, CheckCircle2, Copy, Info, Loader2, RefreshCw, Wrench } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import type { DiagnosisFinding, FindingFix, WorkspaceDiagnosis } from '@/lib/email/admin/diagnose';
 
 const SEVERITY_STYLE: Record<DiagnosisFinding['severity'], { label: string; cls: string; Icon: React.ComponentType<any> }> = {
@@ -105,7 +106,7 @@ export function AdminDiagnosePanel({
     <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
       <div className="flex items-center justify-between gap-2 min-w-0">
         <div className="min-w-0">
-          <h2 className="text-xs font-semibold text-fg truncate">Diagnose and help this customer</h2>
+          <h2 className="text-xs font-semibold text-fg truncate">Diagnose and help this customer<InfoDot label="Diagnose">Critical stops sending or replies. Warning will cause trouble. Note is worth knowing. Copy message gives you words to send the customer.</InfoDot></h2>
           <p className="text-[11px] text-fg-3">
             Plain-language checks, a message you can send the customer, and safe fixes. Fixes never start sending and are audit logged.
           </p>

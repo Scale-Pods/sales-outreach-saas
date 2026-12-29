@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Activity, AlertOctagon, AlertTriangle, ArrowUpRight, Check, CheckCircle2, Clock, Copy, RefreshCw, Search } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import { PagedItems } from '@/components/ui/pager';
 import { ChannelSwitch } from '@/components/admin/portal/channel-switch';
 import { AdminAttentionPanel } from '@/components/email/admin/AdminAttentionPanel';
@@ -26,6 +27,13 @@ interface Payload {
 }
 
 type Filter = 'all' | 'broken' | 'has_errors';
+
+const COLUMN_HELP: Record<string, string> = {
+  Numbers: 'Working numbers out of numbers added. Reconnect means the saved sign-in no longer works.',
+  'Active campaigns': 'WhatsApp campaigns running now.',
+  'Failed (24h)': 'Messages that could not be sent.',
+  'Errors (24h)': 'Errors the app recorded for them.',
+};
 
 const CARD = 'bg-surface border border-tint/[0.08] rounded-xl p-4';
 
@@ -76,11 +84,11 @@ export function WhatsAppOverviewView() {
 
   const kpis = t
     ? [
-        { label: 'Workspaces on WhatsApp', value: t.workspaces.toLocaleString(), note: `${t.active_campaigns} active campaigns` },
-        { label: 'Connected numbers', value: t.numbers_connected.toLocaleString(), note: `${t.numbers_total} added` },
-        { label: '24h Messages Sent', value: t.sent_24h.toLocaleString(), note: t.capped ? 'Partial: row cap reached' : 'Excludes failed' },
-        { label: '24h Failed', value: t.failed_24h.toLocaleString(), note: t.sent_24h + t.failed_24h ? `${((t.failed_24h / (t.sent_24h + t.failed_24h)) * 100).toFixed(1)}% of attempts` : 'No sends' },
-        { label: '24h Replies In', value: t.received_24h.toLocaleString(), note: 'Messages received' },
+        { label: 'Workspaces on WhatsApp', info: 'Client accounts that use WhatsApp, and campaigns running now.', value: t.workspaces.toLocaleString(), note: `${t.active_campaigns} active campaigns` },
+        { label: 'Connected numbers', info: 'WhatsApp numbers that work, out of all numbers added.', value: t.numbers_connected.toLocaleString(), note: `${t.numbers_total} added` },
+        { label: '24h Messages Sent', info: 'Messages sent in the last 24 hours. Failed ones are not counted.', value: t.sent_24h.toLocaleString(), note: t.capped ? 'Partial: row cap reached' : 'Excludes failed' },
+        { label: '24h Failed', info: 'Messages Meta or the app could not send in the last 24 hours.', value: t.failed_24h.toLocaleString(), note: t.sent_24h + t.failed_24h ? `${((t.failed_24h / (t.sent_24h + t.failed_24h)) * 100).toFixed(1)}% of attempts` : 'No sends' },
+        { label: '24h Replies In', info: 'Messages customers sent back in the last 24 hours.', value: t.received_24h.toLocaleString(), note: 'Messages received' },
       ]
     : [];
 
@@ -119,7 +127,7 @@ export function WhatsAppOverviewView() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {kpis.map((k) => (
             <div key={k.label} className={`${CARD} space-y-1 min-w-0`}>
-              <div className="text-[11px] text-fg-3 truncate">{k.label}</div>
+              <div className="text-[11px] text-fg-3">{k.label}<InfoDot label={k.label}>{k.info}</InfoDot></div>
               <div className="text-xl font-semibold text-fg tabular-nums">{k.value}</div>
               <div className="text-[11px] text-fg-3 tabular-nums truncate">{k.note}</div>
             </div>
@@ -133,7 +141,7 @@ export function WhatsAppOverviewView() {
         <div className={`${CARD} space-y-3 min-w-0`}>
           <div className="flex items-center gap-2 min-w-0">
             <Activity className="w-4 h-4 text-fg-3 shrink-0" />
-            <h2 className="text-xs font-semibold text-fg truncate">Sending engine</h2>
+            <h2 className="text-xs font-semibold text-fg truncate">Sending engine<InfoDot label="Sending engine">The background job that sends campaign messages. Stale means it has not run for 30 minutes, so nothing is going out.</InfoDot></h2>
           </div>
           <div className="bg-surface-2 border border-tint/[0.08] rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3 min-w-0 md:max-w-sm">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -152,7 +160,7 @@ export function WhatsAppOverviewView() {
         <div className={`${CARD} space-y-3 min-w-0`}>
           <div className="flex items-center gap-2 min-w-0">
             <AlertOctagon className="w-4 h-4 text-danger shrink-0" />
-            <h2 className="text-xs font-semibold text-fg truncate">Recent WhatsApp Errors (24h)</h2>
+            <h2 className="text-xs font-semibold text-fg truncate">Recent WhatsApp Errors (24h)<InfoDot label="Recent errors">The newest WhatsApp errors across clients. Click one to open that account.</InfoDot></h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
             {data.recent_errors.slice(0, 6).map((ev) => (
@@ -219,7 +227,10 @@ export function WhatsAppOverviewView() {
             <thead>
               <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] font-medium text-fg-3">
                 {['Workspace', 'Owner Email', 'Numbers', 'Active campaigns', 'Sent (24h)', 'Failed (24h)', 'Errors (24h)', 'Created'].map((h) => (
-                  <th key={h} className="py-2.5 px-3 whitespace-nowrap">{h}</th>
+                  <th key={h} className="py-2.5 px-3 whitespace-nowrap">
+                    {h}
+                    {COLUMN_HELP[h] && <InfoDot label={h}>{COLUMN_HELP[h]}</InfoDot>}
+                  </th>
                 ))}
                 <th className="py-2.5 px-3 whitespace-nowrap text-right">Action</th>
               </tr>

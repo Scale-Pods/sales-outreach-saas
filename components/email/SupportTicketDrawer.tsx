@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import type { SupportAttachmentRef } from '@/lib/email/support-attachments';
 import { FieldSelect } from '@/components/email/ui/FieldSelect';
+import { SUPPORT_ACCEPT, supportFileProblem } from '@/lib/support/attachment-upload';
+import { uploadSupportFile } from '@/lib/support/upload-client';
 
 interface SupportTicket {
   id: string;
@@ -183,19 +185,8 @@ export function SupportTicketDrawer({
 
   if (!isOpen) return null;
 
-  const uploadSingleFile = async (ticketId: string, file: File): Promise<SupportAttachmentRef> => {
-    const fd = new FormData();
-    fd.append('file', file);
-    const res = await fetch(`/api/email/support/tickets/${encodeURIComponent(ticketId)}/upload`, {
-      method: 'POST',
-      body: fd,
-    });
-    const json = await res.json();
-    if (!res.ok || !json.success) {
-      throw new Error(json.error || `Failed uploading ${file.name}`);
-    }
-    return json.attachment;
-  };
+  const uploadSingleFile = (ticketId: string, file: File) =>
+    uploadSupportFile(`/api/email/support/tickets/${encodeURIComponent(ticketId)}/upload`, file);
 
   const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,11 +215,17 @@ export function SupportTicketDrawer({
       }
 
       const createdTicket: SupportTicket = json.ticket;
-      if (queuedFiles.length > 0) {
-        const uploaded: SupportAttachmentRef[] = [];
-        for (const f of queuedFiles.slice(0, 4)) {
+      // the ticket exists from here on: a file that fails must not send them back to the form to file it twice
+      const uploaded: SupportAttachmentRef[] = [];
+      let uploadProblem: string | null = null;
+      for (const f of queuedFiles.slice(0, 4)) {
+        try {
           uploaded.push(await uploadSingleFile(createdTicket.id, f));
+        } catch (err: any) {
+          uploadProblem = err?.message || `“${f.name}” could not be uploaded.`;
         }
+      }
+      if (uploaded.length > 0) {
         await fetch(`/api/email/support/tickets/${encodeURIComponent(createdTicket.id)}/messages`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -245,6 +242,8 @@ export function SupportTicketDrawer({
       setView('thread');
       await loadThread(createdTicket.id);
       await loadTickets();
+      // after the reloads, which clear the message
+      if (uploadProblem) setError(`Your ticket was sent, but a file was not attached. ${uploadProblem}`);
     } catch (err: any) {
       setError(err?.message || 'Unable to submit support ticket');
     } finally {
@@ -258,11 +257,10 @@ export function SupportTicketDrawer({
     try {
       setUploading(true);
       setError(null);
-      const next: SupportAttachmentRef[] = [];
       for (const f of files.slice(0, 4)) {
-        next.push(await uploadSingleFile(activeTicket.id, f));
+        const attachment = await uploadSingleFile(activeTicket.id, f);
+        setPendingAttachments((prev) => [...prev, attachment].slice(0, 6));
       }
-      setPendingAttachments((prev) => [...prev, ...next].slice(0, 6));
     } catch (err: any) {
       setError(err?.message || 'File upload failed');
     } finally {
@@ -486,8 +484,14 @@ export function SupportTicketDrawer({
                 ref={newFileInputRef}
                 type="file"
                 multiple
-                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
-                onChange={(e) => setQueuedFiles(Array.from(e.target.files || []).slice(0, 4))}
+                accept={SUPPORT_ACCEPT}
+                onChange={(e) => {
+                  // say what can't be attached before the ticket is sent, not after
+                  const chosen = Array.from(e.target.files || []).slice(0, 4);
+                  setError(chosen.map(supportFileProblem).find(Boolean) || null);
+                  setQueuedFiles(chosen.filter((f) => !supportFileProblem(f)));
+                  e.target.value = '';
+                }}
                 className="hidden"
               />
               <button
@@ -635,7 +639,7 @@ export function SupportTicketDrawer({
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+                  accept={SUPPORT_ACCEPT}
                   onChange={handleThreadFileSelect}
                   className="hidden"
                 />

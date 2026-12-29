@@ -570,6 +570,9 @@ function MetaStepDialog({ kind, c, done, onRecheck, onConfirm, onClose }: { kind
                             <li key={step}>{step}</li>
                         ))}
                     </ol>
+                    <p className="text-[12px] text-fg-3">
+                        Meta&apos;s page uses the Facebook account signed in to this browser, not your ScalePods login. If it says the content isn&apos;t available, sign in to Facebook as an admin of this business and open it again.
+                    </p>
                     {info.note && <p className="text-[12px] text-fg-3">{info.note}</p>}
                     {blocked && (
                         <Callout tone="amber" title="Your browser blocked the pop-up">

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Check, Copy, Loader2, Pause, Play, RotateCcw, Search } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import type { LeadTrace, TraceState } from '@/lib/email/admin/lead-trace';
 
 const STATE_STYLE: Record<TraceState, { label: string; cls: string }> = {
@@ -94,7 +95,7 @@ export function AdminLeadTracePanel({
   return (
     <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
       <div className="min-w-0">
-        <h2 className="text-xs font-semibold text-fg truncate">Trace a lead</h2>
+        <h2 className="text-xs font-semibold text-fg truncate">Trace a lead<InfoDot label="Trace a lead">Looks up one lead the customer asked about. Looking changes nothing; the retry buttons under a result do.</InfoDot></h2>
         <p className="text-[11px] text-fg-3">
           {wa
             ? "Type the lead's phone number the customer asked about, with the country code. You'll see where its message stands in each campaign and why."
