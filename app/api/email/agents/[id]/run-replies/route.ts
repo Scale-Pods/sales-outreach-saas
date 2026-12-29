@@ -123,6 +123,7 @@ export async function POST(
         detectedIntent: msg.detected_intent || null,
         inboundReceivedAt: msg.received_at || null,
         overrideAgent: agent as ReplyAgentRecord,
+        retryUnsent: msg.retry_unsent,
       });
     });
 

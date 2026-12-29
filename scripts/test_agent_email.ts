@@ -351,6 +351,48 @@ async function main() {
     table("messages").push({ id: "hand", workspace_id: WS, thread_key: "th-lead", direction: "outbound", received_at: new Date(Date.now() + 1000).toISOString() });
     check((await pick()).length === 0, "nor is one a person has answered");
 
+    /* ── a reply that was written and never went is written again ── */
+    const { agentReplyNote } = await import("../lib/email/agent-reply-note");
+    leadBase();
+    await writesIn();
+    table("ai_reply_drafts")[0].status = "cancelled";
+    table("ai_reply_drafts")[0].created_at = new Date().toISOString();
+    for (const run of table("ai_agent_runs")) run.created_at = new Date().toISOString();
+    check((await agentReplyNote(WS, "th-lead")) === "Autopilot’s reply was cancelled before it went. Run on Unhandled Replies writes it again.", `the conversation says its reply was cancelled (${await agentReplyNote(WS, "th-lead")})`);
+    picked = await pick();
+    const again = (over: Row = {}) =>
+        engine.executeReplyAgentForInbound({
+            workspaceId: WS, campaignId: null, campaignLeadId: null, leadId: picked[0].lead_id, prospectEmail: LEADMAIL,
+            threadKey: "th-lead", messageKey: picked[0].id, subject: "Pricing", inboundBody: picked[0].body_text,
+            inboundReceivedAt: picked[0].received_at, overrideAgent: table("workspace_agents")[0] as any, ...over,
+        });
+    check(picked[0]?.retry_unsent === true && (await again()).skippedDuplicate === true && !scheduled().length, "without the retry mark it counts as already handled, as it did before");
+    const redo = await again({ retryUnsent: picked[0].retry_unsent });
+    check(redo.delivery === "later" && scheduled().length === 1, `Run on Unhandled Replies writes it again and queues it (${redo.outcome} ${redo.delivery} ${redo.heldBecause ?? redo.blockedReason ?? ""})`);
+    check((await pick()).length === 0, "and a second press doesn't write it twice");
+    scheduled()[0].created_at = new Date().toISOString();
+    check(/queued/.test((await agentReplyNote(WS, "th-lead")) || ""), "a queued reply says it is on its way");
+    scheduled()[0].status = "pending";
+    table("ai_agent_runs").push({ workspace_id: WS, agent_id: "agent-a", thread_key: "th-lead", outcome: "drafted", summary: "Downgraded autopilot -> review (exceeded_agent_max_reply_age:24h) for x", created_at: new Date(Date.now() + 500).toISOString() });
+    check(/more than 24 hours old/.test((await agentReplyNote(WS, "th-lead")) || ""), "a held draft says why");
+    table("workspace_agents")[0].mode = "review";
+    check((await agentReplyNote(WS, "th-lead")) === null, "a review agent's draft needs no note");
+    table("workspace_agents")[0].mode = "autopilot";
+    table("messages").push({ id: "hand", workspace_id: WS, thread_key: "th-lead", direction: "outbound", received_at: new Date(Date.now() + 1000).toISOString() });
+    check((await agentReplyNote(WS, "th-lead")) === null, "nor does an answered conversation");
+
+    /* ── the age limit covers the "we got your message" email too ── */
+    setup();
+    await arrives("\n\nSent from my iPhone", { inboundReceivedAt: new Date(Date.now() - 13 * 86_400_000).toISOString() });
+    check(!holding.length && message().ai_triage_reason === "no_text_to_read", `a 13 day old email with nothing typed gets no holding email (${holding.length})`);
+    setup();
+    await arrives("\n\nSent from my iPhone");
+    check(holding.length === 1, `a fresh one still does (${holding.length})`);
+    setup();
+    fake.fail.model = 500;
+    await arrives("How much does a seat cost?", { inboundReceivedAt: new Date(Date.now() - 48 * 3_600_000).toISOString() });
+    check(!holding.length, "nor does an old email the AI could not answer");
+
     /* ── Test your agent: the same decisions, nothing changed ── */
     const cases: [string, string, Row?][] = [
         ["How much does a seat cost?", "later"],
