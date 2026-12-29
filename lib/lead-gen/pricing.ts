@@ -1,4 +1,4 @@
-import { creditsPerLead, type LeadProvider } from '@/lib/credits/pricing';
+import { creditsPerLead, creditsPerUnit, type LeadProvider } from '@/lib/credits/pricing';
 import type { LeadGenProviderId, RevealMode } from '@/lib/lead-gen/types';
 
 export interface ProviderPricingConfig {
@@ -202,7 +202,7 @@ export function estimateAppCreditsPerLead(
 
 /**
  * Pre-run estimate for a waterfall search in **app credits** (matching `leadRevealCredits`).
- * Search page fees (e.g. Prospeo /search-person) are not charged to the workspace and are excluded.
+ * Search fees (see maxSearchFeeCredits) come on top and are not included here.
  */
 export function estimateRunCredits(
   providers: LeadGenProviderId[],
@@ -309,4 +309,51 @@ export function providerSearchFees(
     }
   }
   return fees;
+}
+
+/**
+ * Whether a search at a provider with no free preview costs the workspace credits. Those
+ * providers bill ScalePods for every page of people, whether or not a contact is revealed.
+ */
+export const CHARGE_SEARCH_FEES = true;
+
+export type SearchFeeProvider = 'forager' | 'prospeo';
+export const SEARCH_FEE_PEOPLE: Record<SearchFeeProvider, number> = {
+  forager: FORAGER_PAGE_SIZE,
+  prospeo: PROSPEO_PAGE_SIZE,
+};
+
+export function isSearchFeeProvider(id: string): id is SearchFeeProvider {
+  return id === 'forager' || id === 'prospeo';
+}
+
+/** Workspace credits for one page of people from this provider. 0 when its search is free. */
+export function searchFeeCredits(provider: string, rates?: Partial<Record<SearchFeeProvider, number>>): number {
+  if (!CHARGE_SEARCH_FEES || !isSearchFeeProvider(provider)) return 0;
+  const override = rates?.[provider];
+  return typeof override === 'number' && Number.isFinite(override) ? override : creditsPerUnit(`search_${provider}`);
+}
+
+/** The most the search itself can cost for this many people, over all the providers turned on. */
+export function maxSearchFeeCredits(
+  providers: string[],
+  mode: RevealMode,
+  count: number,
+  rates?: Partial<Record<SearchFeeProvider, number>>
+): number {
+  const total = providerSearchFees(providers as LeadGenProviderId[], mode, count).reduce(
+    (sum, f) => sum + f.maxProviderCredits * searchFeeCredits(f.provider, rates),
+    0
+  );
+  return round2(total);
+}
+
+/** What the searches a run actually made cost the workspace. */
+export function searchFeeForRuns(
+  runs: Array<{ provider_id: string; billable_searches?: number | null }>,
+  rates?: Partial<Record<SearchFeeProvider, number>>
+): number {
+  return round2(
+    runs.reduce((sum, r) => sum + Math.max(0, Number(r.billable_searches || 0)) * searchFeeCredits(r.provider_id, rates), 0)
+  );
 }
