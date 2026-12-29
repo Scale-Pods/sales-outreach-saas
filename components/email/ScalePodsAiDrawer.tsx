@@ -56,6 +56,7 @@ import type {
   StreamStepItem,
 } from '@/components/ai/types';
 import { CreditCoin } from '@/components/platform/credit-coin';
+import { ATTACHMENT_TYPES_LABEL } from '@/lib/ai/attachment-types';
 
 interface ScalePodsAiDrawerProps {
   isOpen: boolean;
@@ -73,6 +74,7 @@ const MAX_WIDTH = 780;
 
 const MODEL_OPTIONS = [
   { value: 'auto', label: 'Auto' },
+  { value: 'gpt-6.1-terra', label: 'gpt-6.1-terra' },
   { value: 'claude-haiku-5-5', label: 'claude-haiku-5-5' },
   { value: 'gpt-6-luna', label: 'gpt-6-luna' },
 ];
@@ -379,11 +381,12 @@ export function ScalePodsAiDrawer({
       formData.append('file', file);
       if (activeSessionId) formData.append('sessionId', activeSessionId);
 
+      if (file.size > 4 * 1024 * 1024) throw new Error(`${file.name} is over the 4 MB limit.`);
       const res = await fetch('/api/email/ai-agent/upload', {
         method: 'POST',
         body: formData,
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         throw new Error(data.error || `Failed uploading ${file.name}`);
       }
@@ -623,6 +626,8 @@ export function ScalePodsAiDrawer({
                 });
               } else if (ev.type === 'token' && typeof ev.delta === 'string') {
                 setStreamingText((prev) => prev + ev.delta);
+              } else if (ev.type === 'reset') {
+                setStreamingText('');
               } else if (ev.type === 'sources' && Array.isArray(ev.sources)) {
                 liveSources = ev.sources;
               } else if (ev.type === 'nav' && ev.route && ev.label) {
@@ -1144,9 +1149,12 @@ export function ScalePodsAiDrawer({
             if (dragCounterRef.current === 0) setIsDraggingFile(false);
           }}
           onDrop={async (e) => {
+            // a drop on the message box was already taken by it
+            const taken = e.isDefaultPrevented();
             e.preventDefault();
             dragCounterRef.current = 0;
             setIsDraggingFile(false);
+            if (taken) return;
             const files = Array.from(e.dataTransfer.files || []);
             for (const f of files) await uploadSingleFile(f);
           }}
@@ -1164,7 +1172,7 @@ export function ScalePodsAiDrawer({
                 <UploadCloud className="w-5 h-5" />
               </div>
               <p className="text-sm font-medium text-fg">Drop image or document to attach</p>
-              <p className="text-xs text-fg-3">PNG, JPG, WEBP, TXT, MD, CSV supported</p>
+              <p className="text-xs text-fg-3">{ATTACHMENT_TYPES_LABEL}, up to 4 MB</p>
             </div>
           )}
 
@@ -1225,7 +1233,7 @@ export function ScalePodsAiDrawer({
               <Select value={selectedModel} onValueChange={setSelectedModel}>
                 <SelectTrigger
                   aria-label="Select AI model"
-                  title="Auto routes simple help to Haiku (free/fast) and deep campaign strategy to Luna 6"
+                  title="Auto uses gpt-6-luna for quick questions and gpt-6.1-terra for screenshots, files and troubleshooting"
                   className="h-7 w-[92px] sm:w-[112px] px-2 rounded-lg bg-surface-2 border-line text-[11px] text-fg-2 font-mono"
                 >
                   <SelectValue placeholder="Auto" />
@@ -1523,14 +1531,23 @@ export function ScalePodsAiDrawer({
                     )}
 
                     {streamingText ? (
-                      <div className="text-[14px] text-fg leading-[1.6]">
+                      <div className="text-[14px] text-fg leading-[1.6]" aria-live="polite">
                         <SafeAiMarkdown content={streamingText} onNavigateInternal={navigateInApp} />
                         <span className="inline-block w-1.5 h-4 align-middle ml-0.5 rounded-sm bg-brand animate-pulse" />
                       </div>
                     ) : (
                       <div className="inline-flex items-center gap-2 text-[12.5px] text-fg-3 py-1">
-                        <Loader2 className="w-3.5 h-3.5 text-brand animate-spin" />
-                        <span>Thinking…</span>
+                        {/* typing dots until the first words arrive */}
+                        <span className="inline-flex items-center gap-1" aria-hidden="true">
+                          {[0, 150, 300].map((delay) => (
+                            <span
+                              key={delay}
+                              className="w-1.5 h-1.5 rounded-full bg-brand animate-bounce motion-reduce:animate-none"
+                              style={{ animationDelay: `${delay}ms` }}
+                            />
+                          ))}
+                        </span>
+                        <span role="status">{streamSteps.length > 0 ? 'Checking…' : 'Typing…'}</span>
                         {thinkingElapsedMs >= 500 && (
                           <span className="font-mono text-[11px] tabular-nums text-fg-4">
                             {(thinkingElapsedMs / 1000).toFixed(1)}s

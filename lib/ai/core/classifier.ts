@@ -8,12 +8,16 @@
  *    campaign/inbox mutations, or outbound copy/sequence generation.
  */
 
+import { describesProblem } from './models';
+
 export type ClassifiedIntentTier = 'free_chat' | 'metered_agent';
 
 export interface IntentClassificationInput {
   message: string;
   attachments?: Array<{ kind?: string }>;
   confirmMetered?: boolean;
+  /** the turn before read the workspace's own data */
+  followsLiveCheck?: boolean;
 }
 
 export interface IntentClassificationResult {
@@ -98,6 +102,23 @@ export function classifyIntentTier(input: IntentClassificationInput): IntentClas
       tier: 'free_chat',
       reason: 'product_howto_or_navigation',
       confidence: 0.95,
+    };
+  }
+
+  // "why didn't they get a reply?" needs their own settings and chats, not a general guide
+  if (describesProblem(msg)) {
+    return {
+      tier: 'metered_agent',
+      reason: 'problem_report',
+      confidence: 0.9,
+    };
+  }
+
+  if (input.followsLiveCheck) {
+    return {
+      tier: 'metered_agent',
+      reason: 'follow_up_to_live_check',
+      confidence: 0.8,
     };
   }
 
