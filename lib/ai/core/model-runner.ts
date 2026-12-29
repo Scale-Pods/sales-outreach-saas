@@ -12,7 +12,7 @@ import {
 } from '@/lib/email/ai-model-router';
 import { isWorkspaceOverAiBudget } from '@/lib/email/ai-budget';
 import { recordLlm } from '@/lib/platform/llm-usage';
-import { ASSISTANT_MODELS, type AssistantSelection } from './models';
+import type { AssistantSelection } from './models';
 import { callOpenAiResponses, type ProviderItems } from './openai-responses';
 
 export type AssistantTurnResult = Omit<RoutedTurnResult, 'modelUsed'> & { modelUsed: string };
@@ -51,49 +51,41 @@ export const runAssistantModelStep: ModelRunnerFn = async (input) => {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
 
   if (selection.provider === 'openai' && apiKey && !(await isWorkspaceOverAiBudget(workspaceId))) {
-    const models = selection.model === ASSISTANT_MODELS.fast ? [selection.model] : [selection.model, ASSISTANT_MODELS.fast];
-    for (const model of models) {
-      let streamed = false;
-      try {
-        const turn = await callOpenAiResponses({
-          apiKey,
-          model,
-          effort: model === selection.model ? selection.effort : 'low',
-          messages,
-          tools,
-          itemsFor: (calls) => providerItems.get(calls),
-          onDelta: (d) => {
-            streamed = true;
-            input.onDelta?.(d);
-          },
-          signal,
-        });
-        if (turn.toolCalls.length) providerItems.set(turn.toolCalls, { model, items: turn.items });
-        const cached = turn.usage.cachedInput || 0;
-        await recordLlm({
-          feature: 'assistant.chat',
-          workspaceId,
-          provider: 'openai',
-          model,
-          input: Math.max(0, turn.usage.prompt - cached),
-          cached,
-          output: turn.usage.completion,
-        });
-        return {
-          text: turn.text,
-          toolCalls: turn.toolCalls,
-          modelUsed: model,
-          provider: 'openai',
-          fallbackUsed: model !== selection.model,
-          usage: turn.usage,
-        };
-      } catch (err: any) {
-        if (signal?.aborted) throw err;
-        if (streamed) input.onReset?.();
-        console.warn(`[ai/model-runner] ${model} failed: ${String(err?.message || '').slice(0, 200)}`);
-      }
+    const model = selection.model;
+    let streamed = false;
+    try {
+      const turn = await callOpenAiResponses({
+        apiKey,
+        model,
+        effort: selection.effort,
+        messages,
+        tools,
+        itemsFor: (calls) => providerItems.get(calls),
+        onDelta: (d) => {
+          streamed = true;
+          input.onDelta?.(d);
+        },
+        signal,
+      });
+      if (turn.toolCalls.length) providerItems.set(turn.toolCalls, { model, items: turn.items });
+      const cached = turn.usage.cachedInput || 0;
+      await recordLlm({
+        feature: 'assistant.chat',
+        workspaceId,
+        provider: 'openai',
+        model,
+        input: Math.max(0, turn.usage.prompt - cached),
+        cached,
+        output: turn.usage.completion,
+      });
+      return { text: turn.text, toolCalls: turn.toolCalls, modelUsed: model, provider: 'openai', fallbackUsed: false, usage: turn.usage };
+    } catch (err: any) {
+      if (signal?.aborted) throw err;
+      if (streamed) input.onReset?.();
+      console.warn(`[ai/model-runner] ${model} failed: ${String(err?.message || '').slice(0, 200)}`);
     }
   }
 
-  return runRoutedAgentTurn({ selection: fallbackSelection(selection), messages, tools, signal, workspaceId });
+  // Claude's thinking counts toward the answer limit, so it gets the same room as the OpenAI turn
+  return runRoutedAgentTurn({ selection: fallbackSelection(selection), messages, tools, signal, workspaceId, maxTokens: 8192 });
 };

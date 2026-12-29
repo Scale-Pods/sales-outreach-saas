@@ -56,16 +56,6 @@ export const MODEL_PRICING_USD_PER_1M: Record<string, ModelPricingEntry> = {
     output: 0.5,
     imagePerUnitUsd: 0.002,
   },
-  // OpenAI list price, checked 29 Dec 2026: $1 in / $0.05 cached / $5 out per 1M; over 272K input, 2x.
-  // Image tokens are inside the input tokens, so there is no extra charge per image.
-  'gpt-6.1-terra': {
-    input: 1,
-    cachedInput: 0.05,
-    output: 5,
-    longPromptThreshold: 272_000,
-    longPromptMultiplier: 2,
-    imagePerUnitUsd: 0,
-  },
   'gpt-6-sol': {
     input: 1.25,
     cachedInput: 0.3125,

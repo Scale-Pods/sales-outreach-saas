@@ -641,13 +641,20 @@ export async function runUnifiedAiTurn(input: UnifiedAiTurnInput): Promise<Unifi
       throw new Error('Request aborted by client');
     }
 
-    const { content, nextSteps } = parseStructuredFinalResponse(
+    const parsed = parseStructuredFinalResponse(
       finalRawText,
       activeTier,
       pendingActions.length > 0,
       /^\/dashboard\/voice/.test(String(input.pageContext?.pathname || '')) || /\b(vapi|twilio|voice|calls?|calling|agent)\b/i.test(input.message),
       String(input.pageContext?.pathname || '')
     );
+    const { nextSteps } = parsed;
+    // a declined or cut-off answer would otherwise show as an empty bubble
+    const content =
+      parsed.content ||
+      (pendingActions.length > 0
+        ? 'I have prepared the card for you to check.'
+        : "I couldn't write an answer to that. Please ask again, or word it another way.");
 
     const sources = Array.from(sourcesMap.values());
     if (sources.length > 0) {

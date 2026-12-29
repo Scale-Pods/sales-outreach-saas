@@ -122,17 +122,24 @@ const ago = (minutes) => new Date(NOW.getTime() - minutes * 60000).toISOString()
   ok('problem reports and their follow-ups read the workspace; how-tos and thanks stay free');
 
   delete process.env.ANTHROPIC_API_KEY;
-  assert.equal(selectAssistantModel({ message: 'hi', free: true, preferred: 'gpt-6.1-terra' }).model, 'gpt-6-luna');
-  assert.equal(selectAssistantModel({ message: 'what is this', attachments: [{ kind: 'image' }] }).model, 'gpt-6.1-terra');
-  assert.equal(selectAssistantModel({ message: 'read this', attachments: [{ kind: 'document' }] }).model, 'gpt-6.1-terra');
-  assert.equal(selectAssistantModel({ message: 'why did they get no reply' }).model, 'gpt-6.1-terra');
-  assert.equal(selectAssistantModel({ message: 'list my campaigns' }).model, 'gpt-6-luna');
-  assert.equal(selectAssistantModel({ message: 'why is it stuck', preferred: 'gpt-6-luna' }).model, 'gpt-6-luna');
+  const pick = (p) => { const s = selectAssistantModel(p); return `${s.model}/${s.effort}`; };
+  assert.equal(pick({ message: 'why is it stuck', free: true }), 'gpt-6-luna/none');
+  assert.equal(pick({ message: 'what is this', attachments: [{ kind: 'image' }] }), 'gpt-6-luna/low');
+  assert.equal(pick({ message: 'read this', attachments: [{ kind: 'document' }] }), 'gpt-6-luna/low');
+  assert.equal(pick({ message: 'why did they get no reply' }), 'gpt-6-luna/low');
+  assert.equal(pick({ message: 'and Ravi?', followUp: true }), 'gpt-6-luna/low');
+  assert.equal(pick({ message: 'list my campaigns' }), 'gpt-6-luna/none');
+  assert.equal(pick({ message: 'why is it stuck', preferred: 'gpt-6-luna' }), 'gpt-6-luna/low');
+  // a picker value that no longer exists behaves as Auto; without a key Claude is never chosen
+  assert.equal(pick({ message: 'list my campaigns', preferred: 'gpt-6.1-terra' }), 'gpt-6-luna/none');
+  assert.equal(pick({ message: 'x', preferred: 'claude-haiku-5-5' }), 'gpt-6-luna/none');
+  assert.equal(pick({ message: 'write a follow up sequence' }), 'gpt-6-luna/none');
   process.env.ANTHROPIC_API_KEY = 'test';
-  assert.equal(selectAssistantModel({ message: 'x', preferred: 'claude-haiku-5-5' }).model, 'claude-haiku-5-5');
-  assert.equal(selectAssistantModel({ message: 'x', preferred: 'claude-haiku-5-5', attachments: [{ kind: 'image' }] }).model, 'gpt-6.1-terra');
+  assert.equal(pick({ message: 'x', preferred: 'claude-haiku-5-5' }), 'claude-haiku-5-5/low');
+  assert.equal(pick({ message: 'x', preferred: 'claude-haiku-5-5', attachments: [{ kind: 'image' }] }), 'claude-haiku-5-5/low');
+  assert.equal(pick({ message: 'write a follow up sequence' }), 'claude-haiku-5-5/low');
   delete process.env.ANTHROPIC_API_KEY;
-  ok('screenshots, files and troubleshooting go to gpt-6.1-terra; the picker is honoured');
+  ok('every turn goes to gpt-6-luna or claude-haiku-5-5; screenshots and troubleshooting get thinking');
 
   const { createAnswerStream, splitAnswer } = load('lib/ai/core/answer-stream.ts');
   let out = '';
@@ -202,7 +209,8 @@ const ago = (minutes) => new Date(NOW.getTime() - minutes * 60000).toISOString()
   global.fetch = realFetch;
   assert.equal(sent.length, 2);
   assert.ok(sent[0].url.endsWith('/v1/responses'));
-  assert.equal(sent[0].body.model, 'gpt-6.1-terra');
+  assert.equal(sent[0].body.model, 'gpt-6-luna');
+  assert.equal(sent[0].body.reasoning.effort, 'low');
   assert.equal(sent[0].body.store, false);
   const userInput = sent[0].body.input.at(-1);
   assert.equal(userInput.content[1].type, 'input_image');
@@ -213,26 +221,53 @@ const ago = (minutes) => new Date(NOW.getTime() - minutes * 60000).toISOString()
   assert.equal(events.filter((e) => e.type === 'token').map((e) => e.delta).join(''), 'No rule matched.\n');
   assert.equal(turn.content, 'No rule matched.');
   assert.deepEqual(turn.suggestedNextSteps.slice(0, 1), ['Add a rule']);
-  assert.equal(turn.modelUsed, 'gpt-6.1-terra');
+  assert.equal(turn.modelUsed, 'gpt-6-luna');
   // cached tokens are priced once
   assert.equal(settled.at(-1).inputTokens, 260);
   assert.equal(settled.at(-1).cachedTokens, 40);
-  ok('a screenshot question reaches gpt-6.1-terra with the picture, checks the chat and streams the cause');
+  ok('a screenshot question reaches gpt-6-luna with the picture, checks the chat and streams the cause');
 
-  // if the new model fails, the next one still answers
+  // if the streamed call fails, the same model answers on the older endpoint, picture included
   const tried = [];
   global.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
-    tried.push(body.model);
-    if (body.model === 'gpt-6.1-terra') return new Response('model_not_found', { status: 404 });
-    return sse([{ type: 'response.completed', response: { output: [{ type: 'message', content: [{ type: 'output_text', text: 'Fine.' }] }], usage: {} } }]);
+    tried.push({ url, body });
+    if (url.endsWith('/v1/responses')) return new Response('bad request', { status: 400 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'Fine.' } }], usage: {} }), { status: 200 });
   };
   const { runAssistantModelStep } = load('lib/ai/core/model-runner.ts');
-  const step = await runAssistantModelStep({ selection: { provider: 'openai', model: 'gpt-6.1-terra', effort: 'low', reason: 't' }, messages: [{ role: 'user', content: 'hi' }], tools: [], workspaceId: WS });
+  const picture = [{ role: 'user', content: 'what is this', images: [{ mime_type: 'image/png', signed_url: 'data:image/png;base64,AAAA' }] }];
+  const step = await runAssistantModelStep({ selection: { provider: 'openai', model: 'gpt-6-luna', effort: 'low', reason: 't' }, messages: picture, tools: [], workspaceId: WS });
+  assert.deepEqual(tried.map((t) => [t.url.split('/v1/')[1], t.body.model]), [['responses', 'gpt-6-luna'], ['chat/completions', 'gpt-6-luna']]);
+  assert.equal(tried[1].body.reasoning_effort, 'none');
+  assert.equal(tried[1].body.messages[0].content[1].type, 'image_url');
+  assert.equal(step.text, 'Fine.');
+  ok('if the streamed call fails, gpt-6-luna still answers');
+
+  // Claude Haiku: the picture goes inline, thinking blocks are left out of the answer
+  tried.length = 0;
+  process.env.ANTHROPIC_API_KEY = 'test';
+  global.fetch = async (url, init) => {
+    tried.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: 'A dashboard.' }], usage: {} }), { status: 200 });
+  };
+  const claude = await runAssistantModelStep({ selection: { provider: 'anthropic', model: 'claude-haiku-5-5', effort: 'low', reason: 'picked' }, messages: picture, tools: [], workspaceId: WS });
+  delete process.env.ANTHROPIC_API_KEY;
+  assert.equal(tried[0].body.model, 'claude-haiku-5-5');
+  assert.equal(tried[0].body.max_tokens, 8192);
+  assert.equal(tried[0].body.messages[0].content[1].source.type, 'base64');
+  assert.ok(!('temperature' in tried[0].body));
+  assert.equal(claude.text, 'A dashboard.');
+  ok('claude-haiku-5-5 reads a screenshot and answers');
+
+  // an answer with no words still says something
+  global.fetch = async () => sse([{ type: 'response.completed', response: { output: [], usage: {} } }]);
+  const said = [];
+  const empty = await runUnifiedAiTurn({ workspaceId: WS, userId: 'u', userRole: 'owner', message: 'hello', onEvent: (e) => said.push(e) });
   global.fetch = realFetch;
-  assert.deepEqual(tried, ['gpt-6.1-terra', 'gpt-6-luna']);
-  assert.equal(step.modelUsed, 'gpt-6-luna');
-  ok('a model that is unavailable falls back to gpt-6-luna');
+  assert.match(empty.content, /couldn't write an answer/);
+  assert.equal(said.filter((e) => e.type === 'token').map((e) => e.delta).join(''), empty.content);
+  ok('an empty model answer is never shown as an empty bubble');
 
   // ---- common WhatsApp problems ----
   const { diagnoseWhatsAppChat, diagnoseEmailReplies, checkWorkspaceSetup } = load('lib/ai/channel-tools/diagnose.ts');
@@ -308,6 +343,97 @@ const ago = (minutes) => new Date(NOW.getTime() - minutes * 60000).toISOString()
   assert.equal(setup.whatsapp.ai_replies.set_up, true);
   assert.equal(writes.length, 0, 'troubleshooting never writes');
   ok('workspace check reports paused campaigns and writes nothing');
+
+  // ---- the two routes, end to end: attach files, ask, follow up, and a provider outage ----
+  const stored = new Map();
+  const rows = { ai_agent_sessions: [], ai_agent_uploads: [], ai_agent_messages: [], workspace_ai_settings: [], workspace_ai_memory: [] };
+  let tick = 0;
+  const from = (table) => {
+    const q = { op: 'select', filters: [], sort: null, take: 1000, one: false, payload: null };
+    const run = () => {
+      const all = (rows[table] ||= []);
+      if (q.op === 'insert') {
+        const row = { id: `${table}-${++tick}`, created_at: new Date(NOW.getTime() + tick * 1000).toISOString(), ...q.payload };
+        all.push(row);
+        return { data: q.one ? row : [row], error: null };
+      }
+      let found = all.filter((r) => q.filters.every((f) => f(r)));
+      if (q.op === 'update') { found.forEach((r) => Object.assign(r, q.payload)); return { data: found, error: null }; }
+      if (q.sort) found = [...found].sort((a, b) => a.created_at.localeCompare(b.created_at) * (q.sort.ascending ? 1 : -1));
+      found = found.slice(0, q.take);
+      return { data: q.one ? found[0] || null : found, error: null };
+    };
+    const chain = {
+      select: () => chain,
+      insert: (p) => { q.op = 'insert'; q.payload = p; return chain; },
+      update: (p) => { q.op = 'update'; q.payload = p; return chain; },
+      eq: (k, v) => { q.filters.push((r) => r[k] === v); return chain; },
+      in: (k, v) => { q.filters.push((r) => v.includes(r[k])); return chain; },
+      order: (_k, o) => { q.sort = o; return chain; },
+      limit: (n) => { q.take = n; return chain; },
+      single: () => { q.one = true; return chain; },
+      maybeSingle: () => { q.one = true; return chain; },
+      then: (res, rej) => Promise.resolve(run()).then(res, rej),
+    };
+    return chain;
+  };
+  const bucket = {
+    upload: async (path, bytes) => { stored.set(path, Buffer.from(bytes)); return { error: null }; },
+    download: async (path) => ({ data: stored.has(path) ? new Blob([stored.get(path)]) : null, error: stored.has(path) ? null : { message: 'missing' } }),
+    createSignedUrl: async (path) => ({ data: { signedUrl: `signed:${path}` } }),
+    remove: async () => ({}),
+  };
+  const client = { from, storage: { from: () => bucket } };
+  mock('lib/email/supabase/admin.ts', { createAdminClient: () => client });
+  mock('lib/email/supabase/server.ts', { getSessionUser: async () => ({ supabase: client, user: { id: 'u' } }) });
+  mock('lib/email/workspace.ts', { getActiveWorkspace: async () => ({ id: WS }), getWorkspaceRole: async () => 'owner', handleWorkspaceError: () => null });
+  mock('lib/email/rate-limit.ts', { enforcePersistentRateLimit: async () => null });
+  mock('lib/email/security.ts', { safeApiError: () => new Response('{}', { status: 500 }) });
+  mock('lib/ai/business-profile.ts', { businessProfileFrom: () => ({}), profileForAssistant: () => null });
+  mock('lib/ai/plugins/index.ts', {});
+  const upload = load('app/api/email/ai-agent/upload/route.ts').POST;
+  const chat = load('app/api/email/ai/chat/route.ts').POST;
+
+  const send = async (name, type, bytes) => {
+    const form = new FormData();
+    form.append('file', new File([bytes], name, { type }));
+    return (await upload(new Request('http://test/upload', { method: 'POST', body: form }))).json();
+  };
+  const shot = await send('screen.png', 'image/png', Buffer.from('fake-picture'));
+  const doc = await send('offer.docx', '', zip('word/document.xml', '<w:p><w:r><w:t>Our price is 40</w:t></w:r></w:p>'));
+  assert.equal(shot.success && doc.success, true);
+  assert.equal(doc.upload.mime_type, 'text/plain');
+  assert.match((await send('a.zip', 'application/zip', Buffer.from('x'))).error, /can't be read/);
+
+  const ask = async (body) => {
+    const res = await chat(new Request('http://test/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stream: true, ...body }) }));
+    return (await res.text()).split('\n\n').filter(Boolean).map((l) => JSON.parse(l.slice(6)));
+  };
+  const seen = [];
+  const answer = (text) => sse([{ type: 'response.completed', response: { output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage: { input_tokens: 10, output_tokens: 5 } } }]);
+  global.fetch = async (url, init) => { seen.push(JSON.parse(init.body)); return answer('It is 40.'); };
+  let got = await ask({ message: 'why is this not sending?', attachmentIds: [shot.upload.id, doc.upload.id] });
+  let done = got.find((e) => e.type === 'done');
+  assert.equal(done.model_used, 'gpt-6-luna');
+  let content = seen.at(-1).input.at(-1).content;
+  assert.match(content[0].text, /Our price is 40/);
+  assert.equal(content[1].image_url, `data:image/png;base64,${Buffer.from('fake-picture').toString('base64')}`);
+  assert.deepEqual(rows.ai_agent_messages.map((m) => m.role), ['user', 'assistant']);
+
+  got = await ask({ message: 'and the price on it?', sessionId: done.sessionId });
+  assert.equal(got.find((e) => e.type === 'done').tier, 'metered_agent');
+  const earlier = seen.at(-1).input.find((i) => Array.isArray(i.content));
+  assert.match(earlier.content[0].text, /Our price is 40/);
+  assert.equal(earlier.content[1].type, 'input_image');
+  assert.equal(seen.at(-1).input.at(-1).content, 'and the price on it?');
+  ok('attached files and screenshots reach the model, and stay in view for a follow-up');
+
+  global.fetch = async () => new Response('{"error": {"message": "upstream words"}}', { status: 500 });
+  got = await ask({ message: 'why is this not sending?', sessionId: done.sessionId });
+  global.fetch = realFetch;
+  const errors = got.filter((e) => e.type === 'error');
+  assert.deepEqual(errors.map((e) => e.message), ['The assistant could not finish. Please try again.']);
+  ok('when the provider is down the sidebar gets one plain message');
 
   console.log(`\n${passed} checks passed`);
 })().catch((e) => { console.error(e); process.exit(1); });
