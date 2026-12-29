@@ -47,7 +47,7 @@ import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
 import { selectKnowledgeBase } from './kb-retrieval';
 import { HOLDING_MODEL, getEmailReplyPolicy, holdingBody, sendHoldingReply } from './reply-policy';
-import { asksSomething, isShortAck } from '@/lib/agents/reply-policy';
+import { asksSomething, isClosingAck, isShortAck } from '@/lib/agents/reply-policy';
 import {
   buildWritingSettingsPrompt,
   businessDaySendTime,
@@ -1432,10 +1432,11 @@ export async function executeReplyAgentForInbound(
   }
 
   // 3a. Low-information reply guard ("ok", "thanks", "k", lone emoji). "sure" after we asked something is
-  // their answer and "?" means they are waiting: those are written like any other message.
+  // their answer and "?" means they are waiting: those are written like any other message. A thank-you
+  // closes it either way, as on WhatsApp. Only their new words count, not the question quoted below them.
   const ourLast = (threadMsgs || []).find((m: any) => m.direction === 'outbound') as { body_text?: string | null } | undefined;
   const ourWords = input.lastOutboundTouch ? cleanMessageForPrompt(input.lastOutboundTouch.replace(/^Subject:.*\n/, ''), 4000) : cleanMessageForPrompt(ourLast?.body_text, 4000);
-  if (isLowInformationReply(input.inboundBody) && !asksSomething(input.inboundBody) && !asksSomething(ourWords)) {
+  if (isLowInformationReply(input.inboundBody) && isClosingAck(stripQuotedHistoryAndSignature(input.inboundBody).excerpt, ourWords)) {
     const lowInfoPolicy = agent.low_info_replies || 'review';
     if (lowInfoPolicy === 'skip') {
       await markMessage('needs_review', 'low_information_reply');
