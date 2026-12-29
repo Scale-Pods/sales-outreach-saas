@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { generateReplyDraft } from '@/lib/email/supabase-ai-copilot';
+import { agentReplyNote } from '@/lib/email/agent-reply-note';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
@@ -58,9 +59,24 @@ export async function GET(
       });
     }
 
+    // a draft written before the last reply went out is waiting for nobody
+    let stale = false;
+    if (draft) {
+      const { count } = await supabase
+        .from('messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('workspace_id', workspace.id)
+        .eq('thread_key', threadKey)
+        .eq('direction', 'outbound')
+        .gt('received_at', draft.created_at);
+      stale = Boolean(count);
+    }
+
     return NextResponse.json({
       success: true,
-      draft: draft || null,
+      draft: stale ? null : draft || null,
+      // why an autopilot reply didn't go by itself
+      agentNote: await agentReplyNote(workspace.id, threadKey).catch(() => null),
     });
   } catch (error: any) {
     return safeApiError(error, {

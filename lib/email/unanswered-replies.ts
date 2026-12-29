@@ -86,7 +86,7 @@ export async function pickUnansweredReplies(
       .gt('received_at', row.received_at);
     if (answered) continue;
 
-    targets.push({ ...row, leads: lead });
+    targets.push({ ...row, leads: lead, retry_unsent: neverSent(row.thread_key) });
     if (targets.length >= limit) break;
   }
   return targets;

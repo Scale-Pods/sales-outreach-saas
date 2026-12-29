@@ -631,6 +631,7 @@ export function SupabaseUniboxView({
   // the conversation whose AI draft card is opened out; it starts small so the mail stays in view
   const [openDraftFor, setOpenDraftFor] = useState<string | null>(null);
   const [isLoadingDraft, setIsLoadingDraft] = useState(false);
+  const [agentNote, setAgentNote] = useState<string | null>(null);
   const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
   const [isTriagingThread, setIsTriagingThread] = useState(false);
   const [isBatchTriaging, setIsBatchTriaging] = useState(false);
@@ -971,6 +972,7 @@ export function SupabaseUniboxView({
   const fetchAiDraft = useCallback(async (key: string) => {
     try {
       setIsLoadingDraft(true);
+      setAgentNote(null);
       const encoded = encodeURIComponent(key);
       const res = await fetch(`/api/email/unibox/threads/${encoded}/ai-draft`);
       const data = await res.json();
@@ -979,6 +981,7 @@ export function SupabaseUniboxView({
       } else {
         setPendingDraft(null);
       }
+      if (selectedThreadKeyRef.current === key) setAgentNote(data.agentNote || null);
     } catch (err) {
       console.error('Failed to load AI draft:', err);
       setPendingDraft(null);
@@ -997,6 +1000,7 @@ export function SupabaseUniboxView({
       setThreadContext(null);
       setThreadDetailError(null);
       setPendingDraft(null);
+      setAgentNote(null);
     }
   }, [selectedThreadKey, fetchThreadDetail, fetchAiDraft]);
 
@@ -3147,6 +3151,12 @@ export function SupabaseUniboxView({
                     }`}
                   >
                     <span>{replyNotification.message}</span>
+                  </div>
+                )}
+
+                {agentNote && (
+                  <div role="status" className="px-3 py-2 rounded-lg border border-transparent bg-warning/10 text-xs text-warning">
+                    {agentNote}
                   </div>
                 )}
 

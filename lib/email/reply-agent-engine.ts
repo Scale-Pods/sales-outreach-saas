@@ -59,6 +59,11 @@ import {
 /** How long to wait for the AI before giving up. */
 const AI_WAIT_MS = 45_000;
 
+/** How old a customer's email may be and still get something sent by itself. */
+function maxReplyAgeHours(agent: { max_reply_age_hours?: number | null } | null | undefined): number {
+  return Math.max(1, Number(agent?.max_reply_age_hours ?? process.env.REPLY_AUTOMATION_MAX_AGE_HOURS ?? 24) || 24);
+}
+
 export interface ReplyAgentRecord {
   id: string;
   workspace_id: string;
@@ -150,6 +155,8 @@ export interface ReplyAgentInboundInput {
    * saved, logged, suppressed or alerted. The conversation comes from `testThread`, not the database.
    */
   dryRun?: boolean;
+  /** "Run on Unhandled Replies", for a conversation whose earlier reply was written and never went. */
+  retryUnsent?: boolean;
   /** Oldest first, ending with the customer's message being answered. Only with dryRun. */
   testThread?: { direction: 'inbound' | 'outbound'; body_text: string }[];
 }
@@ -763,6 +770,13 @@ export async function executeReplyAgentForInbound(
     if (!isWaitingPerson(input, triage)) return;
     // the agent's business-days rule covers this email too
     if (agent.business_days_only && !isBusinessDay(new Date(), await resolveAgentBusinessTimezone(admin, agent, input.campaignId))) return;
+    // and so does its age limit: an old email picked up now is not told "we got your message"
+    const inboundAt = input.inboundReceivedAt ? new Date(input.inboundReceivedAt).getTime() : NaN;
+    if (Number.isFinite(inboundAt)) {
+      const businessDaysOnly = Boolean(agent.business_days_only);
+      const timeZone = businessDaysOnly ? await resolveAgentBusinessTimezone(admin, agent, input.campaignId) : 'UTC';
+      if (replyAgeMs(inboundAt, Date.now(), { businessDaysOnly, timeZone }) > maxReplyAgeHours(agent) * 3_600_000) return;
+    }
     const text = holdingBody(greeting, policy.holdingMessage, signOff);
     if (dry) {
       held = text;
@@ -786,7 +800,7 @@ export async function executeReplyAgentForInbound(
   const withHolding = (result: ReplyAgentExecutionResult): ReplyAgentExecutionResult => (held ? { ...result, holding: held } : result);
 
   // 0. Strict per-message deduplication before spending any AI tokens
-  if (inboundMsgKey && !dry) {
+  if (inboundMsgKey && !dry && !input.retryUnsent) {
     const { data: existingRun } = await admin
       .from('ai_agent_runs')
       .select('id, outcome')
@@ -1429,13 +1443,13 @@ export async function executeReplyAgentForInbound(
       inboundMessageId: inboundMsgKey || null,
       outcome: 'skipped_negative',
       tokensUsed: classifierTokens,
-      summary: 'No text to read (attachment or picture only): left for a person',
+      summary: 'No text to read (nothing typed: a forward, attachment or picture): left for a person',
     });
     const escalated = await alert({
       agent,
       input,
       dedupKeyOverride: `agent-esc-empty:${agent.id}:${inboundMsgKey || input.threadKey}`,
-      reason: 'They sent something with no text, like an attachment or a picture',
+      reason: 'They typed nothing: a forwarded email, an attachment or a picture',
       aiActionSummary: 'Nothing was drafted or sent',
     });
     await tellThem(triage, greeting, signOff, threadLatestAtStart);
@@ -1703,10 +1717,7 @@ ${promptInbound}
   // 4. Review vs. Autopilot Execution (Calibrated Confidence Safety Gate >= 0.80)
   const combinedTokens = classifierTokens + totalTokens;
   const legacyIntent = mapTriageIntentToLegacyIntent(triage.crm_intent);
-  const agentMaxAgeHours = Math.max(
-    1,
-    Number(agent.max_reply_age_hours ?? process.env.REPLY_AUTOMATION_MAX_AGE_HOURS ?? 24) || 24
-  );
+  const agentMaxAgeHours = maxReplyAgeHours(agent);
   const businessDaysOnly = agent.mode === 'autopilot' && Boolean(agent.business_days_only);
   const businessTz = businessDaysOnly
     ? await resolveAgentBusinessTimezone(admin, agent, input.campaignId)
@@ -2089,19 +2100,16 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
         continue;
       }
     }
-    const maxReplyAgeHours = Math.max(
-      1,
-      Number((agentRow as any)?.max_reply_age_hours ?? process.env.REPLY_AUTOMATION_MAX_AGE_HOURS ?? 24) || 24
-    );
+    const ageLimitHours = maxReplyAgeHours(agentRow as any);
     const latestInboundMs = latestInbound?.received_at
       ? new Date(latestInbound.received_at).getTime()
       : NaN;
     if (
       Number.isFinite(latestInboundMs) &&
       replyAgeMs(latestInboundMs, Date.now(), { businessDaysOnly: agentBusinessDays, timeZone: dispatchTz }) >
-        maxReplyAgeHours * 3_600_000
+        ageLimitHours * 3_600_000
     ) {
-      await stop('cancelled', `their email is older than ${maxReplyAgeHours} hours`);
+      await stop('cancelled', `their email is older than ${ageLimitHours} hours`);
       continue;
     }
 
