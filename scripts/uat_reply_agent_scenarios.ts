@@ -856,7 +856,7 @@ async function main() {
       body: 'ok',
       checkPass: ({ outcome, draft }) =>
         outcome === 'drafted' &&
-        draft.includes('Happy to help. Would a short intro call be useful?') &&
+        draft.includes('Sounds good. Just reply here if anything else comes up.') &&
         !draft.includes('cal.com'),
     });
     await runScenario({

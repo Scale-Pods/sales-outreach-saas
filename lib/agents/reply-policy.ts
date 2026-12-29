@@ -13,15 +13,24 @@ export const HOLDING_MAX_CHARS = 500;
 export const holdingText = (saved: unknown): string => (typeof saved === "string" ? saved.trim().slice(0, HOLDING_MAX_CHARS) : DEFAULT_HOLDING_MESSAGE);
 
 // chat-style acknowledgements the email check doesn't cover, like "ok thanks" or "great, thank you!"
-const ACK = "(?:ok(?:ay)?|k|thanks|thank\\s+you|thx|ty|great|cool|noted|sure|perfect|nice|done)";
-const SHORT_ACKS = new RegExp(`^${ACK}(?:[\\s,.!]+${ACK})*[\\s.!]*$`, "i");
+const ACK =
+    "(?:ok(?:ay)?|k|(?:thanks|thank\\s+you)(?:\\s+(?:a\\s+lot|so\\s+much|very\\s+much))?|thx|ty|great|cool|noted|sure|perfect|nice|done|awesome|got\\s+it|sounds\\s+good|will\\s+do|appreciate(?:d|\\s+it)|much\\s+appreciated)";
+// emoji around the words don't change what they say
+const GAP = "[\\s,.!\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\uFE0F]";
+const SHORT_ACKS = new RegExp(`^${ACK}(?:${GAP}+${ACK})*${GAP}*$`, "iu");
+// their name on its own line under a "Thanks,"
+const SIGNED = /[,!.]?[ \t]*\n\s*\p{Lu}[\p{L}.'-]*(?:[ \t]+\p{Lu}[\p{L}.'-]*){0,2}\s*$/u;
 
-export const isShortAck = (text: string) => isLowInformationReply(text) || SHORT_ACKS.test(String(text || "").trim());
+const THANKS = /\b(?:thanks|thank\s+you|thx|ty)\b/i;
+
+export const isShortAck = (text: string) => {
+    const words = String(text || "").trim();
+    const unsigned = words.replace(SIGNED, "");
+    return isLowInformationReply(words) || SHORT_ACKS.test(words) || (unsigned !== words && THANKS.test(unsigned) && SHORT_ACKS.test(unsigned));
+};
 
 /** A question mark in the words themselves; the ones inside web addresses don't count. */
 export const asksSomething = (text: string | null | undefined) => /[?？؟]/.test(String(text || "").replace(/\bhttps?:\/\/\S+/g, ""));
-
-const THANKS = /\b(?:thanks|thank\s+you|thx|ty)\b/i;
 
 /**
  * "ok", "thanks" or a thumbs-up that closes a conversation. "sure" after we asked something is their

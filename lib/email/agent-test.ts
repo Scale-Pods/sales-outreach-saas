@@ -70,6 +70,7 @@ const HELD: Record<NonNullable<ReplyAgentExecutionResult['heldBecause']>, string
   too_old: 'The message is older than this agent answers by itself, so the reply waits for you.',
   review_mode: 'Review mode: the reply waits for you to check and send it.',
   send_failed: 'The reply waits for you.',
+  closing_message: 'This only closes the conversation, so nothing is sent by itself. A short draft is left in case you want to add something.',
 };
 
 export async function runAgentTest(workspaceId: string, saved: ReplyAgentRecord & { status?: string }, input: AgentTestInput): Promise<AgentTestResult> {
