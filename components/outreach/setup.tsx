@@ -282,7 +282,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
             <Stepper steps={STEPS} current={step} onStep={(i) => i < step && setStep(i)} />
 
             {step === 0 && (
-                <Card flat title="Who is this for?" description="Upload a list, take leads you already have, or pick them on the Leads page.">
+                <Card panel title="Who is this for?" description="Upload a list, take leads you already have, or pick them on the Leads page.">
                     <div className="space-y-4">
                         <div className="flex flex-wrap gap-2">
                             <Button icon={Upload} variant="primary" onClick={() => setImporting(true)}>
@@ -315,7 +315,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
             )}
 
             {step === 1 && (
-                <Card flat title="Which channels?" description="Each channel gets its own campaign, which you can also open in its own editor.">
+                <Card panel title="Which channels?" description="Each channel gets its own campaign, which you can also open in its own editor.">
                     <div className="grid items-start gap-5 lg:grid-cols-2">
                         {channels.email && (
                             <div className="space-y-2">
@@ -369,7 +369,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
 
             {step === 2 && (
                 <div className="grid items-start gap-6 xl:grid-cols-2">
-                    <Card flat title="When to send">
+                    <Card panel title="When to send">
                         <div className="space-y-4">
                             <Field label="Name">
                                 <Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
@@ -391,7 +391,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
                         </div>
                     </Card>
                     <div className="space-y-6">
-                    <Card flat className="sp-rule" title="Limits and conditions">
+                    <Card panel title="Limits and conditions">
                         <Callout>Always on: a reply or an opt-out on any channel stops that person&apos;s follow-ups, and so does a teammate taking over the conversation.</Callout>
                         <div className="mt-1 divide-y divide-line">
                             <StepperRow title="Most messages one person gets from this outreach in a day" description="Counts email and WhatsApp together. 0 means no limit." value={dailyLimit} min={0} max={5} onChange={setDailyLimit} />
@@ -401,7 +401,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
                             )}
                         </div>
                     </Card>
-                    <Card flat title="When someone replies" description="The AI agent and the alerts are set per channel, and this outreach uses what you already have. What you filled in here is kept while you look: come back with your browser's Back button or New outreach.">
+                    <Card panel title="When someone replies" description="The AI agent and the alerts are set per channel, and this outreach uses what you already have. What you filled in here is kept while you look: come back with your browser's Back button or New outreach.">
                         <div className="flex flex-wrap gap-2">
                             {email && <Button size="sm" href="/dashboard/email?tab=agents">Email AI agents</Button>}
                             {email && <Button size="sm" variant="ghost" href="/dashboard/email?tab=settings">Email alerts</Button>}

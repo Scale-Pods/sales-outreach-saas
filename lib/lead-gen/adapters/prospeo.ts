@@ -211,6 +211,7 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
       const leads: NormalizedLead[] = [];
       let retriedBasic = false;
       let totalAvailable: number | null = null;
+      let billableSearches = 0;
 
       // Batch N of a "Find more" run starts after the pages earlier batches used.
       const firstPage = (Math.max(1, canonical.page ?? 1) - 1) * pages + 1;
@@ -235,14 +236,14 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
 
         const finalCode = String(payload?.error_code || '');
         if (res.status === 429) {
-          return { leads, rawStatus: 429, rateLimited: true, error: 'Prospeo rate limit (429)', adaptationNote: notes.join(' ') || undefined };
+          return { leads, rawStatus: 429, rateLimited: true, error: 'Prospeo rate limit (429)', adaptationNote: notes.join(' ') || undefined, billableSearches };
         }
         if (finalCode === 'NO_RESULTS') break;
         if (finalCode === 'INSUFFICIENT_CREDITS') {
-          return { leads, rawStatus: 402, quotaExceeded: true, error: 'Prospeo credits used up', adaptationNote: notes.join(' ') || undefined };
+          return { leads, rawStatus: 402, quotaExceeded: true, error: 'Prospeo credits used up', adaptationNote: notes.join(' ') || undefined, billableSearches };
         }
         if (finalCode === 'INVALID_API_KEY') {
-          return { leads, rawStatus: 401, error: 'Prospeo API key is invalid' };
+          return { leads, rawStatus: 401, error: 'Prospeo API key is invalid', billableSearches };
         }
         if (!res.ok || payload?.error) {
           return {
@@ -250,11 +251,14 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
             rawStatus: res.status || 500,
             error: `Prospeo error ${finalCode || res.status}`,
             adaptationNote: notes.join(' ') || undefined,
+            billableSearches,
           };
         }
 
         const results: any[] = Array.isArray(payload?.results) ? payload.results : [];
         if (totalAvailable === null) totalAvailable = readProviderTotal(payload?.pagination?.total_count);
+        // Prospeo bills a page that finds anyone (repeats from the last 30 days are free to us).
+        if (results.length) billableSearches += 1;
         for (const item of results) {
           const lead = mapProspeoResultToLead(item);
           if (lead) leads.push(lead);
@@ -264,7 +268,7 @@ export function createProspeoLeadGenProvider(fetchImpl: FetchLike = fetch): Lead
         if (results.length < PAGE_SIZE || (totalPages && page >= totalPages)) break;
       }
 
-      return { leads, rawStatus: 200, adaptationNote: notes.join(' ') || undefined, totalAvailable };
+      return { leads, rawStatus: 200, adaptationNote: notes.join(' ') || undefined, totalAvailable, billableSearches };
     },
   };
 }

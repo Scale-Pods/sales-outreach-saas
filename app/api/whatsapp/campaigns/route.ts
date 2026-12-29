@@ -5,6 +5,7 @@ import { WA_RATE_LIMITS, enforceWhatsAppRateLimit } from "@/lib/whatsapp/rate-li
 import { DEFAULT_CAMPAIGN_AI, campaignAiSettings } from "@/lib/whatsapp/campaign-ai";
 import { campaignSchedules } from "@/lib/whatsapp/campaign-schedule";
 import { CAMPAIGN_TIME } from "@/lib/whatsapp/country-hours";
+import { campaignDelivery } from "@/lib/whatsapp/campaign-delivery";
 import { sendingRules } from "@/lib/whatsapp/opt-in";
 import { ratingOf } from "@/lib/whatsapp/protection";
 import { defaultOf } from "@/lib/whatsapp/connections";
@@ -15,7 +16,7 @@ import { plainIssue } from '@/lib/validation/limits';
 
 /**
  * WhatsApp campaigns (sequences of approved templates), on the shared campaigns tables.
- *   GET   → the workspace's WhatsApp campaigns with their steps and enrolment counts
+ *   GET   → the workspace's WhatsApp campaigns with their steps, enrolment counts and delivery
  *   POST  { name, timezone, send_days, send_window_start, send_window_end, stop_on_reply, steps[] } → a draft
  */
 export const dynamic = "force-dynamic";
@@ -47,7 +48,7 @@ export const GET = handle(async () => {
               .catch(() => [])
         : Promise.resolve([]);
 
-    const [ai, schedules, problemRows, steps, counts, numbers, rules] = await Promise.all([
+    const [ai, schedules, problemRows, steps, counts, numbers, rules, delivery] = await Promise.all([
         campaignAiSettings(s.workspaceId),
         campaignSchedules(s.workspaceId),
         problemsQuery,
@@ -57,6 +58,7 @@ export const GET = handle(async () => {
         enrolmentCounts(ids),
         db.get<{ id: string; status: string; quality_rating: string | null; is_default?: boolean | null }[]>(`whatsapp_connections?workspace_id=${eq(s.workspaceId)}&select=*&order=connected_at.desc`).catch(() => []),
         sendingRules(s.workspaceId).catch(() => null),
+        campaignDelivery(s.workspaceId, ids).catch(() => null),
     ]);
     // a running campaign that is easing off because of its number's rating says so
     const ratingHold = (c: { status: string; whatsapp_connection_id?: string | null }) => {
@@ -82,6 +84,7 @@ export const GET = handle(async () => {
             ...c,
             steps: steps.filter((st) => st.campaign_id === c.id),
             counts: counts[c.id],
+            delivery: delivery?.[c.id],
             ai: ai.get(c.id) ?? DEFAULT_CAMPAIGN_AI,
             schedule: schedules.get(c.id) ?? CAMPAIGN_TIME,
             problem: c.status === "paused" ? (problemByCampaign.get(c.id) ?? null) : null,

@@ -45,6 +45,9 @@ export const PROVIDER_UNIT_COST_USD = {
   lead_apollo: 0.025, // ESTIMATE: Apollo export credit; confirm with your plan
   lead_prospeo: 0.0156, // ESTIMATE: Prospeo ~$39 / 2,500 credits; confirm with your plan
   lead_forager: 0.0667, // Forager Starter $50 / 3,750 credits, 5 per work email (forager.ai/pricing, Dec 2026); confirm with your plan
+  // People search at providers with no free preview, per page of results.
+  search_forager: 0.013333, // 1 Forager credit per 10 people ($50 / 3,750 credits)
+  search_prospeo: 0.0156, // ESTIMATE: 1 Prospeo credit per 25 people
   voice_call_minute: 0.08,
   whatsapp_template_msg: 0.015,
 } as const;

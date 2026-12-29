@@ -173,10 +173,33 @@ select.sp-input option { background: rgb(var(--surface)); color: rgb(var(--fg));
 .sp-tabs-line .sp-tab[data-active="true"] { background: none; box-shadow: none; border-bottom-color: rgb(var(--brand)); }
 .sp-tabs-line .sp-tab:focus-visible { outline: 2px solid rgb(var(--brand)); outline-offset: -2px; }
 
-/* ─── Flat sections: no box, a hairline between one and the next ─── */
-.sp-section ~ .sp-section,
-.grid > .sp-section,
-.sp-rule { border-top: 1px solid var(--line); padding-top: 20px; }
+/* ─── Sections: a grey panel with a title strip and no border. One level only. ─── */
+.sp-panel, .sp-block { min-width: 0; border-radius: 10px; background: rgb(var(--surface)); box-shadow: var(--shadow-sm); }
+.sp-panel-head { border-radius: 10px 10px 0 0; background: rgb(var(--surface-3)); padding: 11px 16px; }
+.sp-panel-body { padding: 14px 16px 16px; }
+/* the same panel written as one element: its first child is the title strip */
+.sp-block { padding: 0 16px 16px; }
+.sp-block > :first-child { margin: 0 -16px 14px; border-radius: 10px 10px 0 0; background: rgb(var(--surface-3)); padding: 11px 16px; }
+@media (min-width: 640px) {
+    .sp-panel-head { padding-inline: 20px; }
+    .sp-panel-body { padding: 16px 20px 18px; }
+    .sp-block { padding: 0 20px 18px; }
+    .sp-block > :first-child { margin-inline: -20px; padding-inline: 20px; }
+}
+/* a table in a panel: its column names are the title strip */
+.sp-table thead th, .sp-table thead td { background: rgb(var(--surface-3)); }
+.sp-table thead tr:first-child > :first-child { border-top-left-radius: 10px; }
+.sp-table thead tr:first-child > :last-child { border-top-right-radius: 10px; }
+/* pinned columns take the panel's colour, not the page's */
+.sp-table tbody .sticky { background-color: rgb(var(--surface)); }
+.sp-table tbody tr:hover .sticky { background-color: rgb(var(--surface-2)); }
+/* a fold-out section: its summary row is the title strip */
+.sp-accordion.sp-panel > summary { border-radius: 10px; background: rgb(var(--surface-3)); padding-inline: 16px; }
+.sp-accordion.sp-panel[open] > summary { border-radius: 10px 10px 0 0; margin-bottom: 12px; }
+.sp-accordion.sp-panel > :not(summary) { padding-inline: 16px; }
+@media (min-width: 640px) { .sp-accordion.sp-panel > summary, .sp-accordion.sp-panel > :not(summary) { padding-inline: 20px; } }
+/* a panel that lands inside another one loses its own surface */
+:is(.sp-panel, .sp-block) :is(.sp-panel, .sp-block) { background: transparent; box-shadow: none; }
 
 /* ─── Typography helpers ─── */
 .sp-label { display: block; font-size: 12.5px; font-weight: 500; color: rgb(var(--fg-2)); margin-bottom: 6px; }

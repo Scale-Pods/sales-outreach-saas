@@ -270,7 +270,7 @@ export function OutreachDetail() {
             {pane(
                 "leads",
                 <div className="space-y-4">
-            <div className="overflow-x-auto border-y border-tint/[0.08]">
+            <div className="sp-panel sp-table overflow-x-auto">
                 <table className="w-full min-w-[960px] text-left text-[12.5px]">
                     <thead>
                         <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>

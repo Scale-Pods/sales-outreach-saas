@@ -104,7 +104,7 @@ export function SupabaseLeadsCrmView() {
   const [targetListId, setTargetListId] = useState('');
   const [targetCampaignId, setTargetCampaignId] = useState('');
   const [toast, setToast] = useState<string | null>(null);
-  const [cleanupNotice, setCleanupNotice] = useState<{ due: number; removeOn: string; retentionDays: number } | null>(null);
+  const [cleanupNotice, setCleanupNotice] = useState<{ due: number; removeOn: string; retentionDays: number; planEnded?: boolean } | null>(null);
 
   // Leads not in a campaign or list that the plan's storage period is about to remove.
   useEffect(() => {
@@ -416,7 +416,7 @@ export function SupabaseLeadsCrmView() {
   return (
     <div className="w-full max-w-full min-w-0 grid grid-cols-1 lg:grid-cols-12 gap-5 animate-tab-enter overflow-x-hidden">
       {/* Left Rail: Reusable Lead Lists */}
-      <aside className="lg:col-span-3 min-w-0 border-b border-line pb-4 space-y-4 h-fit lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
+      <aside className="sp-block lg:col-span-3 space-y-4 h-fit">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold text-fg">Lists</h3>
           <span className="text-[11px] text-fg-3 tabular-nums">{lists.length}</span>
@@ -495,9 +495,11 @@ export function SupabaseLeadsCrmView() {
             <span>
               {cleanupNotice.due.toLocaleString()} {cleanupNotice.due === 1 ? 'lead that isn\'t' : 'leads that aren\'t'} in a campaign or list
               will be removed on{' '}
-              {new Date(cleanupNotice.removeOn).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}. Your plan
-              keeps leads outside a campaign or list for {cleanupNotice.retentionDays} days. Add them to a campaign or a list to keep them. Leads
-              with a deal, a task, a conversation or a call are always kept.
+              {new Date(cleanupNotice.removeOn).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.{' '}
+              {cleanupNotice.planEnded
+                ? `Your paid plan has ended, and these are kept for ${cleanupNotice.retentionDays} days after it. Subscribe again to keep everything.`
+                : `Free keeps leads outside a campaign or list for ${cleanupNotice.retentionDays} days. Nothing is removed on a paid plan.`}{' '}
+              Add them to a campaign or a list to keep them. Leads with a deal, a task, a conversation or a call are always kept.
             </span>
           </div>
         )}
@@ -519,40 +521,40 @@ export function SupabaseLeadsCrmView() {
           };
           const reachPct = stats.total > 0 ? Math.min(100, Math.round((stats.reached_out / stats.total) * 100)) : 0;
           return (
-            <div className="border-y border-line flex flex-col 2xl:flex-row 2xl:items-stretch overflow-hidden">
+            <div className="sp-panel flex flex-col 2xl:flex-row 2xl:items-stretch overflow-hidden">
               <div className="grid flex-1 grid-cols-2 sm:grid-cols-3 2xl:grid-flow-col 2xl:auto-cols-fr gap-px bg-line border-b 2xl:border-b-0 2xl:border-r border-line min-w-0">
                 <ScalePodsTooltip content="Every lead saved in this workspace, each counted once.">
-                  <div className="bg-canvas px-3.5 py-2.5 cursor-default min-w-0">
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Users className="w-3 h-3 text-fg-3" />Leads</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-fg">{stats.total}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Addresses that passed our checks and are safe to send to.">
-                  <div className="bg-canvas px-3.5 py-2.5 cursor-default min-w-0">
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><ShieldCheck className="w-3 h-3 text-success" />Verified safe</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-success">{stats.verified_safe}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Positive replies classified Interested, Meeting Booked, Meeting Completed, or Won.">
-                  <div className="bg-canvas px-3.5 py-2.5 cursor-default min-w-0">
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Zap className="w-3 h-3 text-warning" />Interested</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-warning">{stats.interested}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads with one or more hard bounces across campaigns.">
-                  <div className="bg-canvas px-3.5 py-2.5 cursor-default min-w-0">
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><AlertCircle className="w-3 h-3 text-danger" />Bounced</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-danger">{stats.bounced}</div>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads that finished every step across enrolled outreach sequences.">
-                  <div className="bg-canvas px-3.5 py-2.5 cursor-default min-w-0">
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><CheckCircle2 className="w-3 h-3 text-brand" />Completed</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-brand">{stats.completed}</div>
                   </div>
                 </ScalePodsTooltip>
                 {quota && (
-                  <div className="bg-canvas px-3.5 py-2.5 cursor-default min-w-0">
+                  <div className="bg-surface px-3.5 py-2.5 cursor-default min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] text-fg-3"><Database className="w-3 h-3 text-fg-3" />Plan quota</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular-nums truncate text-fg">{quota.current_leads.toLocaleString()} / {formatQuotaLimit(quota.max_leads)}</div>
                   </div>
@@ -1086,7 +1088,7 @@ export function SupabaseLeadsCrmView() {
         )}
 
         {/* Table */}
-        <div className="w-full max-w-full border-y border-line">
+        <div className="sp-panel sp-table w-full max-w-full">
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-line text-fg-3">

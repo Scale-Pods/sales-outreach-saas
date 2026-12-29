@@ -174,6 +174,7 @@ export function createForagerLeadGenProvider(
       const client = { fetchImpl, apiKey, accountId: account };
       const canonical = sanitizeIcpFilters(filters);
       const leads: NormalizedLead[] = [];
+      let billableSearches = 0;
       let notes: string[] = [];
       const note = () => notes.join(' ') || undefined;
 
@@ -208,9 +209,12 @@ export function createForagerLeadGenProvider(
               quotaExceeded: res.status === 402,
               error: foragerError(res.status),
               adaptationNote: note(),
+              billableSearches,
             };
           }
           const results: any[] = Array.isArray(payload?.search_results) ? payload.search_results : [];
+          // Forager bills a page that returns people.
+          if (results.length) billableSearches += 1;
           for (const item of results) {
             const lead = mapForagerResultToLead(item);
             if (!lead || seen.has(lead.provider_person_id || lead.full_name)) continue;
@@ -226,7 +230,7 @@ export function createForagerLeadGenProvider(
           const totals = await call(client, 'POST', `${path}totals/`, body).catch(() => null);
           if (totals?.res.ok) totalAvailable = readProviderTotal(totals.payload?.total_persons);
         }
-        return { leads, rawStatus: 200, adaptationNote: note(), totalAvailable };
+        return { leads, rawStatus: 200, adaptationNote: note(), totalAvailable, billableSearches };
       } catch (err: any) {
         const status = Number(err?.status || 0);
         return {
@@ -236,6 +240,7 @@ export function createForagerLeadGenProvider(
           quotaExceeded: status === 402,
           error: err?.message || 'Forager discovery request failed',
           adaptationNote: note(),
+          billableSearches,
         };
       }
     },

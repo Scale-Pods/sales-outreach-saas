@@ -5,7 +5,7 @@ import type { StepTiming } from "@/lib/whatsapp/timing";
 import { campaignHours, extraFacts, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Clock, ExternalLink, Info, Layers, MessageSquare, Users } from "lucide-react";
+import { Clock, ExternalLink, Info, Layers, MessageSquare, Pencil, Users } from "lucide-react";
 import { Badge, Button, Callout, EmptyState, Modal, Select, Tabs, cx, fmtDate } from "@/components/saas/ui";
 import { WaPreview } from "@/components/whatsapp/wa-preview";
 import { buildPreviewFromTemplate, parseTemplateComponents, type RawMetaComponent } from "@/lib/whatsapp/template-components";
@@ -143,6 +143,7 @@ export function CampaignViewModal({
     sendingNumber,
     onClose,
     onPauseAndEdit,
+    onEdit,
     onChanged,
     onFollowUp,
 }: {
@@ -151,6 +152,8 @@ export function CampaignViewModal({
     sendingNumber?: string | null;
     onClose: () => void;
     onPauseAndEdit?: () => void;
+    /** a campaign that isn't running opens straight in the editor */
+    onEdit?: () => void;
     /** a step's A/B test was ended */
     onChanged?: () => void;
     /** a follow-up list was made: start a campaign with it */
@@ -274,6 +277,11 @@ export function CampaignViewModal({
                         {campaign.status === "active" && onPauseAndEdit && (
                             <Button size="sm" variant="secondary" onClick={onPauseAndEdit}>
                                 Pause and edit
+                            </Button>
+                        )}
+                        {onEdit && (
+                            <Button size="sm" variant="primary" icon={Pencil} onClick={onEdit}>
+                                Edit
                             </Button>
                         )}
                         <Button size="sm" variant="ghost" onClick={onClose}>

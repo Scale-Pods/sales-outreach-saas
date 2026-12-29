@@ -156,22 +156,22 @@ export function ActivityLog({
               No security audit events recorded yet.
             </div>
           ) : (
-            <div className="overflow-x-auto border-t border-line">
+            <div className="sp-panel sp-table overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-fg-3 border-b border-line text-[11px]">
                   <tr>
-                    <th className="px-3 first:pl-0 py-2.5 font-medium">Timestamp</th>
-                    <th className="px-3 first:pl-0 py-2.5 font-medium">Activity</th>
-                    <th className="px-3 first:pl-0 py-2.5 font-medium">Actor</th>
-                    <th className="px-3 first:pl-0 py-2.5 font-medium">Resource</th>
-                    <th className="px-3 first:pl-0 py-2.5 font-medium">Affected</th>
-                    <th className="px-3 first:pl-0 py-2.5 font-medium">IP Address</th>
+                    <th className="px-3 first:pl-4 py-2.5 font-medium">Timestamp</th>
+                    <th className="px-3 first:pl-4 py-2.5 font-medium">Activity</th>
+                    <th className="px-3 first:pl-4 py-2.5 font-medium">Actor</th>
+                    <th className="px-3 first:pl-4 py-2.5 font-medium">Resource</th>
+                    <th className="px-3 first:pl-4 py-2.5 font-medium">Affected</th>
+                    <th className="px-3 first:pl-4 py-2.5 font-medium">IP Address</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {filteredAuditLogs.map((entry) => (
                     <tr key={entry.id} className="hover:bg-surface-2/60 transition-colors">
-                      <td className="px-3 first:pl-0 py-2.5 text-fg-3 whitespace-nowrap font-mono text-[11px]">
+                      <td className="px-3 first:pl-4 py-2.5 text-fg-3 whitespace-nowrap font-mono text-[11px]">
                         {formatDate(entry.created_at)}
                       </td>
                       <td className="px-3 py-2.5">
@@ -204,7 +204,7 @@ export function ActivityLog({
               No dispatch activity recorded yet.
             </div>
           ) : (
-            <div className="divide-y divide-line">
+            <div className="sp-panel divide-y divide-line px-4">
               {logs.map((log) => (
                 <div
                   key={log.id}
