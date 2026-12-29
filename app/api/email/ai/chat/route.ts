@@ -346,7 +346,10 @@ export async function POST(request: NextRequest) {
             messageId: userMsg.id,
             conversationId: sessionId,
             signal: abortController.signal,
-            onEvent: emit,
+            // the catch below sends the error, in plain words
+            onEvent: (ev) => {
+              if (ev.type !== 'error') emit(ev);
+            },
           });
 
           const { assistantMsg, error: aErr } = await persistAssistantMessage(turnRes);
@@ -380,10 +383,12 @@ export async function POST(request: NextRequest) {
           }
         } catch (err: any) {
           if (!abortController.signal.aborted) {
+            const fallback = 'The assistant could not finish. Please try again.';
             emit({
               type: 'error',
               code: err?.code || 'AI_ROUTER_ERROR',
-              message: publicMessage(err, 'The assistant could not finish. Please try again.'),
+              // a model provider's own error text is not for the sidebar
+              message: /^(OpenAI|Anthropic|Neither)\b/.test(String(err?.message || '')) ? fallback : publicMessage(err, fallback),
             });
           }
         } finally {

@@ -54,8 +54,9 @@ async function main() {
     { name: 'greeting thanks', input: { message: 'thanks' }, expected: 'free_chat' },
     { name: 'vapi setup guide', input: { message: 'how to setup vapi in your app' }, expected: 'free_chat' },
     { name: 'where daily limits', input: { message: 'where can I set daily send limits?' }, expected: 'free_chat' },
-    { name: 'not received troubleshooting', input: { message: "didn't receive email not in spam" }, expected: 'free_chat' },
-    { name: 'gmail delivery why', input: { message: "why didn't an email arrive in gmail" }, expected: 'free_chat' },
+    // something not working is checked against their own setup, so it is metered
+    { name: 'not received troubleshooting', input: { message: "didn't receive email not in spam" }, expected: 'metered_agent' },
+    { name: 'gmail delivery why', input: { message: "why didn't an email arrive in gmail" }, expected: 'metered_agent' },
     { name: 'what is list-unsubscribe', input: { message: 'what is list-unsubscribe' }, expected: 'free_chat' },
     { name: 'nav bounce analytics', input: { message: 'take me to bounce analytics' }, expected: 'free_chat' },
     { name: 'where are settings', input: { message: 'where are settings' }, expected: 'free_chat' },
@@ -390,7 +391,8 @@ async function main() {
     });
 
     assert.equal(meteredRes.tier, 'metered_agent');
-    assert.equal(meteredRes.usage.tokens.input, 18000);
+    // OpenAI's prompt count includes the cached tokens; they are counted and priced once
+    assert.equal(meteredRes.usage.tokens.input, 12000);
     assert.equal(meteredRes.usage.tokens.cachedInput, 6000);
     assert.equal(meteredRes.usage.tokens.output, 1500);
     assert.ok(meteredRes.usage.creditsCharged > 0);

@@ -74,7 +74,6 @@ const MAX_WIDTH = 780;
 
 const MODEL_OPTIONS = [
   { value: 'auto', label: 'Auto' },
-  { value: 'gpt-6.1-terra', label: 'gpt-6.1-terra' },
   { value: 'claude-haiku-5-5', label: 'claude-haiku-5-5' },
   { value: 'gpt-6-luna', label: 'gpt-6-luna' },
 ];
@@ -1233,7 +1232,7 @@ export function ScalePodsAiDrawer({
               <Select value={selectedModel} onValueChange={setSelectedModel}>
                 <SelectTrigger
                   aria-label="Select AI model"
-                  title="Auto uses gpt-6-luna for quick questions and gpt-6.1-terra for screenshots, files and troubleshooting"
+                  title="Auto uses gpt-6-luna, and lets it think longer on screenshots, files and troubleshooting"
                   className="h-7 w-[92px] sm:w-[112px] px-2 rounded-lg bg-surface-2 border-line text-[11px] text-fg-2 font-mono"
                 >
                   <SelectValue placeholder="Auto" />
