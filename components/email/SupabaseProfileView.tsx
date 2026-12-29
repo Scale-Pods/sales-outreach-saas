@@ -74,8 +74,6 @@ export function SupabaseProfileView({
     lifetime_used: number;
     lifetime_purchased?: number;
     monthly_allowance?: number;
-    carried_over?: number;
-    carried_over_until?: string | null;
   } | null>(null);
   const [creditTxns, setCreditTxns] = useState<any[]>([]);
   const [storageOverview, setStorageOverview] = useState<{
@@ -602,12 +600,6 @@ export function SupabaseProfileView({
                 <div className="text-[11px] text-fg-3 tabular-nums">
                   Used this month: {creditWallet.lifetime_used.toLocaleString()} credits{creditWallet.monthly_allowance ? ` of ${creditWallet.monthly_allowance.toLocaleString()}` : ''} · AI, lead finding and email checks share this balance
                 </div>
-                {(creditWallet.carried_over || 0) > 0 && creditWallet.carried_over_until && (
-                  <div className="text-[11px] text-fg-3 tabular-nums">
-                    {(creditWallet.carried_over || 0).toLocaleString()} carried over from your last plan, used first, available until{' '}
-                    {new Date(creditWallet.carried_over_until).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
-                  </div>
-                )}
                 {creditTxns.length > 0 && (
                   <div className="pt-1.5 border-t border-tint/[0.06] space-y-1">
                     {creditTxns.slice(0, 3).map((tx: any) => (
