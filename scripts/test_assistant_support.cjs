@@ -188,7 +188,7 @@ const ago = (minutes) => new Date(NOW.getTime() - minutes * 60000).toISOString()
 
   tables = {
     whatsapp_connections: [{ status: 'active', display_phone_number: '+91 90000 00000' }],
-    workspace_settings: [{ key: 'whatsapp.ai', value: { requireApprovalFirst: false, businessHoursOnly: false, maxAutoReplies: 5, triggers: [{ id: 't', name: 'Pricing', intent: 'pricing', action: 'auto_reply', enabled: true, prompt: '' }] } }],
+    workspace_settings: [{ key: 'whatsapp.ai', value: { requireApprovalFirst: false, businessHoursOnly: false, maxAutoReplies: 5, otherMessages: 'silent', triggers: [{ id: 't', name: 'Pricing', intent: 'pricing', action: 'auto_reply', enabled: true, prompt: '' }] } }],
     workspaces: [{ name: 'Acme' }],
     channel_messages: [{ contact: '+919812345678', contact_name: 'Ravi', direction: 'inbound', status: 'received', body: 'hello there', message_type: 'text', sent_at: ago(20), meta: {} }],
   };
@@ -209,7 +209,7 @@ const ago = (minutes) => new Date(NOW.getTime() - minutes * 60000).toISOString()
   assert.ok(sent[0].body.tools.some((t) => t.name === 'diagnose_whatsapp_chat' && t.strict === false));
   assert.ok(sent[1].body.input.some((i) => i.type === 'reasoning' && i.id === 'rs_1'), 'reasoning goes back with the tool result');
   const toolOut = sent[1].body.input.find((i) => i.type === 'function_call_output');
-  assert.match(toolOut.output, /No AI reply rule matched/);
+  assert.match(toolOut.output, /No AI reply rule covers/);
   assert.equal(events.filter((e) => e.type === 'token').map((e) => e.delta).join(''), 'No rule matched.\n');
   assert.equal(turn.content, 'No rule matched.');
   assert.deepEqual(turn.suggestedNextSteps.slice(0, 1), ['Add a rule']);
@@ -249,9 +249,15 @@ const ago = (minutes) => new Date(NOW.getTime() - minutes * 60000).toISOString()
   const catchAll = withRules({ triggers: [{ id: 'a', name: 'Anything else', intent: 'any', action: 'auto_reply', enabled: true, prompt: '' }] });
 
   let d = await scene(() => {});
-  assert.match(causes(d), /No AI reply rule matched/);
+  assert.match(causes(d), /No AI reply rule covers/);
   d = await scene(withRules({ requireApprovalFirst: true }), { who: 'Ravi' });
-  assert.match(causes(d), /No AI reply rule matched/);
+  assert.match(causes(d), /No AI reply rule covers/);
+  d = await scene(withRules({ otherMessages: 'reply' }));
+  assert.doesNotMatch(causes(d), /No AI reply rule/);
+  // the holding message is not the answer
+  d = await scene((t) => { catchAll(t); t.channel_messages.push({ contact: '+919812345678', direction: 'outbound', status: 'delivered', body: 'Our team has it', sent_at: ago(19), meta: { ai: true, holding: true } }); }, { who: 'Ravi' });
+  assert.equal(d.replied, false);
+  assert.match(causes(d), /only sent your "our team has it" message/);
   d = await scene((t) => { catchAll(t); t.whatsapp_ai_drafts = [{ contact: '+919812345678', status: 'pending', body: 'Hi Ravi!', created_at: ago(19) }]; }, { who: '98123 45678' });
   assert.match(causes(d), /waits for your approval/);
   d = await scene((t) => { catchAll(t); t.contact_holds = [{ contact: '+919812345678', released_at: null, until: null, reason: 'Taken over', created_at: ago(60) }]; });

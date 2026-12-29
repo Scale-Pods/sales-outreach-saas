@@ -5,6 +5,7 @@ import { RotateCcw, Send } from "lucide-react";
 import { Button, Field, Input, Select, cx, toast } from "@/components/saas/ui";
 import type { AiConfig } from "@/lib/saas/channels";
 import { CreditCoin } from "@/components/platform/credit-coin";
+import { TypingDots } from "@/components/platform/typing-dots";
 
 /**
  * Chat with your own AI before customers do: write as the customer, pick one of your leads if you like,
@@ -12,7 +13,7 @@ import { CreditCoin } from "@/components/platform/credit-coin";
  */
 type Lead = { id: string; first_name: string | null; last_name: string | null; company: string | null };
 type Info = { credits_left: number | null; limits: { person: number; replies: number; test: number } };
-type Result = { outcome: string; note: string; reply: string | null; rule: string | null; sources: string[]; lead: string; credits: number; saved: boolean; tests_left: number; credits_left: number | null };
+type Result = { outcome: string; note: string; reply: string | null; holding: string | null; rule: string | null; sources: string[]; lead: string; credits: number; saved: boolean; tests_left: number; credits_left: number | null };
 type Line = { from: "customer" | "business"; text: string } | { from: "note"; result: Result };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -118,6 +119,7 @@ export function TestChat({ config }: { config: AiConfig }) {
                                     </>
                                 )}
                             </p>
+                            {l.result.holding && <p>Meanwhile they get: “{l.result.holding}”</p>}
                             {(l.result.sources.length > 0 || l.result.lead) && (
                                 <details>
                                     <summary className="cursor-pointer underline">What the AI read</summary>
@@ -135,7 +137,7 @@ export function TestChat({ config }: { config: AiConfig }) {
                         </p>
                     ),
                 )}
-                {busy && <p className="text-[12px] text-fg-3">The AI is thinking…</p>}
+                {busy && <TypingDots label="The AI is writing" className="ml-auto bg-emerald-500/15" />}
             </div>
             {lines.some((l) => l.from === "note" && !l.result.saved) && (
                 <p className="border-t border-tint/[0.08] py-2.5 text-[12px] text-amber-500">These settings were never saved, so real chats get no AI reply yet. Save to switch them on.</p>

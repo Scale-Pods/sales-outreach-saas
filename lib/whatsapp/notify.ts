@@ -70,12 +70,15 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 /** What an alert says when the reason is more exact than "the AI couldn't answer". */
 const BECAUSE: Record<NeedsPersonWhy, { label: string; text: string }> = {
-    no_rule: { label: "wrote and got no reply", text: "No rule in your AI replies answers this message, so nothing was sent. Reply yourself, or add a “Write anything else” rule." },
-    attachment: { label: "sent a voice note or file", text: "The AI can't read voice notes or files, so nothing was sent. Open the conversation and reply yourself." },
+    no_rule: { label: "wrote and got no reply", text: "No rule in your AI replies covers this message, and the AI is set not to answer other messages. Reply yourself, or change “Messages no rule covers” in the AI settings." },
+    attachment: { label: "sent a voice note or file", text: "The AI can't read voice notes or files, so it didn't answer this one. Open the conversation and reply yourself." },
+    cap: { label: "reached your AI reply limit", text: "They've had as many AI replies as your settings allow in 24 hours, so this one is left to you. The AI answers them again after that." },
+    repeated: { label: "keeps sending the same message", text: "The same message arrived again and again, so the AI stopped answering it in case it's another system. Open the conversation and check." },
+    asked_stop: { label: "may be asking you to stop", text: "This reads like a request to stop, so the AI didn't reply. Open the conversation, and stop messaging them if that's right." },
     paused: { label: "wrote while the AI is paused for them", text: "The AI is paused for this chat, so nothing was sent. Reply yourself, or hand it back to the AI." },
-    limit: { label: "wrote and the AI couldn't answer", text: "The AI didn't reply: your AI credits or today's AI limit are used up. Open the conversation and reply yourself." },
+    limit: { label: "wrote and the AI couldn't answer", text: "The AI didn't answer: your AI credits or today's AI limit are used up. Open the conversation and reply yourself." },
     failed: { label: "wrote and the AI couldn't answer", text: "The AI couldn't write or send a reply. Open the conversation and reply yourself." },
-    unsure: { label: "got an AI reply that waits for you", text: "The AI wasn't sure of the answer, or they seem to want a person, so nothing was sent. Check its reply, edit it and send it, or answer yourself." },
+    unsure: { label: "got an AI reply that waits for you", text: "The AI wasn't sure of the answer, or they seem to want a person, so its reply wasn't sent. Check it, edit it and send it, or answer yourself." },
     template: { label: "wrote and a template couldn't be sent", text: "A rule in your AI replies tried to use a template, and it couldn't: it isn't approved for this number, it has a value this person doesn't have, or it couldn't be kept for your approval. Reply yourself and check the rule." },
     followup_due: { label: "has a follow-up that waits for you", text: "A follow-up is due and waits for your OK. Open the conversation to send or remove it." },
     stopped: { label: "was stopped by your AI rules", text: "The AI and campaigns stopped messaging them. If that's wrong, open the conversation and resume it." },
@@ -94,6 +97,8 @@ export async function notifyWhatsAppReply(input: {
     /** why, so the alert says what happened */
     why?: NeedsPersonWhy | null;
     trigger?: string | null;
+    /** they got the "our team will get back to you" message */
+    told?: boolean;
     /** how the AI sorted the message */
     sorted?: SortedReply | null;
 }): Promise<{ sent: number; category: string | null; reason?: string }> {
@@ -162,7 +167,7 @@ export async function notifyWhatsAppReply(input: {
                           : "replied";
     const link = conversationLink(input.contact, input.appUrl);
     const takeOver = `${link}&take_over=1`;
-    const why = said
+    const why = (input.told ? "They were told your team will get back to them. " : "") + (said
         ? `${said.text}${input.why === "stopped" && input.trigger ? ` (rule: ${input.trigger})` : ""}`
         : needs === "unanswered"
             ? "The AI didn't reply: your AI credits or today's AI limit are used up. Open the conversation and reply yourself."
@@ -170,7 +175,7 @@ export async function notifyWhatsAppReply(input: {
             ? `The AI stopped replying to this chat${input.trigger ? ` (trigger: ${input.trigger})` : ""} and paused for 7 days. Reply yourself, or hand it back to the AI.`
             : needs === "draft"
               ? "Open the conversation to send, edit or dismiss the AI's reply."
-              : "Open the conversation to reply yourself (take over from the AI) or leave it to the AI.";
+              : "Open the conversation to reply yourself (take over from the AI) or leave it to the AI.");
     const ok = await sendMail({
         to,
         purpose: "alert",

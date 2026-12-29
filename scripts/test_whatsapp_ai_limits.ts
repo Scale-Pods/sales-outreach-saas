@@ -170,7 +170,7 @@ async function main() {
     credits = 0;
     __resetCreditCache();
     const broke = await auto(C, "And how much is it?", from(C, "And how much is it?"));
-    ok(broke.reason === "no_credits" && broke.needsPerson === "unanswered" && prompts.length === 1 && sent().length === 1, "with no credits the model isn't called and a person is told");
+    ok(broke.reason === "no_credits" && broke.needsPerson === "unanswered" && prompts.length === 1 && broke.told && sent().length === 2, "with no credits the model isn't called, and the team and the customer are told");
 
     // one customer can't run up a bill, approval mode included
     fresh();
@@ -179,14 +179,14 @@ async function main() {
     const outcomes: string[] = [];
     for (let i = 0; i < 8; i++) outcomes.push((await auto(C, `question number ${i}`, from(C, `question number ${i}`))).reason);
     ok(prompts.length === 3 && outcomes.slice(0, 3).every((r) => r === "draft_waiting"), `at most 3 model calls for one person when the limit is 3 (${prompts.length})`);
-    ok(outcomes[3] === "handoff" && outcomes[4] === "person_handling" && Boolean(await activeHold(WS, C)), "then a person takes over");
+    ok(outcomes[3] === "reply_limit" && outcomes[4] === "reply_limit" && !(await activeHold(WS, C)), "then it's left to the team, with nothing paused for days");
     delete process.env.WHATSAPP_AI_PER_PERSON_PER_DAY;
 
     // the whole workspace has a ceiling too, and 0 switches automatic replies off
     fresh();
     process.env.WHATSAPP_AI_REPLIES_PER_DAY = "2";
     for (let i = 0; i < 5; i++) await auto(`+91980000010${i}`, "hello there, a question", from(`+91980000010${i}`, "hello there, a question"));
-    ok(prompts.length === 2 && sent().length === 2, `the workspace ceiling holds across people (${prompts.length})`);
+    ok(prompts.length === 2 && sent().length === 5, `the workspace ceiling holds across people, and the rest are told the team has it (${prompts.length}, ${sent().length})`);
     process.env.WHATSAPP_AI_REPLIES_PER_DAY = "0";
     ok((await auto("+919800000199", "another question", from("+919800000199", "another question"))).reason === "daily_limit", "0 switches it off");
     delete process.env.WHATSAPP_AI_REPLIES_PER_DAY;
@@ -277,7 +277,7 @@ async function main() {
     fresh();
     answer = "";
     const silent = await dots(C, from(C, "Do you have a trial?"));
-    ok(!silent.sent && silent.needsPerson === "unanswered" && meta === 0, "when the AI gives nothing, a person is told");
+    ok(!silent.sent && silent.needsPerson === "unanswered" && silent.told && meta === 1, "when the AI gives nothing, a person is told and so is the customer");
     answer = "Happy to help. Would a short call work?";
 
     console.log(`${pass} passed, ${fail} failed`);
