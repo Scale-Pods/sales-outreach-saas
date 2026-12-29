@@ -29,6 +29,8 @@ import {
 } from '@/lib/lead-gen';
 
 export const dynamic = 'force-dynamic';
+/** A Forager email can take up to two minutes to arrive. */
+export const maxDuration = 300;
 export const runtime = 'nodejs';
 
 const StringOrArray = z.union([z.string().max(400), z.array(z.string().max(150)).max(20)]).optional();

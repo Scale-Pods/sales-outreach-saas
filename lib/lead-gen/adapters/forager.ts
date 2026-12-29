@@ -17,13 +17,20 @@ import { readProviderTotal } from '@/lib/lead-gen/types';
  *   autocomplete are free.
  * - Locations, industries, keywords, technologies and companies are numeric ids, looked up
  *   through the autocomplete endpoints first.
- * - Work email lookup (5 credits) answers later: submit, then poll. Phone lookup (15 credits)
- *   answers at once. Both are charged by Forager only when something is found.
+ * - Work email lookup (5 credits) answers later: submit, then poll. A new address can take about
+ *   a minute, and Forager says to keep asking for two. An answered lookup is cached, so asking
+ *   again is quick. Phone lookup (15 credits) answers at once. Both are charged by Forager only
+ *   when something is found.
  */
 const FORAGER_BASE = 'https://api-v2.forager.ai';
 export const FORAGER_PAGE_SIZE = 10;
 export const FORAGER_MAX_PAGES = 20;
-const EMAIL_POLLS = 8;
+/** The longest one request waits for Forager's email lookups. */
+export const FORAGER_EMAIL_WAIT_MS = 120_000;
+const POLL_MS = 2_000;
+const MAX_POLL_MS = 10_000;
+/** Asked at least this often even past the deadline, so a cached answer is still picked up. */
+const MIN_POLLS = 3;
 
 type FetchLike = typeof fetch;
 
@@ -42,6 +49,12 @@ async function call(client: ForagerClient, method: 'GET' | 'POST', path: string,
   });
   const payload: any = await res.json().catch(() => null);
   return { res, payload };
+}
+
+/** How long Forager asks us to wait before the next request. */
+function retryAfterMs(res: Response): number {
+  const seconds = Number(res.headers?.get?.('retry-after'));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(MAX_POLL_MS, seconds * 1000) : POLL_MS;
 }
 
 /** Plain words for a failed Forager call. */
@@ -279,9 +292,15 @@ export async function revealForagerContact(params: {
   apiKey: string;
   accountId: string;
   fetchFn?: FetchLike;
+  /** Set to 0 in tests to skip the real waits. */
   pollDelayMs?: number;
+  /** When to stop waiting for an email. Shared by every lookup of one request. */
+  deadline?: number;
 }): Promise<ForagerRevealResult> {
-  const { lead, wantEmail, wantPhone, apiKey, accountId, fetchFn = fetch, pollDelayMs = 2000 } = params;
+  const { lead, wantEmail, wantPhone, apiKey, accountId, fetchFn = fetch, pollDelayMs } = params;
+  const deadline = params.deadline ?? Date.now() + FORAGER_EMAIL_WAIT_MS;
+  const sleep = (ms: number) =>
+    pollDelayMs === 0 ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, pollDelayMs ?? ms));
   const client = { fetchImpl: fetchFn, apiKey, accountId };
   const out: ForagerRevealResult = { email: '', phone: '', credits: 0 };
   const slug = linkedinSlug(lead.linkedin_url);
@@ -302,18 +321,33 @@ export async function revealForagerContact(params: {
     } else {
       const path = `/api/v2/${accountId}/datastorage/person_contacts_lookup/work_emails/`;
       let { res, payload } = await call(client, 'POST', path, who);
+      if (res.status === 429) {
+        await sleep(retryAfterMs(res));
+        ({ res, payload } = await call(client, 'POST', path, who));
+      }
       if (!res.ok) {
         fail(res.status);
       } else {
         const jobId = asCleanString(payload?.job_id) || asCleanString(payload?.id);
         const done = () => payload?.status === 'completed' || payload?.status === 'failed';
+        let wait = retryAfterMs(res);
+        let waited = 0;
+        let refused = 0;
         // The status path is built here, so the key is only ever sent to Forager.
-        for (let i = 0; jobId && !done() && i < EMAIL_POLLS; i++) {
-          if (pollDelayMs > 0) await new Promise((r) => setTimeout(r, pollDelayMs));
-          ({ res, payload } = await call(client, 'GET', `${path}${encodeURIComponent(jobId)}/`));
-          if (!res.ok) break;
+        for (let polls = 0; jobId && !done(); polls++) {
+          if (polls >= MIN_POLLS && (waited >= FORAGER_EMAIL_WAIT_MS || Date.now() + wait > deadline)) break;
+          await sleep(wait);
+          waited += wait;
+          // A busy or slow answer to a status check says nothing about the lookup: ask again.
+          const next = await call(client, 'GET', `${path}${encodeURIComponent(jobId)}/`).catch(() => null);
+          if (next?.res.ok) payload = next.payload;
+          else if (next && next.res.status !== 429 && next.res.status < 500) {
+            refused = next.res.status;
+            break;
+          }
+          wait = next ? retryAfterMs(next.res) : POLL_MS;
         }
-        if (!res.ok) fail(res.status);
+        if (refused) fail(refused);
         else if (payload?.status === 'failed') out.error = 'Forager could not look up this email';
         else if (!done()) out.error = 'Forager is still looking for this email. Try again in a minute.';
         else {
