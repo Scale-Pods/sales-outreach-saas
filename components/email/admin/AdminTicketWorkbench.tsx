@@ -12,6 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import type { SupportAttachmentRef } from '@/lib/email/support-attachments';
+import { SUPPORT_ACCEPT } from '@/lib/support/attachment-upload';
+import { uploadSupportFile } from '@/lib/support/upload-client';
 import { AdminWorkspaceInspector } from './AdminWorkspaceInspector';
 import { TicketDiagnosisSnapshot } from './TicketDiagnosisSnapshot';
 import { readTicketDiagnosis } from '@/lib/email/admin/ticket-diagnosis';
@@ -153,21 +155,13 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
     try {
       setUploading(true);
       setError(null);
-      const uploaded: SupportAttachmentRef[] = [];
       for (const f of files.slice(0, 4)) {
-        const fd = new FormData();
-        fd.append('file', f);
-        const res = await fetch(`/api/email/admin/tickets/${encodeURIComponent(ticketId)}/upload`, {
-          method: 'POST',
-          body: fd,
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(json.error || `Upload failed for ${f.name}`);
-        }
-        uploaded.push(json.attachment);
+        const attachment = await uploadSupportFile(
+          `/api/email/admin/tickets/${encodeURIComponent(ticketId)}/upload`,
+          f
+        );
+        setPendingAttachments((prev) => [...prev, attachment].slice(0, 6));
       }
-      setPendingAttachments((prev) => [...prev, ...uploaded].slice(0, 6));
     } catch (err: any) {
       setError(err?.message || 'Upload failed');
     } finally {
@@ -221,7 +215,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
     );
   }
 
-  if (error || !ticket) {
+  if (!ticket) {
     return (
       <div className="space-y-4">
         <Link href="/admin/email/tickets" className="inline-flex items-center gap-1.5 text-xs text-fg-3 hover:text-fg">
@@ -249,6 +243,13 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
           Ticket #{ticket.ticket_number} · {ticket.id}
         </div>
       </div>
+
+      {/* a failed upload or reply says so here and leaves the ticket on screen */}
+      {error && (
+        <div role="alert" className="bg-danger/10 border border-danger/20 text-danger text-xs rounded-lg px-3 py-2">
+          {error}
+        </div>
+      )}
 
       {/* Split-Pane Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start min-w-0">
@@ -398,7 +399,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
+                accept={SUPPORT_ACCEPT}
                 onChange={handleFileSelect}
                 className="hidden"
               />

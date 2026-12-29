@@ -1,18 +1,11 @@
+import crypto from 'node:crypto';
 import { inWorkspaceFolder } from '@/lib/email/storage-paths';
 import { createAdminClient } from '@/lib/email/supabase/admin';
-
-export const SUPPORT_BUCKET = 'support-attachments';
-export const SUPPORT_MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
-
-export const SUPPORT_ALLOWED_MIME_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/webp',
-  'image/gif',
-  'video/mp4',
-  'video/webm',
-]);
+import {
+  classifySupportAttachment,
+  supportFileProblem,
+  SUPPORT_BUCKET,
+} from '@/lib/support/attachment-upload';
 
 export interface SupportAttachmentRef {
   id: string;
@@ -24,36 +17,51 @@ export interface SupportAttachmentRef {
   signed_url?: string | null;
 }
 
-export function classifySupportAttachment(
-  mime: string,
-  fileName: string
-): { kind: 'image' | 'video'; mimeType: string } | null {
-  const m = (mime || '').toLowerCase().trim();
-  const ext = (fileName || '').toLowerCase().split('.').pop() || '';
-  if (
-    ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'].includes(m) ||
-    ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)
-  ) {
-    const resolvedMime =
-      m === 'image/jpg'
-        ? 'image/jpeg'
-        : SUPPORT_ALLOWED_MIME_TYPES.has(m)
-        ? m
-        : ext === 'jpg' || ext === 'jpeg'
-        ? 'image/jpeg'
-        : ext === 'webp'
-        ? 'image/webp'
-        : ext === 'gif'
-        ? 'image/gif'
-        : 'image/png';
-    return { kind: 'image', mimeType: resolvedMime };
-  }
-  if (['video/mp4', 'video/webm'].includes(m) || ['mp4', 'webm'].includes(ext)) {
-    const resolvedMime =
-      m === 'video/webm' || ext === 'webm' ? 'video/webm' : 'video/mp4';
-    return { kind: 'video', mimeType: resolvedMime };
-  }
-  return null;
+/**
+ * Approves one file for a ticket and returns what the browser needs to upload it: the path is chosen here,
+ * inside this workspace's and ticket's folder, and the token works for that path only. Size and type are
+ * checked again by the bucket when the file arrives.
+ */
+export async function prepareSupportUpload(
+  admin: ReturnType<typeof createAdminClient>,
+  workspaceId: string,
+  ticketId: string,
+  input: unknown
+): Promise<
+  | { error: string }
+  | {
+      attachment: SupportAttachmentRef;
+      upload: { bucket: string; path: string; token: string; contentType: string };
+    }
+> {
+  const body = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const name = typeof body.file_name === 'string' ? body.file_name.slice(0, 260) : '';
+  const type = typeof body.mime_type === 'string' ? body.mime_type.slice(0, 100) : '';
+  const size = typeof body.file_size === 'number' && Number.isFinite(body.file_size) ? body.file_size : 0;
+  if (!name) return { error: 'File is required. If you just updated the app, refresh the page and try again.' };
+
+  const problem = supportFileProblem({ name, type, size });
+  const classified = classifySupportAttachment(type, name);
+  if (problem || !classified) return { error: problem || 'Unsupported format.' };
+
+  const id = crypto.randomUUID();
+  const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'upload';
+  const path = `${workspaceId}/${ticketId}/${id}_${safeName}`;
+  const { data, error } = await admin.storage.from(SUPPORT_BUCKET).createSignedUploadUrl(path);
+  if (error || !data?.token) throw new Error(`Upload could not be prepared: ${error?.message || 'no token'}`);
+
+  return {
+    attachment: {
+      id,
+      file_name: name,
+      mime_type: classified.mimeType,
+      file_size: size,
+      kind: classified.kind,
+      storage_path: path,
+      signed_url: null,
+    },
+    upload: { bucket: SUPPORT_BUCKET, path, token: data.token, contentType: classified.mimeType },
+  };
 }
 
 /**
