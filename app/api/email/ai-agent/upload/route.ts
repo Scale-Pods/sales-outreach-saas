@@ -6,28 +6,13 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { emailLlmFetch } from '@/lib/email/ai-budget';
+import { classifyUpload, extractAttachmentText } from '@/lib/ai/attachments';
+import { ATTACHMENT_TYPES_LABEL } from '@/lib/ai/attachment-types';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
-
-function classifyAttachment(mime: string, fileName: string): 'image' | 'document' | 'audio' | null {
-  const m = (mime || '').toLowerCase();
-  const ext = fileName.toLowerCase().split('.').pop() || '';
-  if (['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(m) || ['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
-    return 'image';
-  }
-  if (
-    ['text/plain', 'text/markdown', 'text/csv', 'application/json', 'application/csv'].includes(m) ||
-    ['txt', 'md', 'csv', 'json', 'log'].includes(ext)
-  ) {
-    return 'document';
-  }
-  if (m.startsWith('audio/') || ['mp3', 'wav', 'webm', 'm4a', 'ogg'].includes(ext)) {
-    return 'audio';
-  }
-  return null;
-}
+// the host refuses a request body over 4.5 MB before it reaches this route
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
@@ -55,19 +40,17 @@ export async function POST(request: NextRequest) {
     }
 
     if (file.size > MAX_FILE_BYTES) {
-      return NextResponse.json({ success: false, error: 'File exceeds 15MB limit' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'That file is over the 4 MB limit.' }, { status: 400 });
     }
 
-    const kind = classifyAttachment(file.type, file.name);
-    if (!kind) {
+    const accepted = classifyUpload(file.type, file.name);
+    if (!accepted) {
       return NextResponse.json(
-        {
-          success: false,
-          error: 'Unsupported file format. Supported: PNG, JPEG, WEBP, TXT, MD, CSV, JSON, and audio notes.',
-        },
+        { success: false, error: `That file type can't be read. Supported: ${ATTACHMENT_TYPES_LABEL}.` },
         { status: 400 }
       );
     }
+    const { kind, format } = accepted;
 
     // Verify or initialize user+workspace session
     if (sessionId) {
@@ -98,16 +81,26 @@ export async function POST(request: NextRequest) {
       sessionId = createdSession.id;
     }
 
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const documentText = kind === 'document' ? await extractAttachmentText(format, bytes) : null;
+    if (kind === 'document' && !documentText) {
+      return NextResponse.json(
+        { success: false, error: 'No text could be read from that file. If it is a scan or a picture, attach a screenshot instead.' },
+        { status: 400 }
+      );
+    }
+    // PDF, Word and Excel are kept as their text: the bucket takes only a few types
+    const asText = format === 'pdf' || format === 'docx' || format === 'xlsx';
+
     const fileId = crypto.randomUUID();
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storagePath = `${workspace.id}/${sessionId}/${fileId}_${safeName}`;
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const mimeType = file.type || (kind === 'image' ? 'image/png' : 'text/plain');
+    const storagePath = `${workspace.id}/${sessionId}/${fileId}_${safeName}${asText ? '.txt' : ''}`;
+    const mimeType = accepted.storageMime;
 
     const admin = createAdminClient();
     const { error: uploadErr } = await admin.storage
       .from('ai-agent-uploads')
-      .upload(storagePath, bytes, {
+      .upload(storagePath, asText ? Buffer.from(documentText!, 'utf8') : bytes, {
         contentType: mimeType,
         upsert: false,
       });
@@ -119,7 +112,7 @@ export async function POST(request: NextRequest) {
 
     let extractedText: string | null = null;
     if (kind === 'document') {
-      extractedText = bytes.toString('utf8').slice(0, 64000);
+      extractedText = documentText;
     } else if (kind === 'audio' && process.env.OPENAI_API_KEY) {
       try {
         const oaiForm = new FormData();

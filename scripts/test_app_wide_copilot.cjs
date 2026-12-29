@@ -48,10 +48,11 @@ let passed = 0;
 const ok = (label) => { passed++; console.log(`✓ ${label}`); };
 
 (async () => {
-  for (const m of ['how do I create a WhatsApp campaign?', 'how do I move a deal to won?', 'what is a utility template', 'why are my whatsapp messages failing?', 'hi']) {
+  for (const m of ['how do I create a WhatsApp campaign?', 'how do I move a deal to won?', 'what is a utility template', 'hi']) {
     assert.equal(classifyIntentTier({ message: m }).tier, 'free_chat', `"${m}" should be free`);
   }
-  for (const m of ['How did my WhatsApp campaign do?', 'Create a WhatsApp campaign for the lead list Founders', 'Move Asha to meeting booked', 'Prepare an outreach for these leads']) {
+  // a report that something is wrong is checked against their own data, not answered from a guide
+  for (const m of ['How did my WhatsApp campaign do?', 'why are my whatsapp messages failing?', 'Create a WhatsApp campaign for the lead list Founders', 'Move Asha to meeting booked', 'Prepare an outreach for these leads']) {
     assert.equal(classifyIntentTier({ message: m }).tier, 'metered_agent', `"${m}" needs the workspace tools`);
   }
   ok('how-to questions stay free; asks about your own data or a draft use the tools');

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { PendingAttachment } from './types';
 import { CreditCoin } from '@/components/platform/credit-coin';
+import { ATTACHMENT_ACCEPT } from '@/lib/ai/attachment-types';
 
 export interface ComposerAttachmentItem extends PendingAttachment {
   status?: 'uploading' | 'done' | 'error';
@@ -403,7 +404,7 @@ export function Composer({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/png,image/jpeg,image/webp,.txt,.md,.csv,.json,audio/webm,audio/mpeg,audio/wav,audio/mp4"
+                accept={ATTACHMENT_ACCEPT}
                 onChange={(e) => {
                   const files = Array.from(e.target.files || []);
                   if (files.length > 0) onFilesSelected(files);
