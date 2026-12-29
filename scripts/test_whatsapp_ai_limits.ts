@@ -236,6 +236,16 @@ async function main() {
     await auto(C, "Do you work with clinics?", from(C, "Do you work with clinics?"));
     ok(open().length === 1 && /Their last 2 messages/.test(prompts.at(-1)!.messages[0].content), `with approve first, one draft covers both (${open().length})`);
 
+    // the daily limit per person counts AI replies, not their messages
+    fresh();
+    settings({ maxAutoReplies: 1 });
+    const lines3 = ["hello", "hi there", "this is naveen"];
+    const ids = lines3.map((body) => from(C, body));
+    const three = await Promise.all(lines3.map((body, i) => auto(C, body, ids[i])));
+    ok(three.filter((o) => o.sent).length === 1 && sent().length === 1 && /Their last 3 messages/.test(prompts[0].messages[0].content), `three messages get one reply (${three.map((o) => o.reason).join(", ")})`);
+    const next = await auto(C, "Do you have a trial?", from(C, "Do you have a trial?"));
+    ok(next.reason === "reply_limit", `and it counts once: the next reply is the one over a limit of 1 (${next.reason})`);
+
     // a bot repeating itself
     fresh();
     const bot = "Thank you for contacting Sunrise Clinic. We will get back to you shortly.";
