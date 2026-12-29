@@ -337,7 +337,19 @@ Apple Mail and some security scanners open emails automatically. ScalePods filte
 Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=agents\`) or Copilot preferences under **AI Copilot** in the Workspace menu (\`/dashboard/copilot\`):
 - **Modes:** \`review\` (creates drafts for human approval) or \`autopilot\`.
 - **Natural Reply Delay (\`reply_delay_minutes\`):** When \`reply_delay_minutes > 0\`, autopilot saves scheduled drafts with \`scheduled_send_at\` and dispatches them asynchronously on \`cron/tick\` after re-checking DNC and manual replies.
-- **Safety Gates:** \`skip_ooo\`, \`skip_auto_replies\`, \`skip_not_interested\`, \`max_auto_replies_per_lead\`, and prompt-injection delimiters.`,
+- **Safety Gates:** \`skip_ooo\`, \`skip_auto_replies\`, \`skip_not_interested\`, \`max_auto_replies_per_lead\`, and prompt-injection delimiters.
+
+## Set up a reply agent
+
+1. Connect an inbox under **Email Accounts**.
+2. Under **AI Agents**, press **Create Reply Agent** and add your prices, services and common questions under **Knowledge Base**.
+3. Use **Test your agent** to hold a conversation as a customer. Nothing is sent.
+4. Press **Activate**. Start with Review in Unibox.
+5. To test with real email, start a campaign with one lead (another address of yours) and reply to the email you get.
+
+## Why the agent didn't answer an email
+
+By default a reply agent answers only people you emailed through a campaign, so an email written to your inbox from a new address is left alone. It also stays quiet for out-of-office and automatic mail, a "not interested", an opt-out, and a message that only closes the conversation, like "thanks".`,
   },
   {
     slug: 'lead-management-and-discovery',

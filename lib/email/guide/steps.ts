@@ -290,7 +290,10 @@ export const EMAIL_GUIDE_STEPS: EmailGuideStep[] = [
         target: 'email-unibox-ai',
       },
       {
-        text: 'In AI agents, turn on a reply agent. Start with Review in Unibox, so AI drafts and you press send.',
+        text: 'In AI agents, create a reply agent and add your prices and common questions to its Knowledge Base.',
+      },
+      {
+        text: 'Try it in Test your agent, then press Activate. Start with Review in Unibox, so AI drafts and you press send.',
       },
       { text: 'Out-of-office replies are spotted for you, and those leads carry on later.' },
     ],
