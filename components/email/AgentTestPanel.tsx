@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { TypingDots } from '@/components/platform/typing-dots';
 
 /**
  * Chat with a Reply Agent before customers do. Write as the customer and see what the agent would write
@@ -10,6 +11,7 @@ type Result = {
   outcome: 'send' | 'later' | 'review' | 'none' | 'stop';
   note: string;
   reply: string | null;
+  holding: string | null;
   intent: string | null;
   sources: string[];
   alerts: boolean;
@@ -94,6 +96,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
                 <span className="font-semibold text-fg-2">{HEADLINE[l.result.outcome]}.</span> {l.result.note}
                 {l.result.alerts ? ' Your escalation email would be told.' : ''}
               </p>
+              {l.result.holding && <p>Meanwhile they get: “{l.result.holding}”</p>}
               {(l.result.sources.length > 0 || l.result.intent) && (
                 <details>
                   <summary className="cursor-pointer text-brand">Why</summary>
@@ -114,7 +117,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
             </p>
           ),
         )}
-        {busy && <p className="text-[11px] text-fg-3">The agent is thinking…</p>}
+        {busy && <TypingDots label="The agent is writing" className="ml-auto bg-brand/10" />}
       </div>
 
       {error && <p className="text-[11px] text-danger">{error}</p>}

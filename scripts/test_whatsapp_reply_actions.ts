@@ -95,12 +95,12 @@ async function main() {
 
     setup([rule("pricing", "template")]);
     await arrives(text("How much does it cost?"));
-    check(!templates().length && !open().length && !fake.sent.length && enrolment() === "replied", "no template chosen: nothing goes, the campaign still stops");
+    check(!templates().length && !open().length && fake.sent.length === 1 && enrolment() === "replied", "no template chosen: the AI answers instead, the campaign still stops");
 
     setup(price);
     table("whatsapp_templates")[0].status = "PENDING";
     await arrives(text("How much does it cost?"));
-    check(!templates().length && !open().length && !fake.sent.length, "a template that isn't approved is not sent");
+    check(!templates().length && !open().length && fake.sent.length === 1 && /passed it to our team/.test(fake.sent[0].text), "a template that isn't approved is not sent, and they're told the team has their message");
 
     setup([rule("pricing", "template", { ...PRICES, templateParams: ["{{first_name}}", "{{company}}"] })]);
     await arrives(text("How much does it cost?"));
@@ -125,7 +125,7 @@ async function main() {
     setup(price, { maxAutoReplies: 1 });
     await arrives(text("How much does it cost?"));
     await arrives(text("What is the price again?"));
-    check(templates().length === 1 && table("contact_holds").length === 1, "the daily limit of automatic replies holds for templates too");
+    check(templates().length === 1 && !table("contact_holds").length && /passed it to our team/.test(fake.sent.at(-1)?.text ?? ""), "the daily limit of automatic replies holds for templates too, and they're told");
 
     /* ── follow up later ── */
     const LATER = rule("not_now", "schedule_followup", { ...PRICES, delayMinutes: 3 * 1440 });
@@ -203,10 +203,10 @@ async function main() {
 
     setup([rule("not_now", "schedule_followup", { delayMinutes: 3 * 1440 })]);
     await arrives(text("Not now, maybe later"));
-    check(!open().length && !fake.sent.length && !fake.prompts.length, "three days with no template can't be delivered, so nothing is kept");
+    check(!open().length && fake.sent.length === 1, "three days with no template can't be delivered, so nothing is kept and the message is just answered");
     setup([rule("not_now", "schedule_followup")]);
     await arrives(text("Not now, maybe later"));
-    check(!open().length && !fake.sent.length && !fake.prompts.length && enrolment() === "replied", "the starting rule with no wait behaves as before");
+    check(!open().length && fake.sent.length === 1 && enrolment() === "replied", "the starting rule with no wait keeps nothing, and the message is answered");
 
     /* ── the test chat says the same ── */
     setup([LATER, ...price]);

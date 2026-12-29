@@ -1,3 +1,8 @@
+/** Where the autopilot choices live in workspace_settings. */
+export const EMAIL_REPLY_POLICY_KEY = 'email.ai_replies';
+/** 'everyone': autopilot answers every real person. 'careful': only clear cases, the rest wait. */
+export type AutopilotAnswers = 'everyone' | 'careful';
+
 /** AI reply settings of a workspace and their starting values. Kept apart from the server code so pages can use it without downloading the database library. */
 export interface WorkspaceAiSettings {
   workspace_id: string;
@@ -9,6 +14,9 @@ export interface WorkspaceAiSettings {
   classify_confidence_threshold: number;
   auto_reply_mode: 'off' | 'draft_only' | 'autopilot';
   max_autopilot_replies_per_thread: number;
+  /** kept in workspace_settings, not in workspace_ai_settings; the settings route adds them */
+  autopilot_answers?: AutopilotAnswers;
+  holding_message?: string;
   updated_at?: string;
 }
 
@@ -22,5 +30,5 @@ export const DEFAULT_AI_SETTINGS: Omit<WorkspaceAiSettings, 'workspace_id'> = {
   auto_classify_enabled: true,
   classify_confidence_threshold: 0.8,
   auto_reply_mode: 'draft_only',
-  max_autopilot_replies_per_thread: 1,
+  max_autopilot_replies_per_thread: 5,
 };

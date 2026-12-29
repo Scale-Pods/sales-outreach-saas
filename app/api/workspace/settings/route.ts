@@ -32,6 +32,8 @@ export const PUT = handle(async (req) => {
     if (key === "credentials") throw new HttpError(400, "Keys are saved through /api/workspace/credentials");
     // the old n8n webhook settings held a signing secret in plain text; they are no longer used
     if (key.endsWith(".automation")) throw new HttpError(410, "Automation webhooks were removed: WhatsApp and email run in the app.");
+    // these change what email autopilot sends by itself, so only the AI settings route (owners and admins) writes them
+    if (key === "email.ai_replies") throw new HttpError(400, "These are saved on the AI settings page");
     if (value === undefined) throw new HttpError(400, "Missing value");
     if (!key.startsWith("voice")) assertInput(value);
     if (JSON.stringify(value).length > MAX_BYTES) throw new HttpError(413, "Setting is too large");

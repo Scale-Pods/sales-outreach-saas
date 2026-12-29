@@ -44,6 +44,8 @@ const Config = z
         requireApprovalFirst: z.boolean(),
         blockedTopics: z.string().max(5000),
         triggers: z.array(Trigger).max(40),
+        otherMessages: z.enum(["reply", "draft", "silent"]),
+        holdingMessage: z.string().max(2000),
     })
     .partial();
 const Body = z.object({

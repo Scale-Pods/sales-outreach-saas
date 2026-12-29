@@ -372,7 +372,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
       {
         heading: 'Autopilot',
-        body: 'The agent sends the reply for you in the same email thread, but only when every safety check passes. Only workspace owners and admins can turn autopilot on, because the emails go out in your name.',
+        body: 'The agent sends the reply for you in the same email thread, but only when every safety check passes. Only workspace owners and admins can turn autopilot on, because the emails go out in your name. It answers everyone who writes, a plain hello included, unless you choose "Only clear cases" in AI copilot.',
+      },
+      {
+        heading: 'When a reply waits for you',
+        body: 'On autopilot, if a real person’s message has to wait for your team (the AI wants a person, a limit is reached, or it could not write), they get a short email saying your team has it, at most once a day per conversation. The message stays unread. Change the wording in AI copilot, or empty it to send nothing.',
       },
       {
         heading: 'Safety limits',

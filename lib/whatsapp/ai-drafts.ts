@@ -17,6 +17,7 @@ import { RULE_DRAFT_ACTIONS, hasTemplateRoom, type RuleTemplate } from "./rule-a
 import { lastInboundAt, sendWhatsApp } from "./send";
 import { isNotAReply } from "@/lib/outreach/auto-reply";
 import { mayContact } from "@/lib/outreach/contact";
+import { asksSomething, isShortAck } from "@/lib/agents/reply-policy";
 import { restStore } from "@/lib/outreach/store";
 
 export type AiDraft = {
@@ -113,11 +114,12 @@ export async function expireRuleDrafts(workspaceId: string, contact: string) {
 /** `ownWords`: a reaction, a WhatsApp notice or their phone's away message doesn't count. */
 async function customerWroteSince(workspaceId: string, contact: string, since: string, ownWords = false): Promise<boolean> {
     const rows = await db
-        .get<{ id: string; message_type?: string | null; meta?: { reply?: { group?: string } } | null }[]>(
-            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.inbound&contact=${eq(contact)}&sent_at=gt.${encodeURIComponent(since)}&select=id,message_type,meta&limit=20`,
+        .get<{ id: string; body?: string | null; message_type?: string | null; meta?: { reply?: { group?: string } } | null }[]>(
+            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&direction=eq.inbound&contact=${eq(contact)}&sent_at=gt.${encodeURIComponent(since)}&select=id,body,message_type,meta&limit=20`,
         )
         .catch(() => []);
-    return ownWords ? rows.some((r) => !isNotAReply(r.message_type || "") && r.meta?.reply?.group !== "auto") : rows.length > 0;
+    // a "thanks" while a reply waits for its time doesn't answer it
+    return ownWords ? rows.some((r) => !isNotAReply(r.message_type || "") && r.meta?.reply?.group !== "auto") : rows.some((r) => !isShortAck(r.body || "") || asksSomething(r.body));
 }
 
 /** Meta's daily limit matters only for writing to someone outside their 24-hour window. */

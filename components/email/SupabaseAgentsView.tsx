@@ -986,7 +986,7 @@ export function SupabaseAgentsView() {
                       ). Messages outside this audience never reach the AI and cost zero credits. Existing older Unibox replies remain untouched until you click{' '}
                       <strong className="text-success">Run on Unhandled Replies</strong> above (
                       {editingAgent.mode === 'autopilot'
-                        ? 'Autopilot sends replies >= 80% confidence; lower confidence saves as Unibox AI Draft'
+                        ? 'Autopilot sends replies by itself; what waits for you is saved as a Unibox AI Draft'
                         : 'Review mode stages AI Drafts in Unibox without auto-sending'}
                       ).
                     </p>

@@ -22,6 +22,7 @@ import { WorkspaceAiSettings, DEFAULT_AI_SETTINGS } from '@/lib/email/ai-setting
 import { Slider, Select } from '@/components/email/ui';
 import { ScalePodsOrbitalLoader, ScalePodsStatusBeacon } from '@/components/email/ui/animations';
 import { MAX } from '@/lib/validation/limits';
+import { HOLDING_MAX_CHARS } from '@/lib/agents/reply-policy';
 import { AiMark } from '@/components/platform/ai-mark';
 
 /**
@@ -190,6 +191,8 @@ export default function SupabaseAiSettingsView({ part }: { part: 'business' | 'e
           classify_confidence_threshold: settings.classify_confidence_threshold,
           auto_reply_mode: settings.auto_reply_mode,
           max_autopilot_replies_per_thread: settings.max_autopilot_replies_per_thread,
+          autopilot_answers: settings.autopilot_answers,
+          holding_message: settings.holding_message,
         }),
       });
 
@@ -505,8 +508,7 @@ export default function SupabaseAiSettingsView({ part }: { part: 'business' | 'e
                 What the AI sticks to when it replies by itself
               </div>
               <ul className="list-disc space-y-1 pl-5 text-[11.5px] leading-relaxed text-fg-2">
-                <li>It answers only people it is at least 85% sure are interested.</li>
-                <li>It never answers people who ask to stop, or away messages.</li>
+                <li>It never answers people who ask to stop or say no, away messages or other automatic mail.</li>
                 <li>Its answer stays in the same email conversation.</li>
               </ul>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
@@ -517,12 +519,51 @@ export default function SupabaseAiSettingsView({ part }: { part: 'business' | 'e
                   align="right"
                   className="w-48"
                   options={[
-                    { value: '1', label: '1 reply (safest)' },
+                    { value: '1', label: '1 reply' },
                     { value: '2', label: '2 replies' },
                     { value: '3', label: '3 replies' },
+                    { value: '5', label: '5 replies' },
+                    { value: '10', label: '10 replies' },
                   ]}
                 />
               </div>
+            </div>
+          )}
+
+          {settings.auto_reply_mode !== 'off' && (
+            <div className="mt-4 space-y-4 rounded-lg border border-line bg-surface-2 p-4">
+              <div className="text-xs font-semibold text-fg">
+                So nobody is left without an answer
+                <p className="mt-1 text-[11.5px] font-normal text-fg-3">Used by autopilot, here and in your Reply Agents.</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-medium text-fg-2">What autopilot answers</span>
+                <Select
+                  value={settings.autopilot_answers || 'everyone'}
+                  onValueChange={(val) => setSettings({ ...settings, autopilot_answers: val === 'careful' ? 'careful' : 'everyone' })}
+                  align="right"
+                  className="w-56"
+                  options={[
+                    { value: 'everyone', label: 'Everyone who writes' },
+                    { value: 'careful', label: 'Only clear cases' },
+                  ]}
+                />
+              </div>
+              <p className="text-[11.5px] text-fg-3">
+                {settings.autopilot_answers === 'careful'
+                  ? 'Anything the AI is unsure about waits for you.'
+                  : 'A hello or an unclear message gets an answer that asks what they need.'}
+              </p>
+              <Field label="Sent while a message waits for your team" hint="Empty sends nothing">
+                <AutoTextarea
+                  minRows={2}
+                  value={settings.holding_message ?? ''}
+                  onChange={(v) => setSettings({ ...settings, holding_message: v.slice(0, HOLDING_MAX_CHARS) })}
+                  placeholder="Nothing is sent"
+                  className={inputCls}
+                />
+              </Field>
+              <p className="text-[11.5px] text-fg-3">With the greeting and sign-off added. At most once a day per conversation, and the message stays unread for you to answer.</p>
             </div>
           )}
         </Section>
@@ -609,6 +650,8 @@ function settingsKey(s: WorkspaceAiSettings): string {
     s.classify_confidence_threshold,
     s.auto_reply_mode,
     s.max_autopilot_replies_per_thread,
+    s.autopilot_answers || '',
+    s.holding_message ?? '',
   ]);
 }
 
