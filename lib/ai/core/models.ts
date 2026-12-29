@@ -1,14 +1,14 @@
 /**
  * Which model answers a ScalePods AI turn. Prices per 1M tokens are in lib/ai/core/pricing.ts.
- *  - gpt-6-luna: quick questions and how-tos (reads images too).
- *  - gpt-6.1-terra: screenshots, files and "why isn't this working" checks.
- *  - claude-haiku-5-5: long copywriting, when an Anthropic key is set, or when picked.
+ *  - gpt-6-luna: everything by default. It reads screenshots and calls tools, and is given a little time
+ *    to think on screenshots, files and "why isn't this working" checks.
+ *  - claude-haiku-5-5: long copywriting when an Anthropic key is set, or when picked.
+ * Both cost the same per token; no dearer model is used.
  */
 import type { AiProvider } from '@/lib/email/ai-model-router';
 
 export const ASSISTANT_MODELS = {
   fast: 'gpt-6-luna',
-  smart: 'gpt-6.1-terra',
   claude: 'claude-haiku-5-5',
 } as const;
 
@@ -43,21 +43,22 @@ export function selectAssistantModel(params: {
   const hasFile = attachments.some((a) => a.kind === 'image' || a.kind === 'document');
   const hasAnthropic = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
 
-  if (params.free) return { provider: 'openai', model: ASSISTANT_MODELS.fast, effort: 'none', reason: 'free_chat' };
+  // thinking costs a few more output tokens and some speed, so only where the answer needs working out
+  const needsThought = hasFile || Boolean(params.followUp) || describesProblem(params.message);
+  const luna = (reason: string): AssistantSelection => ({
+    provider: 'openai',
+    model: ASSISTANT_MODELS.fast,
+    effort: needsThought && !params.free ? 'low' : 'none',
+    reason,
+  });
+  const haiku = (reason: string): AssistantSelection => ({ provider: 'anthropic', model: ASSISTANT_MODELS.claude, effort: 'low', reason });
 
-  if (params.preferred === ASSISTANT_MODELS.smart) return { provider: 'openai', model: ASSISTANT_MODELS.smart, effort: 'low', reason: 'picked' };
-  if (params.preferred === ASSISTANT_MODELS.fast) return { provider: 'openai', model: ASSISTANT_MODELS.fast, effort: 'none', reason: 'picked' };
-  // Claude is only used for text turns here: screenshots go to the OpenAI models
-  if (params.preferred === ASSISTANT_MODELS.claude && hasAnthropic && !attachments.some((a) => a.kind === 'image')) {
-    return { provider: 'anthropic', model: ASSISTANT_MODELS.claude, effort: 'low', reason: 'picked' };
-  }
+  if (params.free) return luna('free_chat');
+  if (params.preferred === ASSISTANT_MODELS.claude && hasAnthropic) return haiku('picked');
+  if (params.preferred === ASSISTANT_MODELS.fast) return luna('picked');
 
-  if (hasFile) return { provider: 'openai', model: ASSISTANT_MODELS.smart, effort: 'low', reason: 'screenshot_or_file' };
-  if (params.followUp || describesProblem(params.message)) {
-    return { provider: 'openai', model: ASSISTANT_MODELS.smart, effort: 'low', reason: 'diagnosis' };
-  }
-  if (hasAnthropic && COPY_RE.test(params.message || '')) {
-    return { provider: 'anthropic', model: ASSISTANT_MODELS.claude, effort: 'low', reason: 'copywriting' };
-  }
-  return { provider: 'openai', model: ASSISTANT_MODELS.fast, effort: 'none', reason: 'quick' };
+  if (hasFile) return luna('screenshot_or_file');
+  if (needsThought) return luna('diagnosis');
+  if (hasAnthropic && COPY_RE.test(params.message || '')) return haiku('copywriting');
+  return luna('quick');
 }

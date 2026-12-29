@@ -1,6 +1,6 @@
 /**
- * One streamed turn on OpenAI's Responses API. The current GPT-6 models only call tools there once they
- * are allowed to think, and it is what reads screenshots with tools on the same turn.
+ * One streamed turn on OpenAI's Responses API. It is where the GPT-6 models can think and call tools in
+ * the same turn (Chat Completions allows tools only with thinking off).
  * Nothing is stored at OpenAI (`store: false`); reasoning is carried between tool rounds encrypted.
  */
 import type { RoutedChatMessage, RoutedTokenUsage, RoutedToolCall, RoutedToolDefinition } from '@/lib/email/ai-model-router';

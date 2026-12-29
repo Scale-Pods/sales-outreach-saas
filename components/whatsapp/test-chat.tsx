@@ -145,12 +145,13 @@ export function TestChat({ config }: { config: AiConfig }) {
             <div className="flex gap-2 border-t border-tint/[0.08] py-3">
                 <Select
                     aria-label="Send as"
-                    className="w-[130px] shrink-0"
+                    className="!w-[130px] shrink-0"
                     value={attachment}
                     onChange={(e) => setAttachment(e.target.value)}
                     options={[{ value: "", label: "Text" }, { value: "photo", label: "With a photo" }, { value: "file", label: "With a file" }, { value: "voice note", label: "Voice note" }]}
                 />
                 <Input
+                    className="min-w-0 flex-1"
                     value={attachment === "voice note" ? "" : text}
                     disabled={attachment === "voice note"}
                     maxLength={1000}

@@ -766,7 +766,7 @@ export function WhatsAppTemplatesPanel() {
                     <div className="flex flex-wrap items-center gap-2">
                         {numbers.length > 1 && (
                             <Select
-                                className="w-[200px]"
+                                className="!w-[200px]"
                                 value={numberId}
                                 onChange={(e) => setNumberId(e.target.value)}
                                 options={numbers.map((n) => ({ value: n.id, label: `${n.display_phone_number || n.phone_number_id}${n.is_default ? " (default)" : ""}` }))}

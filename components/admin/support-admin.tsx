@@ -102,7 +102,7 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
     return (
         <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-                <Select className="w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={[{ value: "open_any", label: "Not resolved" }, { value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All tickets" }]} />
+                <Select className="!w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={[{ value: "open_any", label: "Not resolved" }, { value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All tickets" }]} />
                 <DateRangePicker className="ml-auto" align="end" />
                 <Button size="sm" variant="ghost" icon={RefreshCw} onClick={load} title="Check for new tickets and replies">
                     Refresh
@@ -150,7 +150,7 @@ export function SupportAdmin({ workspaceId, query = "" }: { workspaceId?: string
                                             <Button size="sm" variant="primary" icon={Send} loading={busy} disabled={!reply.trim()} title="The customer sees this on their Help & support page" onClick={() => patch(t.id, { reply, status: t.status === "open" ? "in_progress" : undefined })}>
                                                 Send reply
                                             </Button>
-                                            <Select className="w-[200px]" value={t.status} onChange={(e) => patch(t.id, { status: e.target.value })} options={[{ value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "waiting_customer", label: "Waiting for customer (email)" }, { value: "resolved", label: "Resolved" }]} />
+                                            <Select className="!w-[200px]" value={t.status} onChange={(e) => patch(t.id, { status: e.target.value })} options={[{ value: "open", label: "Open" }, { value: "in_progress", label: "In progress" }, { value: "waiting", label: "Waiting for customer" }, { value: "waiting_customer", label: "Waiting for customer (email)" }, { value: "resolved", label: "Resolved" }]} />
                                             <a className="inline-flex h-8 items-center px-2 text-[12px] font-semibold text-violet2 hover:underline" href={`/admin/email/tickets/${t.id}`} title="Chat with the customer beside their account's checks and fixes">
                                                 Open in workbench
                                             </a>
