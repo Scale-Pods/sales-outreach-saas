@@ -8,7 +8,8 @@ import { classifyInboundReply } from "@/lib/email/reply-classifier";
 import { isOutOfCredits } from "@/lib/credits/charge";
 import { db, eq } from "@/lib/supabase/admin";
 import { defaultAiConfig, type AiConfig } from "@/lib/saas/channels";
-import { composeReply, leadCard, leadCardText, loadAiSetup, planReply, withinHours, type LeadCard } from "./ai-reply";
+import { composeReply, followUpTrigger, leadCard, leadCardText, loadAiSetup, planReply, withinHours, type LeadCard } from "./ai-reply";
+import { resolveRuleTemplate, waitWords } from "./rule-actions";
 import { NO_CREDITS_MESSAGE } from "./ai-limits";
 import { isOptOutText } from "./inbound";
 import { groupOf } from "./reply-groups";
@@ -78,13 +79,38 @@ export async function runTestChat(input: { workspaceId: string; transcript: Test
     if (plan.kind === "stop") return done("stop", "The AI stops all messages to this person and your team is told.", plan.trigger);
     if (plan.kind === "quiet") return done("quiet", QUIET[plan.reason], plan.trigger ?? null);
 
+    const history = transcript.map((t) => ({ direction: t.from === "customer" ? ("inbound" as const) : ("outbound" as const), body: t.text }));
+    if (plan.kind === "followup" || plan.kind === "template") {
+        const { trigger } = plan;
+        const later = plan.kind === "followup";
+        const wait = Math.max(0, trigger.delayMinutes || 0);
+        // "Someone new" has no name here; in a real chat their WhatsApp profile gives one
+        const made = trigger.templateName?.trim() ? await resolveRuleTemplate({ workspaceId, contact: null, trigger, leadId: input.leadId, fallbackName: input.leadId ? undefined : "Alex" }) : null;
+        if (made && !made.ok) return done("quiet", `Nothing is sent and your team is told. ${made.problem}`, trigger.name);
+        const written = made ? null : await composeReply({ workspaceId, setup, history, trigger: followUpTrigger(trigger), lead, feature: "whatsapp.test_chat", attachment: attachment ?? undefined });
+        if (written && !written.ok) return written;
+        const reply = made?.ok ? made.preview : written?.ok ? written.text : "";
+        const asDraft = !later && (plan.asDraft || Boolean(attachment));
+        const over = !later && !asDraft && transcript.filter((t) => t.from === "business").length >= Math.max(0, config.maxAutoReplies || 0);
+        if (over) return done("handoff", "The AI has reached your limit of replies per person per day, so your team takes over.", trigger.name);
+        const inHours = withinHours(config, new Date(Date.now() + wait * 60_000));
+        const outcome = asDraft || (!later && !inHours) ? "approve" : later || wait > 0 ? "later" : "send";
+        const note = later
+            ? `Nothing is sent now. This follow-up is due in ${waitWords(wait)}${config.requireApprovalFirst ? " and would then wait for your OK" : ""}. It's dropped if they write again first.`
+            : outcome === "approve"
+              ? "This template would wait for you to check and send it."
+              : outcome === "later"
+                ? `This template would go after ${waitWords(wait)}, unless they write again first.`
+                : "This template would be sent by itself.";
+        return { ok: true, outcome, note, reply, rule: trigger.name, sources: written?.ok ? written.sources : [], lead: lead.text, credits: written?.ok ? written.credits : 0, saved: saved.saved };
+    }
+
     const { trigger } = plan;
     const asDraft = plan.asDraft || Boolean(attachment);
     const earlier = transcript.filter((t) => t.from === "business").length;
     const cap = Math.max(0, config.maxAutoReplies || 0);
     if (!asDraft && earlier >= cap) return done("handoff", `The AI has replied ${earlier} times, your limit per person per day, so your team takes over.`, trigger.name);
 
-    const history = transcript.map((t) => ({ direction: t.from === "customer" ? ("inbound" as const) : ("outbound" as const), body: t.text }));
     const out = await composeReply({ workspaceId, setup, history, trigger, lead, feature: "whatsapp.test_chat", attachment: attachment ?? undefined });
     if (!out.ok) return out;
     const delay = Math.max(0, trigger.delayMinutes || 0);
