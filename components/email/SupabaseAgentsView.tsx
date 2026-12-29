@@ -1,6 +1,7 @@
 'use client';
 
 import AgentTestPanel from './AgentTestPanel';
+import AgentGoLive from './AgentGoLive';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
@@ -22,7 +23,6 @@ import {
   X,
   Power,
   Play,
-  Info,
   ChevronDown,
   Users,
   Mail,
@@ -363,6 +363,9 @@ export function SupabaseAgentsView() {
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const kbFileInputRef = useRef<HTMLInputElement | null>(null);
+  const testPanelRef = useRef<HTMLDivElement | null>(null);
+  // agents tried in "Test your agent" since this page opened
+  const [triedAgentIds, setTriedAgentIds] = useState<string[]>([]);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -971,28 +974,16 @@ export function SupabaseAgentsView() {
 
             {/* DELIVERABILITY AGENT DETAIL OR REPLY AGENT 2-COL GRID */}
             {editingAgent.agent_type === 'reply_agent' && (
-              <div className="p-3.5 rounded-xl border border-transparent bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
-                <div className="flex items-start gap-2.5 max-w-3xl">
-                  <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <div className="font-semibold text-fg">How Reply Agent Works</div>
-                    <p className="text-[11px] text-fg-3 leading-relaxed">
-                      When <strong className="text-fg">Active</strong>, this Reply Agent acts only on its configured audience (
-                      {(editingAgent.audience || 'campaign_leads') === 'campaign_leads'
-                        ? editingAgent.campaign_scope === 'all'
-                          ? 'leads in all workspace campaigns'
-                          : `leads in ${editingAgent.campaign_ids.length} selected campaign(s)`
-                        : 'contacts in your workspace lead base'}
-                      ). Messages outside this audience never reach the AI and cost zero credits. Existing older Unibox replies remain untouched until you click{' '}
-                      <strong className="text-success">Run on Unhandled Replies</strong> above (
-                      {editingAgent.mode === 'autopilot'
-                        ? 'Autopilot sends replies by itself; what waits for you is saved as a Unibox AI Draft'
-                        : 'Review mode stages AI Drafts in Unibox without auto-sending'}
-                      ).
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <AgentGoLive
+                key={editingAgent.id}
+                active={(agents.find((a) => a.id === editingAgent.id)?.status ?? editingAgent.status) === 'active'}
+                autopilot={(agents.find((a) => a.id === editingAgent.id)?.mode ?? editingAgent.mode) === 'autopilot'}
+                anyLead={editingAgent.audience === 'lead_base'}
+                ourThreadsOnly={editingAgent.reply_only_in_our_threads ?? true}
+                knowledgeCount={kbFiles.length}
+                tried={triedAgentIds.includes(editingAgent.id)}
+                onTry={() => testPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              />
             )}
 
             {editingAgent.agent_type === 'deliverability_agent' ? (
@@ -1973,8 +1964,10 @@ export function SupabaseAgentsView() {
                   )}
                 </section>
 
+                <div ref={testPanelRef}>
                 <AgentTestPanel
                   agentId={editingAgent.id}
+                  onTried={() => setTriedAgentIds((ids) => (ids.includes(editingAgent.id) ? ids : [...ids, editingAgent.id]))}
                   settings={{
                     mode: editingAgent.mode,
                     skip_ooo: editingAgent.skip_ooo,
@@ -1996,6 +1989,7 @@ export function SupabaseAgentsView() {
                     ...(editingAgent.excluded_domains ? { excluded_domains: editingAgent.excluded_domains } : {}),
                   }}
                 />
+                </div>
               </div>
 
               {/* RIGHT COLUMN: Safety Constraints, Escalation & Activity Log */}

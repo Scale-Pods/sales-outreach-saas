@@ -68,6 +68,7 @@ import { agentTriageFrom } from './triage-map';
 import { detectSystemMail } from './system-mail';
 import { HOLDING_MODEL, getEmailReplyPolicy, sendHoldingReply } from './reply-policy';
 import { isClosingAck } from '@/lib/agents/reply-policy';
+import { withoutQuotedHistory } from './notification-template';
 import { assertSafeMailServerHost } from './ssrf';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
 import { logger } from './logger';
@@ -1738,7 +1739,8 @@ export async function processIncomingSupabaseMessage(params: {
         campaignId: matchedLead.campaign_id,
         campaignLeadId: matchedLead.id,
         crmStatus: detectedIntentForSubseq || matchedLead.crm_status,
-        inboundText: `${subject || ''}\n${bodyText || snippet || ''}`,
+        // their words only: a keyword in our own quoted email is not their answer
+        inboundText: `${subject || ''}\n${withoutQuotedHistory(bodyText || snippet || '')}`,
       });
     } catch (subErr: any) {
       console.warn('[reply-sync] Subsequence evaluation non-fatal error:', subErr?.message);
