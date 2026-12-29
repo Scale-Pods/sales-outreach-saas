@@ -13,7 +13,7 @@ export const GET = handle(async () => {
     const ws = eq(s.workspaceId);
     const [conns, templates, settings, phoneLeads, campaigns, inbound, docs] = await Promise.all([
         safe(db.get<{ status: string; payment: Record<string, any> | null }[]>(`whatsapp_connections?workspace_id=${ws}&select=status,payment`), []),
-        safe(db.get<{ status: string }[]>(`whatsapp_templates?workspace_id=${ws}&select=status&limit=1000`), []),
+        safe(db.get<{ status: string; is_custom: boolean | null }[]>(`whatsapp_templates?workspace_id=${ws}&select=status,is_custom&limit=1000`), []),
         safe(db.get<{ key: string; value: any }[]>(`workspace_settings?workspace_id=${ws}&key=in.(whatsapp.ai,whatsapp.kb,whatsapp.notify,whatsapp.guide)&select=key,value`), []),
         safe(db.count(`leads?workspace_id=${ws}&phone_e164=not.is.null`), 0),
         safe(db.get<{ status: string }[]>(`campaigns?workspace_id=${ws}&channel=eq.whatsapp&select=status&limit=1000`), []),
@@ -41,7 +41,7 @@ export const GET = handle(async () => {
                 ? "rejected"
                 : "none",
         // MISSING is a starter template that was never created on the number
-        templates: { sent: templates.length - count("MISSING"), approved, pending: count("PENDING", "IN_APPEAL"), rejected: count("REJECTED") },
+        templates: { sent: templates.length - count("MISSING"), own: templates.filter((t) => t.is_custom).length, approved, pending: count("PENDING", "IN_APPEAL"), rejected: count("REJECTED") },
         leads: phoneLeads > 0,
         campaigns: campaigns.length,
         live: campaigns.some((c) => c.status !== "draft"),

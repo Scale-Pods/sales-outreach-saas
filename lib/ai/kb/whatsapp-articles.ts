@@ -64,7 +64,7 @@ ScalePods sends and receives messages through Meta's **WhatsApp Business Platfor
 6. Add leads with a WhatsApp number.
 7. Send a test to your own phone, then start a [campaign](${CAMPAIGNS}).
 
-Only connecting a number and having an approved template are required. The [WhatsApp overview](${HOME}) shows a checklist that ticks each step as you finish it.
+To send campaigns you need a connected number, a payment method and an approved template. The [WhatsApp overview](${HOME}) shows a checklist that ticks each step as you finish it.
 
 ## Learn more
 - [Connect your WhatsApp number](/help/whatsapp-connect-number)

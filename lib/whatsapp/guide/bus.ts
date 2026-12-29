@@ -8,7 +8,7 @@ import type { WaGuidePlace } from './steps';
 const EVENT = 'sp:wa-guide-show';
 const KEEP_MS = 5000;
 
-export type WaGuideShow = { tab?: string; editor?: WaGuidePlace['editor']; openEditor?: boolean };
+export type WaGuideShow = { tab?: string; editor?: WaGuidePlace['editor']; editorView?: WaGuidePlace['editorView']; openEditor?: boolean };
 
 let pending: { show: WaGuideShow; at: number } | null = null;
 

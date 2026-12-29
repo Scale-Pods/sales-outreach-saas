@@ -49,7 +49,7 @@ export function WhatsAppGettingStarted() {
         <Card
             panel
             title={`Get WhatsApp outreach going · ${done} of ${STEPS.length} done`}
-            description="Hover a step to see why it matters. Only connecting and an approved template are needed; the rest is optional."
+            description="Hover a step to see why it matters. To go live you need a number, a payment method, an approved template and a campaign with leads."
         >
             <ol className="grid gap-x-8 gap-y-1.5 md:grid-flow-col md:grid-rows-5">
                 {STEPS.map((s) => {

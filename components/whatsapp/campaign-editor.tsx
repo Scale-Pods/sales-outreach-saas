@@ -139,7 +139,13 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
     }, [focused, tab]);
     const panel = useRef<HTMLDivElement>(null);
     // the setup guide opens the part of the editor it is explaining
-    useWaGuideShow(({ editor }) => {
+    useWaGuideShow(({ editor, editorView }) => {
+        if (editorView) {
+            setTab("flow");
+            setPanelView(editorView);
+            setSelected((now) => (now === "start" || now === "rules" ? (d.steps[0]?.uid ?? now) : now));
+            setShowPanel(true);
+        }
         if (!editor) return;
         setTab(editor.tab);
         if (editor.view) setPanelView(editor.view);

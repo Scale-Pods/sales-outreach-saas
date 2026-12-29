@@ -9,11 +9,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2, Clock, Compass, ExternalLink, RefreshCw, Scan, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Compass, ExternalLink, RefreshCw, Scan, TriangleAlert, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAiCopilot } from "@/components/email/AiCopilotContext";
 import { AiMark } from "@/components/platform/ai-mark";
 import { highlightEmailGuideTarget } from "@/lib/email/guide/guide-bus";
+import { toast } from "@/components/saas/ui";
 import { computeCoachAnchor, type CoachAnchor } from "@/lib/email/guide/anchor";
 import { WHATSAPP_HELP_ARTICLES } from "@/lib/ai/kb/whatsapp-articles";
 import { emitWaGuideShow } from "@/lib/whatsapp/guide/bus";
@@ -115,7 +116,7 @@ export function WhatsAppGuideProvider({ children }: { children: React.ReactNode 
             setWelcome(false);
             const saved = getWaGuideStep(state?.stepId ?? "connect");
             // a step already done isn't where anyone wants to start again
-            const stepId = step ?? (status && saved.done(status) ? (nextWaStep(status)?.id ?? saved.id) : saved.id);
+            const stepId = step ?? (status && saved.done(status) ? (nextWaStep(status, saved.id)?.id ?? saved.id) : saved.id);
             save({ status: "active", stepId });
             void refresh(true);
         },
@@ -129,7 +130,7 @@ export function WhatsAppGuideProvider({ children }: { children: React.ReactNode 
     const show = useCallback(
         (place: WaGuidePlace) => {
             const [path, tab] = place.route.split("#");
-            emitWaGuideShow({ tab, editor: place.editor, openEditor: Boolean(place.editor) });
+            emitWaGuideShow({ tab, editor: place.editor, editorView: place.editorView, openEditor: Boolean(place.editor) });
             if (window.location.pathname !== path) router.push(place.route);
             window.clearInterval(waiting.current);
             let tries = 0;
@@ -138,7 +139,10 @@ export function WhatsAppGuideProvider({ children }: { children: React.ReactNode 
                 if (!el && ++tries < 40) return;
                 window.clearInterval(waiting.current);
                 const name = el && place.target.find((t) => el.matches(`[data-guide~="${t}"]`));
-                if (name) highlightEmailGuideTarget(name);
+                if (!el || !name) return toast("That isn't on this screen yet", { description: "Finish the earlier steps, then press Show me again.", tone: "info" });
+                highlightEmailGuideTarget(name);
+                // on a phone the guide sits over the lower half, so keep the thing near the top
+                if (window.innerWidth < 640) window.setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
             }, 200);
         },
         [router],
@@ -263,7 +267,7 @@ function Coach({
     const done = status ? step.done(status) : false;
     const waitingOn = status && !done ? (step.waiting?.(status) ?? null) : null;
     const problem = status ? (step.problem?.(status) ?? null) : null;
-    const next = status && done ? nextWaStep(status) : null;
+    const next = status && (done || waitingOn) ? nextWaStep(status, step.id) : null;
     const total = WA_REQUIRED_STEPS.length;
     const count = status ? countDoneWaSteps(status) : 0;
 
@@ -273,16 +277,24 @@ function Coach({
     const [anchor, setAnchor] = useState<CoachAnchor | null>(null);
     const [rect, setRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
     const [canPress, setCanPress] = useState(false);
+    // phones only: the card can be folded to its title so the screen behind is usable
+    const [folded, setFolded] = useState(false);
     const panel = useRef<HTMLElement>(null);
 
     useEffect(() => setTask(null), [step.id]);
 
+    const needs = status && !done ? (step.needs?.(status) ?? null) : null;
+    // a number that needs attention is repaired, not connected again
+    const repair = step.id === "connect" && Boolean(status && !status.connected && status.broken);
+    const press = repair ? "wa-repair" : step.action.press;
     const place = (task !== null && step.tasks[task]?.place) || step.action.place;
     const names = place.target.join(" ");
 
     // step aside for any dialog (the Meta payment and verification windows) and for the help drawers
     useEffect(() => {
-        const look = () => setCovered(document.body.hasAttribute("data-help-open") || Boolean(document.querySelector('[role="dialog"][aria-modal="true"], [role="dialog"][data-state="open"]:not([data-wa-guide-welcome])')));
+        // real dialogs only: an open picker or dropdown is not one
+        const dialog = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="dialog"][data-state="open"]:not([data-wa-guide-welcome])')].some((el) => !el.closest("[data-radix-popper-content-wrapper]"));
+        const look = () => setCovered(document.body.hasAttribute("data-help-open") || dialog());
         look();
         const observer = new MutationObserver(look);
         observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "data-help-open"] });
@@ -297,7 +309,7 @@ function Coach({
             const r = el?.getBoundingClientRect();
             const own = panel.current?.getBoundingClientRect();
             const at = r && own ? computeCoachAnchor(r, { width: own.width || 360, height: own.height || 420 }, { width: window.innerWidth, height: window.innerHeight }) : null;
-            const button = step.action.press ? findTarget([step.action.press]) : null;
+            const button = press ? findTarget([press]) : null;
             setCanPress(button instanceof HTMLButtonElement && !button.disabled);
             const key = `${r ? [r.left, r.top, r.width, r.height].map(Math.round).join() : ""}|${at ? [at.left, at.top].map(Math.round).join() : ""}`;
             if (key === last) return;
@@ -314,22 +326,23 @@ function Coach({
             window.removeEventListener("scroll", measure, true);
             window.removeEventListener("resize", measure);
         };
-    }, [names, step.action.press, covered]);
+    }, [names, press, covered]);
 
     useEffect(() => {
-        const onKey = (e: KeyboardEvent) => e.key === "Escape" && !covered && !e.defaultPrevented && onClose();
+        const onKey = (e: KeyboardEvent) => e.key === "Escape" && !covered && !e.defaultPrevented && !(e.target as Element).closest?.("input, textarea, select, [role='listbox']") && onClose();
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [covered, onClose]);
 
     if (covered) return null;
 
-    const pressing = Boolean(step.action.press && canPress && !done);
+    const pressing = Boolean(press && canPress && !done);
     const act = () => {
         // the click has to happen right now, inside this one, or the browser blocks Meta's pop-up
-        if (pressing) findTarget([step.action.press!])?.click();
+        if (pressing) findTarget([press!])?.click();
         else {
             setTask(null);
+            setFolded(true);
             onShow(step.action.place);
         }
     };
@@ -377,12 +390,15 @@ function Coach({
                         <button type="button" onClick={onRefresh} disabled={checking} title="Check my progress" aria-label="Check my progress" className={iconButton}>
                             <RefreshCw size={14} className={checking ? "animate-spin" : ""} />
                         </button>
+                        <button type="button" onClick={() => setFolded((v) => !v)} aria-expanded={!folded} title={folded ? "Open the guide" : "Fold the guide"} aria-label={folded ? "Open the guide" : "Fold the guide"} className={`${iconButton} sm:hidden`}>
+                            {folded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
                         <button type="button" onClick={onClose} title="Close. Reopen from Setup guide at the top." aria-label="Close setup guide" className={iconButton}>
                             <X size={14} />
                         </button>
                     </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1 px-4 pt-2" role="list" aria-label="Setup steps">
+                <div className={`shrink-0 items-center gap-1 px-4 pt-2 ${folded ? "hidden sm:flex" : "flex"}`} role="list" aria-label="Setup steps">
                     {WA_GUIDE_STEPS.map((s) => (
                         <button key={s.id} type="button" role="listitem" onClick={() => onStep(s.id)} title={`${s.order}. ${s.title}`} aria-label={`Step ${s.order}: ${s.title}${status && s.done(status) ? ", done" : ""}`} aria-current={s.id === step.id ? "step" : undefined} className="flex-1 py-1.5">
                             <span className={`block h-1.5 rounded-full ${s.id === step.id ? "bg-brand" : status && s.done(status) ? "bg-success" : "bg-tint/[0.12]"}`} />
@@ -390,7 +406,7 @@ function Coach({
                     ))}
                 </div>
 
-                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+                <div className={`min-h-0 flex-1 space-y-3 overflow-y-auto p-4 ${folded ? "hidden sm:block" : ""}`}>
                     <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                             {done ? (
@@ -415,6 +431,7 @@ function Coach({
                         )}
                     </div>
 
+                    {needs && <p className="rounded-lg bg-warning/15 px-3 py-2 text-xs text-warning">{needs}</p>}
                     {failed && <p className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">Couldn&apos;t check your progress. Press the refresh button to try again.</p>}
                     {problem && (
                         <p className="flex items-start gap-1.5 rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">
@@ -444,6 +461,7 @@ function Coach({
                                             type="button"
                                             onClick={() => {
                                                 setTask(i);
+                                                setFolded(true);
                                                 onShow(t.place!);
                                             }}
                                             className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap text-[11.5px] font-medium text-brand hover:underline"
@@ -462,7 +480,7 @@ function Coach({
                     </p>
 
                     <button type="button" onClick={act} className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-brand-solid px-3 text-xs font-semibold text-white hover:bg-brand-solid-hover">
-                        {pressing ? step.action.pressLabel : step.action.label}
+                        {repair ? (pressing ? "Repair the number" : "Go to Repair") : pressing ? step.action.pressLabel : step.action.label}
                         {pressing ? <ExternalLink size={13} /> : <ArrowRight size={13} />}
                     </button>
                     {next && (
@@ -489,7 +507,7 @@ function Coach({
                     </div>
                 </div>
 
-                <div className="flex shrink-0 items-center justify-between gap-2 border-t border-tint/[0.08] px-4 py-2.5">
+                <div className={`shrink-0 items-center justify-between gap-2 border-t border-tint/[0.08] px-4 py-2.5 ${folded ? "hidden sm:flex" : "flex"}`}>
                     <button type="button" disabled={index === 0} onClick={() => onStep(WA_GUIDE_STEPS[index - 1].id)} className={smallButton}>
                         <ArrowLeft size={13} /> Prev
                     </button>

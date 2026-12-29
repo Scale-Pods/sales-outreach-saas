@@ -30,7 +30,7 @@ export interface WaSetupStatus {
   broken: number;
   payment: boolean;
   verification: 'verified' | 'pending' | 'rejected' | 'none';
-  templates: { sent: number; approved: number; pending: number; rejected: number };
+  templates: { sent: number; own: number; approved: number; pending: number; rejected: number };
   leads: boolean;
   campaigns: number;
   /** a campaign has been started at least once */
@@ -45,6 +45,8 @@ export interface WaGuidePlace {
   /** data-guide names, the first one on the page is highlighted */
   target: string[];
   editor?: { tab: 'flow' | 'leads'; view?: 'message' | 'preview'; select?: 'start' | 'rules' | 'step' };
+  /** switch an editor that is already open to this side, without opening one */
+  editorView?: 'message' | 'preview';
 }
 
 export interface WaGuideTask {
@@ -64,6 +66,8 @@ export interface WaGuideStep {
   optional?: boolean;
   /** the main button: opens the page, and presses `press` there when it is already on screen */
   action: { label: string; place: WaGuidePlace; press?: string; pressLabel?: string };
+  /** something that has to happen first, said up front */
+  needs?: (s: WaSetupStatus) => string | null;
   /** things to have at hand before starting */
   ready?: string[];
   tasks: WaGuideTask[];
@@ -82,6 +86,8 @@ const SETTINGS = '/dashboard/whatsapp/settings';
 const CAMPAIGNS = '/dashboard/whatsapp/campaigns';
 const CHATS = '/dashboard/whatsapp/messages';
 
+const needsNumber = (s: WaSetupStatus) => (s.connected ? null : 'Connect your number first (step 1). These buttons appear after that.');
+
 const connection = (...target: string[]): WaGuidePlace => ({ route: `${SETTINGS}#connection`, target });
 const templates = (...target: string[]): WaGuidePlace => ({ route: `${SETTINGS}#templates`, target });
 const editor = (e: NonNullable<WaGuidePlace['editor']>, ...target: string[]): WaGuidePlace => ({ route: CAMPAIGNS, target, editor: e });
@@ -99,7 +105,7 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
       'A phone number that can get an SMS or a call, and is not on the WhatsApp or WhatsApp Business app. A new number is the safest.',
       'Your own Facebook login.',
       "Your business's legal name, website and address.",
-      'The workspace owner or an admin has to do this step.',
+      'The workspace owner or an admin has to do the setup on the Connection page.',
     ],
     tasks: [
       { text: 'Allow pop-ups for this site, then press Connect with Meta.', place: connection('wa-connect-meta', 'wa-connection') },
@@ -120,6 +126,7 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
     id: 'payment',
     order: 2,
     title: 'Add a payment card on Meta',
+    needs: needsNumber,
     subtitle: 'Meta bills you for template messages, so the card goes to Meta.',
     minutes: 3,
     action: { label: 'Go to Add payment method', pressLabel: "Open Meta's payment page", place: connection('wa-add-payment', 'wa-connection'), press: 'wa-add-payment' },
@@ -127,7 +134,7 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
     tasks: [
       { text: 'On Connection, press Add payment method.', place: connection('wa-add-payment', 'wa-connection') },
       { text: "In Meta's page, pick your WhatsApp account, choose Add payment method and save the card." },
-      { text: 'Come back and press Check again. If Meta is slow to show it, press "I\'ve added it".', place: connection('wa-check-again', 'wa-connection') },
+      { text: 'Come back and press Check again. If Meta is slow to show it, press "I\'ve added it" in the small window the guide\'s button opened.', place: connection('wa-check-again', 'wa-connection') },
     ],
     tip: 'The card is never typed into ScalePods. Skip "Payment configurations" on Meta: that is for taking money from your customers.',
     articles: ['whatsapp-billing'],
@@ -138,6 +145,7 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
     id: 'verify',
     order: 3,
     title: 'Verify your business',
+    needs: needsNumber,
     subtitle: 'Not needed to start. It can raise how many people you can message a day.',
     minutes: 10,
     waitText: 'Meta often takes a few working days, sometimes up to two weeks',
@@ -164,25 +172,28 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
   {
     id: 'template',
     order: 4,
-    title: 'Create your message template',
+    title: 'Choose or write your message',
+    needs: needsNumber,
     subtitle: 'WhatsApp only lets you write first with a message Meta has approved.',
     minutes: 5,
     action: { label: 'Go to Templates', place: templates('wa-template-builder', 'wa-template-list') },
     tasks: [
-      { text: 'ScalePods sends three starter templates to Meta when you connect. Use one, or make your own.', place: templates('wa-template-list') },
-      { text: 'Under Create template, choose Marketing for sales outreach, then press Next.', place: templates('wa-template-builder') },
+      { text: 'Read the three starters ScalePods added when you connected. Two offer to book a sales meeting. If that fits you, use them.', place: templates('wa-template-list') },
+      { text: 'If not, write your own: under Create template, choose Marketing for sales outreach, then press Next.', place: templates('wa-template-builder') },
       { text: 'Name it, write the message, and add {{1}} where each person\'s detail goes, with a made-up sample.', place: templates('wa-template-builder') },
-      { text: 'Add a "Stop promotions" button, check the preview, then press Submit for review.', place: templates('wa-template-builder') },
+      { text: 'Press Add button, choose Marketing opt-out, check the preview, then press Submit for review.', place: templates('wa-template-builder') },
     ],
     tip: "Say who you are and why you're writing. Don't start or end with a {{ }} detail: Meta rejects that.",
     articles: ['whatsapp-create-template', 'whatsapp-marketing-vs-utility', 'whatsapp-template-rules'],
     aiPrompt: 'Help me write a WhatsApp template that Meta will approve. Ask what I sell first.',
-    done: (s) => s.templates.sent > 0,
+    // the starters are added on connecting, so they alone don't mean a message has been chosen
+    done: (s) => s.templates.own > 0 || s.campaigns > 0,
   },
   {
     id: 'approval',
     order: 5,
     title: "Wait for Meta's approval",
+    needs: needsNumber,
     subtitle: 'Meta reviews each template before you can send it.',
     minutes: 1,
     waitText: 'Usually minutes, up to 24 hours',
@@ -192,7 +203,7 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
       { text: 'Press Check status to ask Meta now. ScalePods also checks every 5 minutes.', place: templates('wa-template-check') },
       { text: 'Rejected? Read the reason on the template, press Edit, fix it and submit again.', place: templates('wa-template-list') },
     ],
-    tip: 'While you wait, add your leads and build the campaign. It can be saved with a template that is still in review.',
+    tip: 'While you wait, add your leads and build the campaign. It saves with a template in review, but Start works only when every message in it is approved.',
     articles: ['whatsapp-template-rejected'],
     aiPrompt: 'Why was my WhatsApp template rejected or why is it still in review?',
     done: (s) => s.templates.approved > 0,
@@ -210,7 +221,8 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
     tasks: [
       { text: 'In a new campaign, open Leads & data and press Upload leads.', place: editor({ tab: 'leads' }, 'wa-upload-leads') },
       { text: 'Add your file and check which column is the phone number.', place: editor({ tab: 'leads' }, 'wa-upload-leads') },
-      { text: 'Other columns (name, company) can fill the {{ }} details in your message.' },
+      { text: 'A file you upload joins the campaign when you press Create campaign. Other columns (name, company) can fill the {{ }} details.' },
+      { text: 'Using a saved list instead? Create the campaign first, then press Add leads on Campaigns and pick that list.' },
     ],
     tip: 'Message people who expect to hear from you. Blocks and reports lower your daily limit.',
     articles: ['whatsapp-rules'],
@@ -223,12 +235,13 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
     title: 'Build your campaign in the editor',
     subtitle: 'Who gets it, when it sends, and each message in order.',
     minutes: 8,
-    action: { label: 'Open the campaign editor', place: editor({ tab: 'flow', select: 'start' }, 'wa-editor-start') },
+    action: { label: 'Open the campaign editor', place: editor({ tab: 'flow', select: 'start' }, 'wa-editor-panel', 'wa-editor-start') },
     tasks: [
       { text: 'Name the campaign at the top.', place: editor({ tab: 'flow' }, 'wa-editor-name') },
-      { text: 'The first box is who gets it. Pick your upload or a list.', place: editor({ tab: 'flow', select: 'start' }, 'wa-editor-start') },
-      { text: 'The second box is when it may send: days, hours, daily limit and which of your numbers.', place: editor({ tab: 'flow', select: 'rules' }, 'wa-editor-rules') },
-      { text: 'Press Step 1 and choose your template. Then pick what fills each {{ }}: a column, fixed text or AI.', place: editor({ tab: 'flow', select: 'step' }, 'wa-editor-panel') },
+      { text: 'The first box shows whose details you are previewing. Your upload joins on Create campaign; a saved list is added afterwards with Add leads.', place: editor({ tab: 'flow', select: 'start' }, 'wa-editor-panel', 'wa-editor-start') },
+      { text: 'The second box is when it may send. It starts as Monday to Friday, 10:00 to 19:00. Turn on Sending limit to cap how many go a day.', place: editor({ tab: 'flow', select: 'rules' }, 'wa-editor-panel', 'wa-editor-rules') },
+      { text: 'With one number it is used automatically. With more, pick it under Number; each template belongs to one number.', place: editor({ tab: 'flow', select: 'rules' }, 'wa-editor-panel') },
+      { text: 'Press Step 1 and choose your template. Pick what fills each {{ }}: a column, fixed text or AI. In the starters {{2}} is your company: use Fixed text.', place: editor({ tab: 'flow', select: 'step', view: 'message' }, 'wa-editor-panel') },
       { text: 'Press + to add a follow-up and set how many days to wait. A reply stops the follow-ups.', place: editor({ tab: 'flow' }, 'wa-editor-add') },
       { text: 'Press Create campaign to save. Saving sends nothing.', place: editor({ tab: 'flow' }, 'wa-editor-save') },
     ],
@@ -243,14 +256,14 @@ export const WA_GUIDE_STEPS: WaGuideStep[] = [
     title: 'Test it and go live',
     subtitle: 'Send one to your own phone, then press Start.',
     minutes: 3,
-    action: { label: 'Go to my campaigns', place: campaigns('wa-start-campaign', 'wa-campaign-list', 'wa-editor-back', 'wa-new-campaign') },
+    action: { label: 'Go to my campaigns', place: campaigns('wa-start-campaign', 'wa-campaign-list', 'wa-editor-back') },
     tasks: [
-      { text: 'Open the campaign with Edit, select Step 1, then open Preview & test.', place: campaigns('wa-editor-preview', 'wa-edit-campaign', 'wa-campaign-list') },
-      { text: 'Check a real lead\'s message, type your own number and press Send test. Meta charges for it.', place: campaigns('wa-test-send', 'wa-editor-preview') },
+      { text: 'Open the campaign with Edit, select Step 1, then open Preview & test.', place: { route: CAMPAIGNS, target: ['wa-editor-preview', 'wa-edit-campaign', 'wa-editor-message', 'wa-campaign-list'], editorView: 'preview' } },
+      { text: 'Check a real lead\'s message, type your own number and press Send test. Meta charges for it.', place: { route: CAMPAIGNS, target: ['wa-test-send', 'wa-editor-preview', 'wa-edit-campaign', 'wa-campaign-list'], editorView: 'preview' } },
       { text: 'Save, go back to Campaigns and press Add leads if it has none.', place: campaigns('wa-add-leads', 'wa-editor-back', 'wa-campaign-list') },
-      { text: 'Press Start. Messages go out on their own, inside your hours.', place: campaigns('wa-start-campaign', 'wa-editor-back', 'wa-campaign-list') },
+      { text: 'Press Start. Messages go out inside your days and hours, so a weekend start waits for Monday.', place: campaigns('wa-start-campaign', 'wa-editor-back', 'wa-campaign-list') },
     ],
-    tip: 'Start small: 20 to 50 people a day, then grow while the quality rating stays High.',
+    tip: 'Start small: turn on Sending limit for 20 to 50 a day. Meta does not deliver marketing messages to US numbers.',
     articles: ['whatsapp-go-live', 'whatsapp-campaign-not-sending'],
     aiPrompt: 'My WhatsApp campaign is ready. What should I check before I press Start?',
     done: (s) => s.live,
@@ -280,5 +293,9 @@ export const getWaGuideStep = (id: WaGuideStepId): WaGuideStep => WA_GUIDE_STEPS
 /** Optional steps don't count against "set up". */
 export const WA_REQUIRED_STEPS = WA_GUIDE_STEPS.filter((s) => !s.optional);
 export const countDoneWaSteps = (s: WaSetupStatus) => WA_REQUIRED_STEPS.filter((step) => step.done(s)).length;
-/** The first required step still to do, else null. */
-export const nextWaStep = (s: WaSetupStatus): WaGuideStep | null => WA_REQUIRED_STEPS.find((step) => !step.done(s)) ?? null;
+/** The next required step still to do after `after` (going round to the start), else null. */
+export const nextWaStep = (s: WaSetupStatus, after?: WaGuideStepId): WaGuideStep | null => {
+  const from = after ? WA_GUIDE_STEPS.findIndex((x) => x.id === after) + 1 : 0;
+  const order = [...WA_GUIDE_STEPS.slice(from), ...WA_GUIDE_STEPS.slice(0, from)];
+  return order.find((step) => step.id !== after && !step.optional && !step.done(s)) ?? null;
+};

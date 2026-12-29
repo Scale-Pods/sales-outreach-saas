@@ -415,7 +415,7 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
                             Check now
                         </Button>
                         {!live && (
-                            <Button variant="primary" size="sm" icon={Wrench} loading={busy === "repair"} disabled={!!busy} onClick={() => run("repair")}>
+                            <Button variant="primary" size="sm" icon={Wrench} data-guide="wa-repair" loading={busy === "repair"} disabled={!!busy} onClick={() => run("repair")}>
                                 Repair
                             </Button>
                         )}
