@@ -138,9 +138,11 @@ async function main() {
   assert.ok(system.includes('/dashboard/whatsapp/settings'), 'the WhatsApp screens can be linked');
   assert.ok(read.includes('Why Meta rejects a template'), 'the rejection guide reached the model');
   assert.ok(turn.sources.some((s) => s.slug === 'whatsapp-template-rejected'));
-  for (const message of ['how do I verify my business on Meta?', 'why are my whatsapp messages failing?', 'what is a utility template']) {
+  for (const message of ['how do I verify my business on Meta?', 'what is a utility template']) {
     assert.equal(classifyIntentTier({ message }).tier, 'free_chat', `"${message}" costs no credits`);
   }
+  // a problem report reads the workspace's own data to find the cause, so it is charged
+  assert.equal(classifyIntentTier({ message: 'why are my whatsapp messages failing?' }).tier, 'metered_agent');
   console.log('✓ ScalePods AI gets the guide and the WhatsApp instructions in free chat');
   console.log('ALL WHATSAPP HELP CHECKS PASSED');
 }

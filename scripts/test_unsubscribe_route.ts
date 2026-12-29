@@ -37,7 +37,10 @@ function query(table: string) {
   );
   return chain;
 }
-(globalThis as any).__db = { from: query, rpc: async () => ({ data: null, error: { message: 'no rpc here' } }) };
+// the route's database client is swapped for the stand-in before the route is loaded
+const fakeDb = { from: query, rpc: async () => ({ data: null, error: { message: 'no rpc here' } }) };
+const adminModule = require.resolve('../lib/email/supabase/admin');
+require.cache[adminModule] = { id: adminModule, filename: adminModule, loaded: true, exports: { createAdminClient: () => fakeDb } } as any;
 
 const form = (body: string, extra: Record<string, string> = {}) => ({
   method: 'POST',
@@ -54,7 +57,7 @@ const blocked = () => writes.filter((w) => w.table === 'global_blocklist');
 const stopped = () => writes.filter((w) => w.table === 'campaign_leads' && w.op === 'update');
 
 async function main() {
-  const { GET, POST } = await import('../app/api/email/unsubscribe/route');
+  const { GET, POST } = require('../app/api/email/unsubscribe/route') as typeof import('../app/api/email/unsubscribe/route');
 
   // opening the link changes nothing (mail scanners open links)
   let html = await (await GET(req(token()))).text();

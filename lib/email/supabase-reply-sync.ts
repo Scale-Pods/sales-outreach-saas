@@ -1029,6 +1029,11 @@ export async function processIncomingSupabaseMessage(params: {
       });
     }
 
+    // their email belongs to that lead, so Unibox and the send-time checks know who wrote
+    if (leadBaseRow && insertedMsgId && !isBounce && !isSystemMail) {
+      await admin.from('messages').update({ lead_id: leadBaseRow.id }).eq('id', insertedMsgId);
+    }
+
     const leadBaseAgent = leadBaseRow
       ? await findMatchingReplyAgent(account.workspace_id, null)
       : null;
@@ -1499,6 +1504,7 @@ export async function processIncomingSupabaseMessage(params: {
               companyName: matchedLead.leads?.company || null,
               threadKey,
               messageKey: insertedMsgId || messageId,
+              inboundReceivedAt: nowIso,
               preferredAccountId: account.id,
               subject,
               inboundBody: bodyText || snippet || '',
@@ -1561,6 +1567,7 @@ export async function processIncomingSupabaseMessage(params: {
             companyName: matchedLead.leads?.company || null,
             threadKey,
             messageKey: insertedMsgId || messageId,
+            inboundReceivedAt: nowIso,
             preferredAccountId: account.id,
             subject,
             inboundBody: bodyText || snippet || '',
@@ -1635,6 +1642,7 @@ export async function processIncomingSupabaseMessage(params: {
           companyName: matchedLead.leads?.company || null,
           threadKey,
           messageKey: insertedMsgId || messageId,
+          inboundReceivedAt: nowIso,
           preferredAccountId: account.id,
           subject,
           inboundBody: bodyText || snippet || '',

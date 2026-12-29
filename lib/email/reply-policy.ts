@@ -6,6 +6,7 @@
 import { createAdminClient } from './supabase/admin';
 import { sendUniboxReply, type SendUniboxReplyParams } from './supabase-unibox';
 import { holdingText } from '@/lib/agents/reply-policy';
+import { signOffBlock } from '@/lib/agents/reply-layout';
 import { EMAIL_REPLY_POLICY_KEY, type AutopilotAnswers } from './ai-settings-defaults';
 
 export type EmailReplyPolicy = { answer: AutopilotAnswers; holdingMessage: string };
@@ -37,7 +38,7 @@ export async function saveEmailReplyPolicy(workspaceId: string, patch: Partial<E
   if (error) throw error;
 }
 
-export const holdingBody = (greeting: string, message: string, signOff: string) => `${greeting}\n\n${message}\n\n${signOff}`;
+export const holdingBody = (greeting: string, message: string, signOff: string) => `${greeting}\n\n${message}\n\n${signOffBlock(signOff, /^(?:hi|hello|hey|dear)\b/i.test(greeting))}`;
 
 let send: (params: SendUniboxReplyParams) => Promise<unknown> = sendUniboxReply;
 export function __setHoldingSenderForTests(fn: typeof send | null) {

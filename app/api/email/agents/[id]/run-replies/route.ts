@@ -5,8 +5,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { executeReplyAgentForInbound, ReplyAgentRecord } from '@/lib/email/reply-agent-engine';
-import { isPlatformSystemMailer } from '@/lib/email/reply-suppression';
-import { parseDsnBounceClassification } from '@/lib/email/transport-resilience';
+import { pickUnansweredReplies } from '@/lib/email/unanswered-replies';
 import { mapWithConcurrency } from '@/lib/email/decision-engine';
 import { inputError } from '@/lib/validation/input';
 
@@ -75,8 +74,7 @@ export async function POST(
       );
     }
 
-    const scopedIds: string[] = Array.isArray(agent.campaign_ids) ? agent.campaign_ids : [];
-    if (agent.campaign_scope === 'selected' && scopedIds.length === 0) {
+    if (agent.audience !== 'lead_base' && agent.campaign_scope === 'selected' && !agent.campaign_ids?.length) {
       return NextResponse.json({
         success: true,
         processed: 0,
@@ -87,81 +85,7 @@ export async function POST(
       });
     }
 
-    // Find threads already processed by this agent
-    const { data: priorRuns } = await admin
-      .from('ai_agent_runs')
-      .select('thread_key')
-      .eq('workspace_id', workspace.id)
-      .eq('agent_id', agentId)
-      .not('thread_key', 'is', null);
-
-    const handledThreadKeys = new Set(
-      (priorRuns || []).map((r: any) => r.thread_key).filter(Boolean)
-    );
-
-    // Query recent inbound messages in workspace
-    let msgQuery = admin
-      .from('messages')
-      .select(`
-        id,
-        thread_key,
-        message_id,
-        campaign_id,
-        campaign_lead_id,
-        lead_id,
-        email_account_id,
-        from_email,
-        subject,
-        body_text,
-        detected_intent,
-        received_at,
-        campaigns ( id, name ),
-        leads ( id, email, first_name, last_name, company )
-      `)
-      .eq('workspace_id', workspace.id)
-      .eq('direction', 'inbound')
-      .order('received_at', { ascending: false })
-      .limit(limit * 5);
-
-    if (agent.campaign_scope === 'selected' && agent.audience !== 'lead_base') {
-      msgQuery = msgQuery.in('campaign_id', scopedIds);
-    }
-
-    const { data: candidates, error: mErr } = await msgQuery;
-    if (mErr) {
-      return safeApiError(mErr, { service: 'agents:[id]:run-replies', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
-    }
-
-    const { data: wsAccts } = await admin
-      .from('email_accounts')
-      .select('email, reply_to_email')
-      .eq('workspace_id', workspace.id);
-    const internalEmails = new Set<string>();
-    for (const a of wsAccts || []) {
-      if (a.email) internalEmails.add(String(a.email).toLowerCase().trim());
-      if (a.reply_to_email) internalEmails.add(String(a.reply_to_email).toLowerCase().trim());
-    }
-
-    // Pick latest unhandled inbound thread per unique thread_key (requiring campaign & lead links cleanly)
-    const seenThreads = new Set<string>();
-    const targets: any[] = [];
-    for (const row of candidates || []) {
-      if (!row.thread_key || seenThreads.has(row.thread_key)) continue;
-      seenThreads.add(row.thread_key);
-      if (handledThreadKeys.has(row.thread_key)) continue;
-      if (!row.lead_id) continue;
-      if (agent.audience !== 'lead_base' && (!row.campaign_id || !row.campaign_lead_id)) continue;
-      const fromLower = String(row.from_email || '').toLowerCase().trim();
-      if (internalEmails.has(fromLower) || isPlatformSystemMailer(fromLower)) continue;
-      const dsn = parseDsnBounceClassification({
-        from: row.from_email,
-        subject: row.subject || '',
-        bodyText: row.body_text || '',
-      });
-      if (dsn.isBounce) continue;
-      targets.push(row);
-      if (targets.length >= limit) break;
-    }
+    const targets = await pickUnansweredReplies(workspace.id, agent, limit);
 
     if (targets.length === 0) {
       return NextResponse.json({
@@ -170,7 +94,7 @@ export async function POST(
         drafted: 0,
         auto_replied: 0,
         skipped: 0,
-        message: 'No unhandled campaign reply threads found in Unibox for this Reply Agent scope.',
+        message: 'No unanswered email from anyone this agent replies to.',
       });
     }
 
@@ -195,15 +119,19 @@ export async function POST(
         preferredAccountId: msg.email_account_id || null,
         subject: msg.subject || '(no subject)',
         inboundBody: msg.body_text || msg.subject || '',
+        headers: msg.headers_json || undefined,
         detectedIntent: msg.detected_intent || null,
         inboundReceivedAt: msg.received_at || null,
         overrideAgent: agent as ReplyAgentRecord,
+        retryUnsent: msg.retry_unsent,
       });
     });
 
     const drafted = results.filter((r) => r.outcome === 'drafted').length;
     const autoReplied = results.filter((r) => r.outcome === 'auto_replied').length;
     const skipped = results.filter((r) => String(r.outcome || '').startsWith('skipped_')).length;
+    // autopilot replies waiting out the agent's delay count as going by themselves
+    const queued = results.filter((r) => r.delivery === 'later').length;
     const processed = results.filter((r) => r.handled).length;
 
     return NextResponse.json({
@@ -212,7 +140,7 @@ export async function POST(
       drafted,
       auto_replied: autoReplied,
       skipped,
-      message: `Processed ${processed} unhandled thread(s): ${drafted} drafted in Unibox, ${autoReplied} auto-replied, ${skipped} skipped.`,
+      message: `Processed ${processed} unanswered conversation(s): ${drafted - queued} drafted in Unibox, ${autoReplied + queued} replying by itself, ${skipped} skipped.`,
     });
   } catch (err: any) {
     const wsErr = handleWorkspaceError(err);

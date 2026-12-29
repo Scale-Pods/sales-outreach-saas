@@ -67,8 +67,8 @@ export const LENGTH_OPTIONS: Array<{
   {
     id: 'concise',
     label: 'Concise',
-    hint: '2 to 4 sentences.',
-    prompt: '2 to 4 sentences. Answer only what was asked.',
+    hint: '2 to 4 sentences, plus a list when they ask for details.',
+    prompt: '2 to 4 sentences; a list of items counts as one. Answer only what was asked, but answer all of it.',
     maxTokens: 600,
   },
   {

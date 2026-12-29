@@ -136,7 +136,7 @@ async function main() {
     check(r.blockedReason === "outside_audience:domain_excluded" && !drafts().length, "an excluded domain is left alone, and marked so the general assistant stays out too");
 
     /* ── nobody real is left without an answer ── */
-    const told = () => holding.length === 1 && holding[0].body === `Hi Priya,\n\n${HOLDING}\n\nMeera, Acme`;
+    const told = () => holding.length === 1 && holding[0].body === `Hi Priya,\n\n${HOLDING}\n\nBest regards,\nMeera, Acme`;
     const unsureTriage = { crm_intent: "lead", confidence: 0.4, is_auto_reply_prob: 0.02, is_unsubscribe_intent: false, needs_escalation_prob: 0, classifier_model: "test", input_tokens: 0 } as any;
     setup();
     fake.answer = json("Hi Priya, happy to help. What would you like to know?");
@@ -291,6 +291,152 @@ async function main() {
     converse();
     step = await turn("I am out of office until Monday.");
     check(!step.wrote && step.result.outcome === "skipped_ooo", `conversation: a real out of office is still spotted (${step.result.outcome})`);
+
+    /* ── someone on the lead list, in no campaign: written, queued and actually sent ── */
+    const LEADMAIL = "asha@lakeside.example";
+    const leadBase = (over: Row = {}) => {
+        setup({ audience: "lead_base", reply_only_in_our_threads: false, max_auto_replies_per_lead: 8, campaign_scope: "selected", campaign_ids: ["camp-1"], ...over });
+        table("leads").push({ id: "33333333-3333-4333-8333-333333333333", workspace_id: WS, email: LEADMAIL, first_name: "Asha" });
+        table("email_accounts").push({ id: "acct-1", workspace_id: WS, email: "meera@acme.example", display_name: "Meera", sync_scope: "all", status: "connected" });
+    };
+    const writesIn = async (words = "How much does a seat cost?") => {
+        await sync.processIncomingSupabaseMessage({ account: table("email_accounts")[0], from: `Asha <${LEADMAIL}>`, subject: "Pricing", messageId: `<${crypto.randomUUID()}@x>`, threadId: "th-lead", bodyText: words });
+    };
+    // the stand-in stamps rows in the past; a real draft is made after the email it answers
+    const due = () => { for (const d of table("ai_reply_drafts")) if (d.status === "scheduled") Object.assign(d, { created_at: new Date().toISOString(), scheduled_send_at: new Date(Date.now() - 1000).toISOString() }); };
+    const lastRun = () => table("ai_agent_runs").at(-1)!;
+    leadBase();
+    await writesIn();
+    const inbound = () => table("messages").find((m) => m.thread_key === "th-lead" && m.direction === "inbound")!;
+    check(scheduled().length === 1 && inbound().lead_id === "33333333-3333-4333-8333-333333333333", `lead list: the reply is queued and their email is tied to the lead (${scheduled().length} ${inbound()?.lead_id})`);
+    due();
+    let sendStats = await engine.dispatchDueScheduledAutopilotReplies();
+    // the stand-in has no mailbox to send through, so getting that far is the point
+    check(sendStats.cancelled === 0 && sendStats.processed === 1 && drafts()[0].status !== "cancelled", `lead list: the queued reply goes to the mailbox, not cancelled (${drafts()[0].status} ${JSON.stringify(sendStats)})`);
+    check(drafts()[0].status !== "failed" || /^Reply not sent: /.test(lastRun().summary) && lastRun().outcome === "error", `a send that fails says why (${lastRun().summary})`);
+    for (const [what, spoil, words] of [
+        ["on the blocklist", () => table("global_blocklist").push({ workspace_id: WS, value: LEADMAIL, resubscribed_at: null }), /blocklist/],
+        ["whose whole domain is blocked", () => table("global_blocklist").push({ workspace_id: WS, value: "lakeside.example", resubscribed_at: null }), /blocklist/],
+        ["already answered by a person", () => table("messages").push({ id: "hand", workspace_id: WS, thread_key: "th-lead", direction: "outbound", received_at: new Date(Date.now() + 1000).toISOString() }), /already replied/],
+        ["after the agent was paused", () => Object.assign(table("workspace_agents")[0], { status: "paused" }), /no longer on autopilot/],
+        ["taken off the lead list", () => { fake.tables.leads = table("leads").filter((l) => l.email !== LEADMAIL); inbound().lead_id = null; }, /no longer replies to this sender/],
+    ] as [string, () => unknown, RegExp][]) {
+        leadBase();
+        await writesIn();
+        spoil();
+        due();
+        sendStats = await engine.dispatchDueScheduledAutopilotReplies();
+        const run = lastRun();
+        check(sendStats.cancelled === 1 && words.test(run.summary) && run.campaign_id === null && run.agent_id === "agent-a", `a queued reply to someone ${what} doesn't go, and the log says why (${run.summary} ${run.campaign_id})`);
+    }
+
+    /* ── Run on Unhandled Replies reaches the lead list too ── */
+    const { pickUnansweredReplies } = await import("../lib/email/unanswered-replies");
+    const pick = () => pickUnansweredReplies(WS, table("workspace_agents")[0] as any, 20);
+    leadBase({ status: "paused" });
+    await writesIn();
+    inbound().lead_id = null;
+    Object.assign(inbound(), { ai_triage_status: "outside_audience" });
+    table("workspace_agents")[0].status = "active";
+    let picked = await pick();
+    check(picked.length === 1 && picked[0].lead_id === "33333333-3333-4333-8333-333333333333", `an email left alone earlier is picked up (${picked.length})`);
+    leadBase({ status: "paused" });
+    await writesIn();
+    table("ai_agent_runs").push({ workspace_id: WS, agent_id: "agent-a", thread_key: "th-lead", outcome: "drafted" });
+    table("ai_reply_drafts").push({ id: "x", workspace_id: WS, agent_id: "agent-a", thread_key: "th-lead", status: "cancelled" });
+    check((await pick()).length === 1, "a reply that was cancelled leaves it to be answered");
+    table("ai_reply_drafts")[0].status = "pending";
+    check((await pick()).length === 0, "a draft waiting for a person is not written twice");
+    table("ai_reply_drafts")[0].status = "cancelled";
+    table("messages").push({ id: "hand", workspace_id: WS, thread_key: "th-lead", direction: "outbound", received_at: new Date(Date.now() + 1000).toISOString() });
+    check((await pick()).length === 0, "nor is one a person has answered");
+
+    /* ── a reply that was written and never went is written again ── */
+    const { agentReplyNote } = await import("../lib/email/agent-reply-note");
+    leadBase();
+    await writesIn();
+    table("ai_reply_drafts")[0].status = "cancelled";
+    table("ai_reply_drafts")[0].created_at = new Date().toISOString();
+    for (const run of table("ai_agent_runs")) run.created_at = new Date().toISOString();
+    check((await agentReplyNote(WS, "th-lead")) === "Autopilot’s reply was cancelled before it went. Run on Unhandled Replies writes it again.", `the conversation says its reply was cancelled (${await agentReplyNote(WS, "th-lead")})`);
+    picked = await pick();
+    const again = (over: Row = {}) =>
+        engine.executeReplyAgentForInbound({
+            workspaceId: WS, campaignId: null, campaignLeadId: null, leadId: picked[0].lead_id, prospectEmail: LEADMAIL,
+            threadKey: "th-lead", messageKey: picked[0].id, subject: "Pricing", inboundBody: picked[0].body_text,
+            inboundReceivedAt: picked[0].received_at, overrideAgent: table("workspace_agents")[0] as any, ...over,
+        });
+    check(picked[0]?.retry_unsent === true && (await again()).skippedDuplicate === true && !scheduled().length, "without the retry mark it counts as already handled, as it did before");
+    const redo = await again({ retryUnsent: picked[0].retry_unsent });
+    check(redo.delivery === "later" && scheduled().length === 1, `Run on Unhandled Replies writes it again and queues it (${redo.outcome} ${redo.delivery} ${redo.heldBecause ?? redo.blockedReason ?? ""})`);
+    check((await pick()).length === 0, "and a second press doesn't write it twice");
+    scheduled()[0].created_at = new Date().toISOString();
+    check(/queued/.test((await agentReplyNote(WS, "th-lead")) || ""), "a queued reply says it is on its way");
+    scheduled()[0].status = "pending";
+    table("ai_agent_runs").push({ workspace_id: WS, agent_id: "agent-a", thread_key: "th-lead", outcome: "drafted", summary: "Downgraded autopilot -> review (exceeded_agent_max_reply_age:24h) for x", created_at: new Date(Date.now() + 500).toISOString() });
+    check(/more than 24 hours old/.test((await agentReplyNote(WS, "th-lead")) || ""), "a held draft says why");
+    table("workspace_agents")[0].mode = "review";
+    check((await agentReplyNote(WS, "th-lead")) === null, "a review agent's draft needs no note");
+    table("workspace_agents")[0].mode = "autopilot";
+    table("messages").push({ id: "hand", workspace_id: WS, thread_key: "th-lead", direction: "outbound", received_at: new Date(Date.now() + 1000).toISOString() });
+    check((await agentReplyNote(WS, "th-lead")) === null, "nor does an answered conversation");
+
+    /* ── the age limit covers the "we got your message" email too ── */
+    setup();
+    await arrives("\n\nSent from my iPhone", { inboundReceivedAt: new Date(Date.now() - 13 * 86_400_000).toISOString() });
+    check(!holding.length && message().ai_triage_reason === "no_text_to_read", `a 13 day old email with nothing typed gets no holding email (${holding.length})`);
+    setup();
+    await arrives("\n\nSent from my iPhone");
+    check(holding.length === 1, `a fresh one still does (${holding.length})`);
+    setup();
+    fake.fail.model = 500;
+    await arrives("How much does a seat cost?", { inboundReceivedAt: new Date(Date.now() - 48 * 3_600_000).toISOString() });
+    check(!holding.length, "nor does an old email the AI could not answer");
+
+    /* ── replies are laid out by default, whatever the model returned ── */
+    const { layoutEmailReply, layoutChatReply } = await import("../lib/agents/reply-layout");
+    const { textToEmailHtml } = await import("../lib/email/text-to-email-html");
+    const { htmlToPlainText } = await import("../lib/email/html-to-text");
+    const DENSE = "Hi Priya, we have two plans. Starter is 900 rupees a month. **Growth** adds webhooks. It includes:\n- 15 inboxes\n- 3 seats\nWhich one suits you? Meera";
+    const laid = layoutEmailReply(DENSE, "Meera");
+    check(laid === "Hi Priya,\n\nwe have two plans. Starter is 900 rupees a month. Growth adds webhooks. It includes:\n\n• 15 inboxes\n• 3 seats\n\nWhich one suits you?\n\nBest regards,\nMeera", `greeting, list, question and sign-off each stand apart (${JSON.stringify(laid)})`);
+    check(layoutEmailReply(laid, "Meera") === laid, "laying it out twice changes nothing");
+    check(layoutEmailReply("Hi Priya,\n\nYes.\n\nThanks,\nMeera", "Meera") === "Hi Priya,\n\nYes.\n\nThanks,\nMeera", "a closing it already wrote isn't doubled");
+    check(layoutEmailReply("Bonjour Priya,\n\nOui.\n\nMeera", "Meera") === "Bonjour Priya,\n\nOui.\n\nMeera", "no English closing on another language");
+    const mail = textToEmailHtml(laid);
+    check(mail.includes("<p>Hi Priya,</p>") && mail.includes("<ul><li>15 inboxes</li><li>3 seats</li></ul>") && mail.includes("<p>Best regards,<br/>Meera</p>"), `the sent HTML keeps the layout (${mail})`);
+    check(/Hi Priya,\n\n[\s\S]*\n\n- 15 inboxes\n- 3 seats\n\n[\s\S]*Best regards,\nMeera$/.test(htmlToPlainText(mail)), "and so does the plain-text part");
+    check(textToEmailHtml("a < b\n- one dash line") === "<p>a &lt; b<br/>- one dash line</p>", "typed text is escaped, and one dashed line stays a line");
+    check(layoutChatReply("**Starter** is 900 rupees a month with 3 inboxes. Growth is 2,500 rupees a month with 15 inboxes and webhooks. Enterprise is priced for you. Which one fits your team best?").endsWith("priced for you.\n\nWhich one fits your team best?"), "a long chat message puts its question on its own");
+    check(layoutChatReply("Sure! What time suits you?") === "Sure! What time suits you?", "a short one is left as it is");
+    setup();
+    fake.answer = json("Hi Priya, a seat is 900 rupees a month. Which plan would you like? Meera, Acme");
+    await arrives("How much does a seat cost?");
+    check(drafts()[0]?.suggested_body === "Hi Priya,\n\na seat is 900 rupees a month. Which plan would you like?\n\nBest regards,\nMeera, Acme", `the agent queues the laid out reply (${JSON.stringify(drafts()[0]?.suggested_body)})`);
+    check(/=== LAYOUT/.test(fake.prompts.at(-1)!.system), "and the AI is asked to lay it out");
+
+    /* ── two emails back to back get one reply that covers both ── */
+    setup();
+    await arrives("How much does a seat cost?");
+    const firstDraft = drafts()[0];
+    const drafted = Date.now() - 1000;
+    Object.assign(firstDraft, { created_at: new Date(drafted).toISOString(), scheduled_send_at: new Date(drafted).toISOString() });
+    await arrives("Do you offer a free trial?");
+    const second = fake.prompts.at(-1)!.body.messages[1].content as string;
+    check(/sent 2 emails/.test(second) && /earlier email, not answered yet\)\nHow much does a seat cost\?/.test(second) && /latest email\)\nDo you offer a free trial\?/.test(second), `the second reply is asked to answer both (${second.slice(-300)})`);
+    // sent seconds apart: it carries an earlier time than the first draft, and was stored after it
+    Object.assign(message(), { received_at: new Date(drafted - 2000).toISOString(), created_at: new Date().toISOString() });
+    await engine.dispatchDueScheduledAutopilotReplies();
+    check(firstDraft.status === "pending" && /wrote again/.test(table("ai_agent_runs").at(-1)!.summary), `the first, narrower reply is not sent (${firstDraft.status})`);
+    const thread = [
+        { id: "c", direction: "inbound", body_text: "And a trial?" },
+        { direction: "outbound", body_text: `Hi,\n\n${HOLDING}` },
+        { id: "b", direction: "inbound", body_text: "thanks" },
+        { id: "a", direction: "inbound", body_text: "What does it cost?" },
+        { direction: "outbound", body_text: "Would you like to see it?" },
+        { id: "z", direction: "inbound", body_text: "Old question?" },
+    ];
+    check(JSON.stringify(engine.earlierUnanswered(thread, "c", { holding: HOLDING, heldSince: 0 })) === JSON.stringify(["What does it cost?"]), "a holding note answers nothing, a thanks asks nothing, and a real reply ends it");
 
     /* ── Test your agent: the same decisions, nothing changed ── */
     const cases: [string, string, Row?][] = [
