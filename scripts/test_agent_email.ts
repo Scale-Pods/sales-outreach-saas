@@ -415,6 +415,29 @@ async function main() {
     check(drafts()[0]?.suggested_body === "Hi Priya,\n\na seat is 900 rupees a month. Which plan would you like?\n\nBest regards,\nMeera, Acme", `the agent queues the laid out reply (${JSON.stringify(drafts()[0]?.suggested_body)})`);
     check(/=== LAYOUT/.test(fake.prompts.at(-1)!.system), "and the AI is asked to lay it out");
 
+    /* ── two emails back to back get one reply that covers both ── */
+    setup();
+    await arrives("How much does a seat cost?");
+    const firstDraft = drafts()[0];
+    const drafted = Date.now() - 1000;
+    Object.assign(firstDraft, { created_at: new Date(drafted).toISOString(), scheduled_send_at: new Date(drafted).toISOString() });
+    await arrives("Do you offer a free trial?");
+    const second = fake.prompts.at(-1)!.body.messages[1].content as string;
+    check(/sent 2 emails/.test(second) && /earlier email, not answered yet\)\nHow much does a seat cost\?/.test(second) && /latest email\)\nDo you offer a free trial\?/.test(second), `the second reply is asked to answer both (${second.slice(-300)})`);
+    // sent seconds apart: it carries an earlier time than the first draft, and was stored after it
+    Object.assign(message(), { received_at: new Date(drafted - 2000).toISOString(), created_at: new Date().toISOString() });
+    await engine.dispatchDueScheduledAutopilotReplies();
+    check(firstDraft.status === "pending" && /wrote again/.test(table("ai_agent_runs").at(-1)!.summary), `the first, narrower reply is not sent (${firstDraft.status})`);
+    const thread = [
+        { id: "c", direction: "inbound", body_text: "And a trial?" },
+        { direction: "outbound", body_text: `Hi,\n\n${HOLDING}` },
+        { id: "b", direction: "inbound", body_text: "thanks" },
+        { id: "a", direction: "inbound", body_text: "What does it cost?" },
+        { direction: "outbound", body_text: "Would you like to see it?" },
+        { id: "z", direction: "inbound", body_text: "Old question?" },
+    ];
+    check(JSON.stringify(engine.earlierUnanswered(thread, "c", { holding: HOLDING, heldSince: 0 })) === JSON.stringify(["What does it cost?"]), "a holding note answers nothing, a thanks asks nothing, and a real reply ends it");
+
     /* ── Test your agent: the same decisions, nothing changed ── */
     const cases: [string, string, Row?][] = [
         ["How much does a seat cost?", "later"],

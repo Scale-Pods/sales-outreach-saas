@@ -91,10 +91,13 @@ export async function openDraftCounts(workspaceId: string): Promise<Map<string, 
     return out;
 }
 
-/** Any draft still open for this contact is out of date once the customer writes again or a person replies. */
-export async function expireOpenDrafts(workspaceId: string, contact: string, except?: string) {
+/**
+ * Any draft still open for this contact is out of date once the customer writes again or a person replies.
+ * `keepApprovals`: they wrote again, so drafts a rule says a person must approve stay waiting.
+ */
+export async function expireOpenDrafts(workspaceId: string, contact: string, except?: string, keepApprovals = false) {
     await db
-        .update(`whatsapp_ai_drafts?workspace_id=${eq(workspaceId)}&contact=${eq(contact)}&status=in.(pending,scheduled)${except ? `&id=neq.${encodeURIComponent(except)}` : ""}`, {
+        .update(`whatsapp_ai_drafts?workspace_id=${eq(workspaceId)}&contact=${eq(contact)}&status=in.(pending,scheduled)${except ? `&id=neq.${encodeURIComponent(except)}` : ""}${keepApprovals ? "&action=neq.draft" : ""}`, {
             status: "expired",
             decided_at: new Date().toISOString(),
         })

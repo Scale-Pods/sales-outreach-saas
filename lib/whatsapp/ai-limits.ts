@@ -31,7 +31,7 @@ export const aiLimits = () => ({
     /** tries at writing one lead's lines for one campaign step, so a send that keeps failing stops costing */
     lineTries: 4,
     /** how long an automatic reply waits, so several messages in a row get one answer */
-    waitSeconds: Math.min(30, setting("WHATSAPP_AI_REPLY_WAIT_SECONDS", 6)),
+    waitSeconds: Math.min(30, setting("WHATSAPP_AI_REPLY_WAIT_SECONDS", 4)),
 });
 
 export type AiUse = "person" | "replies" | "assist" | "test" | "lines" | "sorts" | "lineTries";
