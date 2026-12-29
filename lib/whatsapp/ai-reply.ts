@@ -14,6 +14,7 @@
  * match, a few lines about the lead and the newest messages within a budget. ai-limits.ts caps how often.
  */
 import { readableBody } from "./chat";
+import { layoutChatReply } from "@/lib/agents/reply-layout";
 import { templateTexts } from "./template-texts";
 import { db, eq } from "@/lib/supabase/admin";
 import { runRoutedAgentTurn, type ModelSelectionDecision, type RoutedChatMessage } from "@/lib/email/ai-model-router";
@@ -177,7 +178,8 @@ export function systemPrompt(setup: WhatsAppAiSetup, trigger: ReplyTrigger | nul
         `If you can't answer what they asked from what you know, or they are upset or complaining, or they ask for a person, begin your reply with ${PERSON_MARK} and then write a short reply for a colleague to check.`,
         `A greeting, small talk or an unclear message is never a reason for that: answer it, and ask what they need.`,
         attachment ? `Their latest message came with a ${attachment}, which you can't see. Don't guess what it shows.` : "",
-        `This is a WhatsApp chat: plain text, no markdown, at most about ${replyTokens(config) * 2} characters. Reply with the message text only.`,
+        `This is a WhatsApp chat, read on a phone: plain text, no markdown, at most about ${replyTokens(config) * 2} characters. Reply with the message text only.`,
+        `Lay it out to be read at a glance: answer what they asked first, keep paragraphs to one or two short sentences with a blank line between them, put two or more plans, features, steps or times on separate lines starting with "• ", and put your one question on its own line at the end.`,
         signature ? `End with: ${signature}` : "",
     ];
     return parts.filter(Boolean).join("\n\n");
@@ -243,7 +245,7 @@ export async function composeReply(input: {
         const raw = String(turn.text || "").trim();
         const person = raw.includes(PERSON_MARK);
         const whole = raw.split(PERSON_MARK).join("").trim();
-        const text = (turn.usage.completion >= replyTokens(s.config) ? wholeSentences(whole) : whole).slice(0, 4096);
+        const text = layoutChatReply(turn.usage.completion >= replyTokens(s.config) ? wholeSentences(whole) : whole).slice(0, 4096);
         if (!text) return { ok: false, error: "The AI didn't return a reply. Try again." };
         return { ok: true, text, person, credits: turn.creditsCharged ?? 0, sources: [...new Set(knowledge.chunks.map((c) => c.filename))] };
     } catch {

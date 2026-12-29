@@ -8,6 +8,7 @@
  * 4. Multi-tenant RLS settings and drafts persistence.
  */
 
+import { layoutEmailReply } from '@/lib/agents/reply-layout';
 import { createAdminClient } from './supabase/admin';
 import { DEFAULT_AI_SETTINGS, type WorkspaceAiSettings } from './ai-settings-defaults';
 import {
@@ -239,10 +240,11 @@ ${threadHistoryText}
 
 RULES:
 - Propose clear next steps without being overly aggressive.
-- Keep the email under 75 words.
+- Answer every question in their latest email first. Keep it under 90 words, or 150 when they ask for details.
 - If they only say hello, or it isn't clear what they want, greet them and ask one short question about what they need.
 - Never invent prices, features, dates or promises. If they ask something the details above don't answer, say a colleague will confirm it.
-- Format with clean paragraphs and no bullet points or markdown bolding.
+- Layout: greeting on its own line, short paragraphs of one or two sentences with a blank line between them, and two or more items each on a separate line starting with "• ". Your one question or next step goes in its own paragraph. No markdown, headings or bold.
+- End with "Best regards," (in their language) and the Sender Name on the line after.
 - Never include placeholders like "[Your Name]" or brackets — sign off cleanly using Sender Name (${senderDisplayName}).
 - Write ONLY the raw email body, starting with the greeting.`;
 
@@ -259,10 +261,10 @@ RULES:
           };
           if (isGpt6) {
             payload.reasoning_effort = 'none';
-            payload.max_completion_tokens = 220;
+            payload.max_completion_tokens = 450;
           } else {
             payload.temperature = 0.3;
-            payload.max_tokens = 220;
+            payload.max_tokens = 450;
           }
           const response = await emailLlmFetch({ feature: 'email.reply_draft', workspaceId })('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
@@ -285,12 +287,12 @@ RULES:
             throw new Error(`OpenAI API returned status ${lastErrStatus}`);
           }
         }
-        suggestedBody = data?.choices?.[0]?.message?.content?.trim() || '';
+        suggestedBody = layoutEmailReply(data?.choices?.[0]?.message?.content || '', senderDisplayName);
         promptTokens = data?.usage?.prompt_tokens ?? null;
         completionTokens = data?.usage?.completion_tokens ?? null;
       } else {
         const gem = await generateGeminiDraft(prompt, emailLlmFetch({ feature: 'email.reply_draft', workspaceId }));
-        suggestedBody = gem.text;
+        suggestedBody = layoutEmailReply(gem.text, senderDisplayName);
         modelUsed = gem.model;
         promptTokens = gem.promptTokens;
         completionTokens = gem.completionTokens;

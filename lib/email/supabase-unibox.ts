@@ -5,6 +5,7 @@
  * validated teammate thread assignment, RFC 2822 threading headers, and read state updates.
  */
 
+import { textToEmailHtml } from './text-to-email-html';
 import { createAdminClient } from './supabase/admin';
 import { buildInternalAccountRecord } from './supabase-dispatch';
 import { sendEmailViaGmail } from './google';
@@ -271,15 +272,7 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
     references = `${latestMsg.in_reply_to} ${inReplyTo}`;
   }
 
-  const escapedText = (bodyText || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-    // [words](https://…), typed or written by the AI, arrives as linked words
-    .replace(/\[([^\[\]\n]+)\]\((https?:\/\/[^\s()<>]+|mailto:[^\s()<>]+)\)/g, '<a href="$2">$1</a>');
-  const finalHtml = bodyHtml || `<p>${escapedText.replace(/\n/g, '<br/>')}</p>`;
+  const finalHtml = bodyHtml || textToEmailHtml(bodyText || '');
   const finalText = bodyText || bodyHtml?.replace(/<[^>]+>/g, ' ') || '';
 
   // Look up true Gmail thread_id on campaign_leads if linked
