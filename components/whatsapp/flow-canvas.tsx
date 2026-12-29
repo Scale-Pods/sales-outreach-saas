@@ -183,7 +183,7 @@ export function FlowCanvas({
                     !locked &&
                     !full &&
                     !drag && (
-                        <button type="button" onClick={() => onInsert(at, "")} title="Add a message here" aria-label={at === steps.length ? "Add a message at the end" : `Add a message before step ${at + 1}`} className="flex h-6 w-6 items-center justify-center rounded-full border text-fg-3 transition-all hover:scale-110 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50" style={{ borderColor: "var(--line-strong)", background: "rgb(var(--surface))" }}>
+                        <button type="button" onClick={() => onInsert(at, "")} title="Add a message here" data-guide={at === steps.length ? "wa-editor-add" : undefined} aria-label={at === steps.length ? "Add a message at the end" : `Add a message before step ${at + 1}`} className="flex h-6 w-6 items-center justify-center rounded-full border text-fg-3 transition-all hover:scale-110 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50" style={{ borderColor: "var(--line-strong)", background: "rgb(var(--surface))" }}>
                             <Plus size={13} />
                         </button>
                     )
@@ -229,6 +229,7 @@ export function FlowCanvas({
                                     role="button"
                                     tabIndex={0}
                                     data-node={s.uid}
+                                    data-guide="wa-editor-message"
                                     aria-pressed={selected === s.uid}
                                     aria-label={`Step ${i + 1}, ${placeText(steps, i, zone)}: ${s.template ? templateTitle(s.template) : "no template yet"}. Alt and arrow keys move it`}
                                     draggable={!locked}
@@ -371,6 +372,7 @@ function SmallNode({ id, icon: Icon, title, detail, warn, active, onClick }: { i
         <button
             type="button"
             data-node={id}
+            data-guide={`wa-editor-${id}`}
             aria-pressed={active}
             onClick={onClick}
             className="flex w-full items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left shadow-sm transition-all duration-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
@@ -426,7 +428,7 @@ function Palette({ templates, full, onAdd, onDragStart, onDragEnd }: { templates
         return templates.filter((t) => !words || `${t.name.replace(/_/g, " ")} ${t.name} ${t.body_text ?? ""}`.toLowerCase().includes(words)).sort((a, b) => Number(b.status === "APPROVED") - Number(a.status === "APPROVED"));
     }, [templates, q]);
     return (
-        <aside className="hidden min-h-0 min-w-0 flex-col gap-2.5 xl:flex" aria-label="Templates">
+        <aside className="hidden min-h-0 min-w-0 flex-col gap-2.5 xl:flex" aria-label="Templates" data-guide="wa-editor-palette">
             <div>
                 <p className="text-[13px] font-semibold text-fg">Templates</p>
                 <p className="text-[12px] text-fg-3">Drag one into the flow.</p>

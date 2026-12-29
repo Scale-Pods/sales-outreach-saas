@@ -833,7 +833,7 @@ export function EmailSetupGuide() {
             ))}
           </ol>
 
-          <DialogFooter className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-2">
+          <DialogFooter className="gap-2 pt-2 sm:items-center sm:justify-between">
             <button
               type="button"
               onClick={dismissWelcome}

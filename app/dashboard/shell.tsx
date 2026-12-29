@@ -309,6 +309,7 @@ function Shell({ children }: { children: ReactNode }) {
                 </button>
                 <Logo size={28} compact />
                 <span className="ml-auto truncate text-[13px] font-semibold text-fg">{crumbs[1]}</span>
+                <div id="sp-page-actions-mobile" className="contents" />
                 <ThemeToggle compact />
             </div>
 

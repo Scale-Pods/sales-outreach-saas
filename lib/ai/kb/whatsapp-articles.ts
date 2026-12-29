@@ -64,12 +64,42 @@ ScalePods sends and receives messages through Meta's **WhatsApp Business Platfor
 6. Add leads with a WhatsApp number.
 7. Send a test to your own phone, then start a [campaign](${CAMPAIGNS}).
 
-Only connecting a number and having an approved template are required. The [WhatsApp overview](${HOME}) shows a checklist that ticks each step as you finish it.
+To send campaigns you need a connected number, a payment method and an approved template. The [WhatsApp overview](${HOME}) shows a checklist that ticks each step as you finish it.
 
 ## Learn more
 - [Connect your WhatsApp number](/help/whatsapp-connect-number)
 - [Templates step by step](/help/whatsapp-create-template)
 - [Why messages fail](/help/whatsapp-messages-failing)`),
+
+  wa('go-live', 'From no number to a live campaign: the whole path', 'Every step in order, how long each takes and what to have ready.', HOME,
+    'go live, setup guide, start to finish, checklist, first campaign, step by step, how long, what do i need, new user',
+    `## Have ready
+- A phone number that can get an SMS or a call and is not on the WhatsApp or WhatsApp Business app.
+- Your own Facebook login, and your business's legal name, website and address.
+- A Visa or Mastercard card for Meta's charges.
+- A list of phone numbers with country codes, from people who expect to hear from you.
+
+## The path
+| Step | Where | Your time | Waiting |
+|---|---|---|---|
+| 1. [Connect your number](/help/whatsapp-connect-number) | ${CONNECTION} | about 10 minutes | about 2 minutes |
+| 2. [Add a payment card](/help/whatsapp-billing) | ${CONNECTION} | 3 minutes | none |
+| 3. [Verify your business](/help/whatsapp-business-verification) (optional) | ${CONNECTION} | 10 minutes | often a few working days, sometimes up to two weeks |
+| 4. [Create a template](/help/whatsapp-create-template) | ${TEMPLATES} | 5 minutes | none |
+| 5. Meta approves it | ${TEMPLATES} | none | usually minutes, up to 24 hours |
+| 6. Add your people | [Campaigns](${CAMPAIGNS}), New campaign, Leads & data | 3 minutes | none |
+| 7. [Build the campaign](/help/whatsapp-campaign-editor) | [Campaigns](${CAMPAIGNS}) | 8 minutes | none |
+| 8. Test and start | [Campaigns](${CAMPAIGNS}) | 3 minutes | your sending hours |
+| 9. Answer replies | [Conversations](${CHATS}) | as they come | none |
+
+**Setup guide** at the top of any WhatsApp page walks you through the same steps and points at each button.
+
+## Before you press Start, check
+- The number shows **Live** and a payment method is **Added**.
+- The template is **Approved**.
+- A test on your own phone reads well.
+- The campaign has leads, and the days, hours and daily limit are what you want.
+- You have decided who answers replies.`),
 
   wa('navigation', 'Finding your way around WhatsApp in ScalePods', 'Every WhatsApp screen and tab, what you do there, and who can change what.', HOME,
     'navigation, where is, menu, screens, pages, tabs, overview, conversations, campaigns, analytics, settings, permissions, owner, admin, find',
@@ -566,6 +596,33 @@ ${CHECKED} Meta's guide: [Policy enforcement](${META}/policy-enforcement)`),
 /* ───────────────────────── Campaigns, chats, AI ───────────────────────── */
 
 const RUNNING = [
+  wa('campaign-editor', 'How the campaign editor works', 'What each part of the editor does: who gets it, when it sends, messages, variables, preview and saving.', CAMPAIGNS,
+    'editor, campaign editor, flow, canvas, variables, placeholders, follow up, preview, test, leads and data, save, create campaign, start',
+    `## Open it
+[Campaigns](${CAMPAIGNS}), then **New campaign**. To change a saved one press **Edit** (or **Pause and edit** while it runs).
+
+## The two tabs
+- **Flow**: the campaign from top to bottom. This is where you build it.
+- **Leads & data**: upload a file, choose who gets it, and see what each person would receive.
+
+## The flow, top to bottom
+1. **First box, who gets it**: every lead with a WhatsApp number, one of your lists, or your upload.
+2. **Second box, when it may send**: first and last day, hours, days, the wait between messages, a daily limit, the time zone, your sending number and **Stop when they reply**.
+3. **Message boxes**: one approved template each. The wait between two messages is set on the line between them.
+4. **+** adds another message. Up to 10.
+
+On a wide screen a list of templates sits on the left: drag one into the flow.
+
+## The panel on the right
+Select a box and its settings show here (on a phone, below the flow). For a message there are two views:
+- **Message**: choose the template, then what fills each {{ }}: a column from your data, fixed text, or a line the AI writes. Choose what happens when a person has nothing there.
+- **Preview & test**: the message as a real lead gets it, and **Send test** to your own phone (a real message, which Meta charges for).
+
+## Saving and starting
+- **Create campaign** or **Save** keeps your work. Nothing is sent.
+- A warning names what is still missing. Fix it, then save.
+- **Start** is on the campaigns list, not in the editor.`),
+
   wa('create-campaign', 'Creating and starting a WhatsApp campaign', 'From New campaign to Start: messages, variables, leads, hours, limits and testing.', CAMPAIGNS,
     'create campaign, new campaign, sequence, steps, follow up, add leads, upload, csv, excel, google sheet, start, pause, schedule, sending hours, ab test, test message',
     `## Before you start
