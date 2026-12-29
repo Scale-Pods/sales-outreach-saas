@@ -202,6 +202,40 @@ async function main() {
     const thanks = from(C, "thanks");
     ok((await auto(C, "What does it cost?", q)).sent && (await auto(C, "thanks", thanks)).reason === "low_information", "a later 'thanks' doesn't leave the question unanswered");
 
+    // back to back: one reply covers everything unanswered, and what needs approval stays with the team
+    const rules = [
+        { id: "t_price", name: "Pricing", intent: "keyword", keywords: "how much", action: "draft", prompt: "Share pricing tiers.", delayMinutes: 0, enabled: true },
+        { id: "t_any", name: "Any reply", intent: "any", keywords: "", action: "auto_reply", prompt: "", delayMinutes: 0, enabled: true },
+    ];
+    const open = () => T("whatsapp_ai_drafts").filter((d) => d.status === "pending");
+    fresh();
+    settings({ triggers: rules });
+    const price = await auto(C, "How much does it cost per month?", from(C, "How much does it cost per month?"));
+    ok(price.reason === "draft_waiting" && price.told && open().length === 1, `the price question waits for approval (${price.reason})`);
+    const team = from(C, "We are a team of 3 with 10 inboxes, which plan fits?");
+    const trial = from(C, "Do you offer a free trial?");
+    prompts.length = 0;
+    const [t1, t2] = await Promise.all([auto(C, "We are a team of 3 with 10 inboxes, which plan fits?", team), auto(C, "Do you offer a free trial?", trial)]);
+    const asked = prompts[0]?.messages[0].content ?? "";
+    ok(t1.reason === "newer_message" && t2.sent && prompts.length === 1, `two messages a second apart get one reply (${t1.reason}, ${t2.reason})`);
+    ok(/Their last 2 messages came in a row/.test(asked) && /with a colleague/.test(asked), "the AI is told to answer both, and to leave the one that waits");
+    ok(prompts[0].messages.some((m: Row) => /team of 3/.test(m.content)), "and it sees the first of them");
+    ok(open().length === 1 && open()[0].trigger_id === "t_price", `the price draft is still waiting for approval (${open().length})`);
+
+    fresh();
+    settings({ triggers: rules });
+    const a1 = from(C, "How much is it?");
+    const a2 = from(C, "Do you offer a free trial?");
+    const [p1, p2] = await Promise.all([auto(C, "How much is it?", a1), auto(C, "Do you offer a free trial?", a2)]);
+    ok(p1.reason === "newer_message" && p2.reason === "draft_waiting" && prompts.length === 1 && /Their last 2 messages/.test(prompts[0].messages[0].content), `a price question in the burst makes the one reply wait for approval (${p2.reason})`);
+    ok(/Share pricing tiers/.test(prompts[0].messages[0].content) && open().length === 1, "written with that rule's instruction, as one draft");
+
+    fresh();
+    settings({ triggers: rules, requireApprovalFirst: true });
+    await auto(C, "Do you have a trial?", from(C, "Do you have a trial?"));
+    await auto(C, "Do you work with clinics?", from(C, "Do you work with clinics?"));
+    ok(open().length === 1 && /Their last 2 messages/.test(prompts.at(-1)!.messages[0].content), `with approve first, one draft covers both (${open().length})`);
+
     // a bot repeating itself
     fresh();
     const bot = "Thank you for contacting Sunrise Clinic. We will get back to you shortly.";

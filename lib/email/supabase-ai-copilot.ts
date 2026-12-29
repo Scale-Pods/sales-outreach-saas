@@ -240,7 +240,7 @@ ${threadHistoryText}
 
 RULES:
 - Propose clear next steps without being overly aggressive.
-- Answer every question in their latest email first. Keep it under 90 words, or 150 when they ask for details.
+- Answer every question in their emails since your last reply first. Keep it under 90 words, or 150 when they ask for details.
 - If they only say hello, or it isn't clear what they want, greet them and ask one short question about what they need.
 - Never invent prices, features, dates or promises. If they ask something the details above don't answer, say a colleague will confirm it.
 - Layout: greeting on its own line, short paragraphs of one or two sentences with a blank line between them, and two or more items each on a separate line starting with "• ". Your one question or next step goes in its own paragraph. No markdown, headings or bold.
