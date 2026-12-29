@@ -122,6 +122,11 @@ export async function GET(request: NextRequest) {
           prospeo: creditsPerLead('prospeo'),
           forager: creditsPerLead('forager'),
         },
+        // Per page of people, at providers whose search has no free preview.
+        search: {
+          forager: creditsPerUnit('search_forager'),
+          prospeo: creditsPerUnit('search_prospeo'),
+        },
       },
       transactions,
     });

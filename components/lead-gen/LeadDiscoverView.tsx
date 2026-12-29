@@ -47,7 +47,17 @@ import {
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { DarkSelect } from '@/components/lead-gen/DarkSelect';
 import { PROVIDER_PRICING, ProviderBadge, ProviderLogo } from '@/components/lead-gen/ProviderBadge';
-import { estimateAppCreditsPerLead, estimateRunCredits, maxRunCredits } from '@/lib/lead-gen/pricing';
+import {
+  estimateRunCredits,
+  isSearchFeeProvider,
+  maxRunCredits,
+  maxSearchFeeCredits,
+  searchFeeCredits,
+  SEARCH_FEE_PEOPLE,
+  type SearchFeeProvider,
+} from '@/lib/lead-gen/pricing';
+import { CreditChange } from '@/components/lead-gen/CreditChange';
+import { PastSearches } from '@/components/lead-gen/PastSearches';
 import { mergeLeadBatches, mergeProviderRuns, seenKeysOf } from '@/lib/lead-gen/merge';
 import { MAX_RUN_LEADS, MAX_SEARCH_PAGE, PAGEABLE_PROVIDERS, RUN_BATCH_SIZE } from '@/lib/lead-gen/filter-resolver';
 import { formatDiscoveredLeadsCsv, formatDiscoveredLeadsJson } from '@/lib/lead-gen/export';
@@ -643,11 +653,21 @@ export function LeadDiscoverView() {
     Partial<Record<'apollo' | 'hunter' | 'pdl' | 'prospeo' | 'forager', number>> | undefined
   >(undefined);
 
+  const [searchRates, setSearchRates] = useState<Partial<Record<SearchFeeProvider, number>> | undefined>(undefined);
+  const [lastCharge, setLastCharge] = useState<{ used: number; before: number; after: number } | null>(null);
+  /** Shows what a run cost against the balance it started with. */
+  const noteCharge = useCallback((used: number, before: number | null) => {
+    if (before === null || !Number.isFinite(used)) return;
+    const spent = Math.round(used * 100) / 100;
+    setLastCharge({ used: spent, before, after: Math.round((before - spent) * 100) / 100 });
+  }, []);
+
   const refreshCredits = useCallback(async () => {
     try {
       const res = await fetch('/api/email/credits', { cache: 'no-store' });
       const json = res.ok ? await res.json() : null;
       if (json?.rates?.lead && typeof json.rates.lead === 'object') setProviderLeadRates(json.rates.lead);
+      if (json?.rates?.search && typeof json.rates.search === 'object') setSearchRates(json.rates.search);
       if (typeof json?.wallet?.balance === 'number') setBalance(json.wallet.balance);
     } catch {
       /* the server still checks credits before a search */
@@ -796,25 +816,78 @@ export function LeadDiscoverView() {
   const cost = useMemo(() => {
     if (mode === 'mock' || noProvider) return null;
     const base = estimateRunCredits(selectedProviderOrder, revealMode, costCount, providerLeadRates);
-    const max = maxRunCredits(selectedProviderOrder, revealMode, costCount, providerLeadRates);
+    const reveals = maxRunCredits(selectedProviderOrder, revealMode, costCount, providerLeadRates);
     const perLead = maxRunCredits(selectedProviderOrder, revealMode, 1, providerLeadRates);
-    return { min: Math.min(base.min, max), max, perLead, skipped: base.skipped };
-  }, [mode, noProvider, selectedProviderOrder, revealMode, costCount, providerLeadRates]);
+    const search = maxSearchFeeCredits(selectedProviderOrder, revealMode, costCount, searchRates);
+    return {
+      max: Math.round((reveals + search) * 100) / 100,
+      reveals,
+      search,
+      perLead,
+      skipped: base.skipped,
+    };
+  }, [mode, noProvider, selectedProviderOrder, revealMode, costCount, providerLeadRates, searchRates]);
   const shortfall = cost && balance !== null && cost.max > balance ? cost : null;
-  const affordable = shortfall && shortfall.perLead > 0 ? Math.floor((balance || 0) / shortfall.perLead) : 0;
+  const affordable = useMemo(() => {
+    if (!shortfall) return 0;
+    // The largest limit whose worst case, searches included, fits the balance.
+    let lo = 0;
+    let hi = costCount;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const total = shortfall.perLead * mid + maxSearchFeeCredits(selectedProviderOrder, revealMode, mid, searchRates);
+      if (total <= (balance || 0)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }, [shortfall, costCount, balance, selectedProviderOrder, revealMode, searchRates]);
 
-  /** "7.5 cr" or "7.5 to 10.2 cr" per lead, for the providers turned on. */
+  /** The most one reveal can cost with this provider, its fallbacks included. Null when it can't. */
+  const revealCost = useCallback(
+    (id: LeadGenProviderId, reveal: RevealMode) => {
+      const n = maxRunCredits([id], reveal, 1, providerLeadRates);
+      return n > 0 ? n : null;
+    },
+    [providerLeadRates]
+  );
+  /** "7.5 cr" or "4.68 to 10.2 cr" per lead, for the providers turned on. */
   const perLeadLabel = useCallback(
     (reveal: RevealMode) => {
       const rates = selectedProviderOrder
-        .map((id) => estimateAppCreditsPerLead(id, reveal, providerLeadRates))
+        .map((id) => revealCost(id, reveal))
         .filter((n): n is number => typeof n === 'number');
       if (!rates.length) return 'not offered';
       const lo = Math.min(...rates);
       const hi = Math.max(...rates);
-      return lo === hi ? `${hi} cr each` : `${lo} to ${hi} cr each`;
+      return lo === hi ? `up to ${hi} cr each` : `up to ${lo} to ${hi} cr each`;
     },
-    [selectedProviderOrder, providerLeadRates]
+    [selectedProviderOrder, revealCost]
+  );
+  /** Providers turned on whose search gives no contact details and is paid per page. */
+  const paidSearchProviders = selectedProviderOrder.filter(isSearchFeeProvider);
+  /** The most Enrich can cost for what is ticked, at each lead's own provider and its fallbacks. */
+  const enrichCost = useMemo(() => {
+    const total = (result?.leads || [])
+      .filter((l) => {
+        if (!selectedIds.has(l.id!)) return false;
+        const email = Boolean(l.email && !l.email.startsWith('preview+') && !l.is_obfuscated_contact);
+        return (enrichActionType !== 'phone_only' && !email) || (enrichActionType !== 'email_only' && !l.phone);
+      })
+      .slice(0, 50)
+      .reduce((sum, lead) => {
+        const own = lead.source_provider.toLowerCase();
+        const via = (['hunter', 'pdl', 'prospeo', 'forager'].includes(own) ? own : 'apollo') as LeadGenProviderId;
+        const contacts = lead.record_kind === 'company' ? domainContactLimit : 1;
+        return sum + maxRunCredits([via], enrichActionType, contacts, providerLeadRates);
+      }, 0);
+    return Math.round(total * 100) / 100;
+  }, [result?.leads, selectedIds, enrichActionType, domainContactLimit, providerLeadRates]);
+  const skippedReasons = (cost?.skipped || []).map((id) =>
+    id === 'pdl' && revealMode === 'preview'
+      ? "People Data Labs is left out of Preview, because it charges for every person it returns. Choose emails or phones to use it."
+      : id === 'hunter'
+        ? 'Hunter is left out, because it has no phone numbers.'
+        : `${providerName(id)} can't do this, so it is left out.`
   );
   /** The most revealing this one lead can cost, for its button. */
   const revealPrice = useCallback(
@@ -828,11 +901,21 @@ export function LeadDiscoverView() {
   const pricingRows = useMemo(
     () =>
       ALL_LIVE_PROVIDERS.map((p) => {
-        const email = estimateAppCreditsPerLead(p.id, 'email_only', providerLeadRates);
-        const phone = estimateAppCreditsPerLead(p.id, 'phone_only', providerLeadRates);
-        return { label: p.label, value: `Email ${email ?? '—'} cr · Phone ${phone ?? 'not offered'}${phone ? ' cr' : ''}` };
+        const fee = searchFeeCredits(p.id, searchRates);
+        const email = revealCost(p.id, 'email_only');
+        const phone = revealCost(p.id, 'phone_only');
+        return {
+          label: p.label,
+          value: [
+            fee && isSearchFeeProvider(p.id) ? `${fee} cr per ${SEARCH_FEE_PEOPLE[p.id]}` : '',
+            email ? `Email up to ${email} cr` : '',
+            phone ? `Phone up to ${phone} cr` : 'No phone',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        };
       }),
-    [providerLeadRates]
+    [revealCost, searchRates]
   );
 
   const copyValue = useCallback((key: string, value: string, toastMessage?: string) => {
@@ -1066,6 +1149,9 @@ export function LeadDiscoverView() {
     let stopReason: string | null = null;
     let resumableJob: string | null = null;
     let skipped: string[] = [];
+    const balanceBefore = mode === 'live' ? balance : null;
+    let spent = 0;
+    if (mode === 'live') setLastCharge(null);
 
     try {
       let resume = resumeJobId;
@@ -1089,6 +1175,7 @@ export function LeadDiscoverView() {
               },
           isPaid
         );
+        spent += Number(json.creditsCharged || 0);
         const batch = assignStableIds(Array.isArray(json.leads) ? json.leads : []);
         // A resumed search returns everything its job found, replacing what it sent before.
         const jobIds = new Set(batch.map((l) => l.id));
@@ -1139,8 +1226,9 @@ export function LeadDiscoverView() {
       setSearchPage(page);
 
       const plural = (n: number) => `${n.toLocaleString()} lead${n === 1 ? '' : 's'}`;
+      const chargedFor = spent > 0 && paidSearchProviders.length > 0 ? 'the search and for contacts revealed' : 'contacts revealed';
       if (stopReason === 'user' || (stopRunRef.current && added < want)) {
-        setBannerMsg(`Search stopped. ${plural(collected.length)} found so far are kept, and you were only charged for contacts revealed.`);
+        setBannerMsg(`Search stopped. ${plural(collected.length)} found so far are kept, and you were only charged for ${chargedFor}.`);
       } else if (stopReason === 'credits') {
         setBannerMsg(`You ran out of credits after ${plural(collected.length)}. Top up to carry on; nothing is charged twice.`);
       } else if (isMore) {
@@ -1152,7 +1240,7 @@ export function LeadDiscoverView() {
                 (skipped.length > 0 ? `. ${skipped.map(providerName).join(', ')} can't load more, so the other providers were used.` : '.')
         );
       } else if (mode === 'live' && !resumeJobId && added < want && !runs.every((r) => r.status === 'error')) {
-        setBannerMsg(`Found ${plural(added)} of the ${want.toLocaleString()} asked for. You're charged only for contacts revealed.`);
+        setBannerMsg(`Found ${plural(added)} of the ${want.toLocaleString()} asked for. You're charged only for ${chargedFor}.`);
       }
       if (resumableJob) {
         setResumableSearch({ jobId: resumableJob, found: collected.length, leftToReveal: 0, fromEarlier: false });
@@ -1171,6 +1259,7 @@ export function LeadDiscoverView() {
       setRunProgress(null);
       if (isMore) setLoadingMore(false);
       else setSearching(false);
+      noteCharge(spent, balanceBefore);
       void refreshCredits();
     }
   }
@@ -1186,6 +1275,8 @@ export function LeadDiscoverView() {
     setEnriching(true);
     setErrorMsg(null);
     setBannerMsg(null);
+    const balanceBefore = balance;
+    setLastCharge(null);
 
     try {
       const hasCompanyRow = leadsToEnrich.some((l) => l.record_kind === 'company');
@@ -1209,6 +1300,7 @@ export function LeadDiscoverView() {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
 
+      noteCharge(Number(json.creditsCharged || 0), balanceBefore);
       const returnedLeads = assignStableIds(Array.isArray(json.leads) ? json.leads : []);
 
       const groupedByBaseId = new Map<string, NormalizedLead[]>();
@@ -1309,6 +1401,10 @@ export function LeadDiscoverView() {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
 
+      if (Number(json.creditsCharged || 0) > 0) {
+        noteCharge(Number(json.creditsCharged), balance);
+        void refreshCredits();
+      }
       if (json.status === 'completed') {
         setResult((prev) => {
           if (!prev) return prev;
@@ -1502,7 +1598,7 @@ export function LeadDiscoverView() {
             <span>Credits per contact</span>
             <InfoHoverCard
               title="Credits per revealed contact"
-              description="Previews cost no credits. You're charged only for an email or phone that's revealed and isn't already in your leads."
+              description="Emails and phones are charged only when revealed, and never twice for a contact you already have. Some providers also charge for the search itself, even in Preview."
               side="bottom"
               align="end"
               example={pricingRows}
@@ -1588,11 +1684,14 @@ export function LeadDiscoverView() {
                 {ALL_LIVE_PROVIDERS.map((p) => {
                   const ready = configured?.[p.id] !== false;
                   const active = ready && Boolean(enabledProviders[p.id]);
+                  const fee = searchFeeCredits(p.id, searchRates);
                   const status = !ready
                     ? 'Not set up yet'
                     : PROVIDER_PRICING[p.id]?.freePreviewSupported
                       ? 'Free preview'
-                      : 'No free preview';
+                      : fee && isSearchFeeProvider(p.id)
+                        ? `${fee} cr per ${SEARCH_FEE_PEOPLE[p.id]}`
+                        : 'No free preview';
                   return (
                     <button
                       key={p.id}
@@ -1891,21 +1990,37 @@ export function LeadDiscoverView() {
           <div className="rounded-lg bg-canvas border border-tint/[0.08] px-2.5 py-2 text-[11px] text-fg-3 space-y-1" aria-live="polite">
             <p className="flex flex-wrap items-center gap-x-1.5">
               <CreditCoin size={13} />
-              <span className="text-fg-2 tabular-nums">
+              <span className="font-medium text-fg tabular-nums">
                 {mode === 'mock'
                   ? 'Sandbox mode uses no credits.'
                   : noProvider
                     ? 'Turn on a provider to search.'
                     : !cost || cost.max === 0
-                      ? 'No credits used'
-                      : cost.min === cost.max
-                        ? `Up to ${cost.max.toLocaleString()} credits`
-                        : `${cost.min.toLocaleString()} to ${cost.max.toLocaleString()} credits`}
+                      ? 'This search is free'
+                      : `This search: up to ${cost.max.toLocaleString()} credits`}
               </span>
-              {balance !== null && mode === 'live' && (
-                <span className="tabular-nums">· you have {balance.toLocaleString()}</span>
-              )}
             </p>
+            {cost && cost.max > 0 && (
+              <ul className="tabular-nums">
+                {cost.search > 0 && (
+                  <li>
+                    Search: up to {cost.search.toLocaleString()} (
+                    {paidSearchProviders
+                      .map((id) => `${providerName(id)} ${searchFeeCredits(id, searchRates)} per ${SEARCH_FEE_PEOPLE[id]} people`)
+                      .join(', ')}
+                    )
+                  </li>
+                )}
+                {cost.reveals > 0 && <li>Contacts: up to {cost.reveals.toLocaleString()}, only for those found</li>}
+              </ul>
+            )}
+            {balance !== null && mode === 'live' && cost && (
+              <p className="tabular-nums">
+                Balance {balance.toLocaleString()}
+                {cost.max > 0 && !shortfall ? `, at least ${(Math.round((balance - cost.max) * 100) / 100).toLocaleString()} after` : ''}
+              </p>
+            )}
+            {lastCharge && mode === 'live' && <CreditChange {...lastCharge} />}
             {shortfall && (
               <p className="text-warning">
                 Not enough credits for {costCount.toLocaleString()} leads.{' '}
@@ -1914,8 +2029,14 @@ export function LeadDiscoverView() {
                     Use {affordable.toLocaleString()}
                   </button>
                 ) : (
-                  'Top up or upgrade to reveal contacts.'
+                  'Top up or upgrade to search.'
                 )}
+              </p>
+            )}
+            {revealMode === 'preview' && mode === 'live' && paidSearchProviders.length > 0 && (
+              <p>
+                {paidSearchProviders.map(providerName).join(' and ')} {paidSearchProviders.length === 1 ? 'has' : 'have'} no free
+                preview: the search finds people without contact details. Choose emails or phones to reveal them in the same run.
               </p>
             )}
             {targetCount > MAX_RUN_LEADS && (
@@ -1926,9 +2047,9 @@ export function LeadDiscoverView() {
             {runTarget > RUN_BATCH_SIZE && mode === 'live' && (
               <p>Runs in batches of {RUN_BATCH_SIZE}. Keep this page open; you can stop at any time.</p>
             )}
-            {cost && cost.skipped.length > 0 && (
-              <p>Not used for this: {cost.skipped.map(providerName).join(', ')}.</p>
-            )}
+            {skippedReasons.map((reason) => (
+              <p key={reason}>{reason}</p>
+            ))}
           </div>
 
           {(coverageNotes.length > 0 || unreadableFilters.length > 0 || hunterUnmapped.length > 0) && (
@@ -1940,7 +2061,10 @@ export function LeadDiscoverView() {
               ))}
               {unusedFilters.length > 0 && (
                 <p className="font-medium">
-                  None of your providers can filter by {unusedFilters.join(', ')}, so {unusedFilters.length === 1 ? 'it' : 'they'} won't narrow the results.
+                  {selectedProviderOrder.length === 1
+                    ? `${providerName(selectedProviderOrder[0])} can't filter by`
+                    : 'None of your providers can filter by'}{' '}
+                  {unusedFilters.join(', ')}, so {unusedFilters.length === 1 ? 'it' : 'they'} won't narrow the results.
                 </p>
               )}
               {coverageNotes
@@ -1992,6 +2116,8 @@ export function LeadDiscoverView() {
             toast={previewToast}
             onCopy={copyValue}
           />
+
+          <PastSearches onDownload={(name, csv) => triggerFileDownload(name, csv, 'text/csv;charset=utf-8')} />
 
           {resumableSearch && !searching && (
             <div className="rounded-xl bg-warning/10 border border-warning/30 px-4 py-3 text-xs text-fg flex flex-wrap items-center gap-2">
@@ -2209,7 +2335,11 @@ export function LeadDiscoverView() {
                       className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 border border-brand/40 hover:border-brand disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-brand transition-colors shrink-0"
                     >
                       <UserCheck className="w-3.5 h-3.5" />
-                      <span className="tabular-nums">{enriching ? 'Enriching...' : `Enrich (${selectedIds.size})`}</span>
+                      <span className="tabular-nums">
+                        {enriching
+                          ? 'Enriching...'
+                          : `Enrich (${selectedIds.size})${enrichCost > 0 ? ` · up to ${enrichCost.toLocaleString()} cr` : ''}`}
+                      </span>
                     </button>
 
                     <div className="relative w-44 min-w-0">
@@ -2289,7 +2419,7 @@ export function LeadDiscoverView() {
                         />
                       </div>
 
-                      <div className="inline-flex items-center gap-1 rounded-lg bg-canvas border border-tint/[0.08] p-0.5">
+                      <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg bg-canvas border border-tint/[0.08] p-0.5">
                         {(
                           [
                             { id: 'all', label: 'All' },
@@ -3183,16 +3313,17 @@ export function LeadDiscoverView() {
                   </div>
                 )}
 
-                {/* 6. Provider Credit Breakdown Card */}
+                {/* 6. What this provider costs, in the workspace's credits */}
                 {(() => {
-                  const key = (inspectedLead.source_provider?.toLowerCase() || 'apollo') as keyof typeof PROVIDER_PRICING;
-                  const info = PROVIDER_PRICING[key] || PROVIDER_PRICING.apollo;
+                  const own = (inspectedLead.source_provider?.toLowerCase() || 'apollo') as LeadGenProviderId;
+                  const id = ALL_LIVE_PROVIDERS.some((p) => p.id === own) ? own : ('apollo' as LeadGenProviderId);
+                  const fee = searchFeeCredits(id, searchRates);
+                  const email = revealCost(id, 'email_only');
+                  const phone = revealCost(id, 'phone_only');
                   return (
                     <div className="rounded-xl bg-canvas border border-tint/[0.08] p-4 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium r text-fg-3">
-                          {info.name} Credit Breakdown
-                        </span>
+                        <span className="text-[11px] font-medium text-fg-3">Your credits with {providerName(id)}</span>
                         {inspectedLead.credits_used != null && (
                           <span className="px-2 py-0.5 rounded bg-brand/15 text-[10px] text-brand tabular-nums">
                             <CreditCoin size={11} className="mr-1" />
@@ -3201,22 +3332,20 @@ export function LeadDiscoverView() {
                         )}
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
-                        <div className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08]">
-                          <div className="text-fg-3">Preview</div>
-                          <div className={`${info.freePreviewSupported ? 'text-success' : 'text-warning'} mt-0.5`}>
-                            {info.previewCostLabel}
+                        {[
+                          ['Search', fee && isSearchFeeProvider(id) ? `${fee} cr per ${SEARCH_FEE_PEOPLE[id]} people` : 'Free'],
+                          ['Email', email ? `Up to ${email} cr` : 'Not offered'],
+                          ['Phone', phone ? `Up to ${phone} cr` : 'Not offered'],
+                        ].map(([label, value]) => (
+                          <div key={label} className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08]">
+                            <div className="text-fg-3">{label}</div>
+                            <div className="text-fg mt-0.5">{value}</div>
                           </div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08]">
-                          <div className="text-fg-3">Email</div>
-                          <div className="text-fg mt-0.5">{info.emailCostLabel}</div>
-                        </div>
-                        <div className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08]">
-                          <div className="text-fg-3">Phone</div>
-                          <div className="text-fg mt-0.5">{info.phoneCostLabel}</div>
-                        </div>
+                        ))}
                       </div>
-                      <p className="text-[11px] text-fg-3">{info.notes}</p>
+                      <p className="text-[11px] text-fg-3">
+                        Contacts are charged only when found, and never twice for one you already have.
+                      </p>
                     </div>
                   );
                 })()}
@@ -3234,7 +3363,7 @@ export function LeadDiscoverView() {
 }
 
 type PreviewLinks = ReturnType<typeof buildPreviewLinks>;
-type LinkProvider = 'apollo' | 'hunter' | 'pdl';
+type LinkProvider = 'apollo' | 'hunter' | 'pdl' | 'prospeo' | 'forager';
 
 const PROVIDER_LINKS_SEEN_KEY = 'sp.leadDiscover.providerLinksSeen';
 
@@ -3367,6 +3496,22 @@ export function ProviderLinksBar({
       hint: 'Opens the PDL Query Builder. Paste the copied SQL there.',
     });
   }
+  for (const id of ['prospeo', 'forager'] as const) {
+    const target = links[id];
+    if (!target) continue;
+    const name = id === 'prospeo' ? 'Prospeo' : 'Forager';
+    items.push({
+      id,
+      name,
+      label: 'Filter list',
+      copyKey: `${id}-filters`,
+      value: target.filterList,
+      openUrl: target.url,
+      copyToast: `${name} filters copied`,
+      openToast: `Filters copied. Set them on ${name}'s search page`,
+      hint: `Opens ${name}'s people search. ${name} can't take filters from a link, so set these there. Sign in to ${name} first.`,
+    });
+  }
 
   if (items.length === 0) return null;
   const open = items.find((i) => i.id === expanded) || null;
@@ -3382,7 +3527,7 @@ export function ProviderLinksBar({
           <span>Open on provider site</span>
           <InfoHoverCard
             title="Run this search on the provider's own site"
-            description="Apollo opens with your filters already applied. Hunter and PDL can't take filters in a link, so we copy a ready prompt or SQL query for you to paste. Click a provider to see exactly what gets copied."
+            description="Apollo opens with your filters already applied. The others can't take filters in a link, so we copy a ready prompt, SQL query or filter list for you to use there. Click a provider to see exactly what gets copied."
             side="bottom"
             align="start"
           />
@@ -3471,7 +3616,7 @@ export function ProviderLinksBar({
               Hide
             </button>
           </div>
-          <p className="font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-all max-h-24 overflow-y-auto">
+          <p className="font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-32 overflow-y-auto">
             {open.value}
           </p>
           <p className="text-[10px] text-fg-3">{open.hint}</p>

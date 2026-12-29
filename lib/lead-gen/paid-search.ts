@@ -14,6 +14,7 @@ import {
   type JobProgress,
   type ProgressStore,
 } from './job-progress';
+import { hasRealEmail, hasRealPhone } from './credit-charge';
 
 export interface PaidSearchParams {
   workspaceId: string;
@@ -47,6 +48,13 @@ export interface PaidSearchDeps {
   }) => Promise<{ charged: number; insufficient?: boolean }>;
   /** Which of these addresses the workspace already has; those aren't charged. */
   owned?: (emails: string[]) => Promise<Set<string>>;
+  /** Fills in a contact the workspace paid for before, so it isn't bought or charged again. */
+  reuse?: (lead: NormalizedLead, revealMode: PaidSearchParams['revealMode']) => NormalizedLead;
+  /** Charges for the searches themselves at providers with no free preview. */
+  chargeSearch?: (p: {
+    runs: WaterfallDiscoveryResult['provider_runs'];
+    jobKey: string;
+  }) => Promise<{ charged: number; insufficient?: boolean }>;
   providers?: LeadGenProvider[];
 }
 
@@ -121,7 +129,9 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
     leads.forEach((l, i) => (found[i] = l));
     const due = ledgerCharge(leads, ledger);
     if (due.credits <= 0) {
-      if (tracked) await progress.save(jobId, { results: leads, providers_done: [...providersDone], enrich_done: [...enrichDone] });
+      if (tracked) {
+        await progress.save(jobId, { results: leads, charged: ledger, providers_done: [...providersDone], enrich_done: [...enrichDone] });
+      }
       return;
     }
     seq += 1;
@@ -183,6 +193,29 @@ export async function runPaidSearch(params: PaidSearchParams, deps: PaidSearchDe
     let leads = withIds(result.leads, jobId);
     let stopped = result.status === 'stopped';
     let stopReason: PaidSearchOutcome['stopReason'] = stopped ? 'user' : null;
+    if (deps.chargeSearch && result.provider_runs.length) {
+      const res = await deps.chargeSearch({ runs: result.provider_runs, jobKey: `${jobId}:search${seq}` });
+      creditsCharged += Number(res.charged || 0);
+      if (res.insufficient) outOfCredits = true;
+    }
+    if (deps.reuse) {
+      leads = leads.map((lead) => {
+        if (!needsReveal(lead, revealMode)) return lead;
+        const filled = deps.reuse!(lead, revealMode);
+        if (filled === lead) return lead;
+        // Marked as charged already: it was, on the search that first revealed it.
+        const id = String(filled.id);
+        ledger = {
+          ...ledger,
+          [id]: {
+            ...ledger[id],
+            ...(hasRealEmail(filled) ? { e: 1 as const } : {}),
+            ...(hasRealPhone(filled) ? { p: 1 as const } : {}),
+          },
+        };
+        return filled;
+      });
+    }
     await checkpoint(leads);
 
     const enrichErrors: PaidSearchOutcome['enrichErrors'] = [];

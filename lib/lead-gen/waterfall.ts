@@ -514,6 +514,7 @@ export async function runLeadGenWaterfall(
         status: runStatus,
         error_message: res.error || null,
         total_available: res.totalAvailable ?? null,
+        ...(res.billableSearches ? { billable_searches: res.billableSearches } : {}),
         adaptation_note:
           [res.adaptationNote, filteredOut > 0 ? `${filteredOut} left out by your excluded keywords or phone filter` : null]
             .filter(Boolean)

@@ -234,8 +234,12 @@ const PER = maxRunCredits(['apollo'], 'email_only', 1);
   assert.strictEqual(res.status, 200, JSON.stringify(res.json));
   assert.strictEqual(res.json.creditsCharged, PER * 2);
   assert.strictEqual(balanceRow().reserved, 0);
+  // Sent again, the saved contacts come back free: no provider is asked and nothing is charged.
+  const askedBefore = calls.match;
   res = await post(enrichRoute, { preference: 'email_only', requestRef, leads: [lead(1), lead(2)] });
-  assert.strictEqual(res.status, 409);
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(res.json.creditsCharged, 0);
+  assert.strictEqual(calls.match, askedBefore);
   assert.strictEqual(spent(1000), PER * 2);
   freshDb(PER);
   const before = calls.match;
@@ -243,7 +247,7 @@ const PER = maxRunCredits(['apollo'], 'email_only', 1);
   assert.strictEqual(res.status, 402);
   assert.strictEqual(res.json.affordable, 1);
   assert.strictEqual(calls.match, before);
-  ok('reveals are checked first and a repeat is refused');
+  ok('reveals are checked first and a repeat costs nothing');
 
   // 11. A provider with no key is explained without naming the key.
   freshDb(1000);

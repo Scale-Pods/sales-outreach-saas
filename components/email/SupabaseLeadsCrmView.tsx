@@ -104,7 +104,7 @@ export function SupabaseLeadsCrmView() {
   const [targetListId, setTargetListId] = useState('');
   const [targetCampaignId, setTargetCampaignId] = useState('');
   const [toast, setToast] = useState<string | null>(null);
-  const [cleanupNotice, setCleanupNotice] = useState<{ due: number; removeOn: string; retentionDays: number } | null>(null);
+  const [cleanupNotice, setCleanupNotice] = useState<{ due: number; removeOn: string; retentionDays: number; planEnded?: boolean } | null>(null);
 
   // Leads not in a campaign or list that the plan's storage period is about to remove.
   useEffect(() => {
@@ -495,9 +495,11 @@ export function SupabaseLeadsCrmView() {
             <span>
               {cleanupNotice.due.toLocaleString()} {cleanupNotice.due === 1 ? 'lead that isn\'t' : 'leads that aren\'t'} in a campaign or list
               will be removed on{' '}
-              {new Date(cleanupNotice.removeOn).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}. Your plan
-              keeps leads outside a campaign or list for {cleanupNotice.retentionDays} days. Add them to a campaign or a list to keep them. Leads
-              with a deal, a task, a conversation or a call are always kept.
+              {new Date(cleanupNotice.removeOn).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.{' '}
+              {cleanupNotice.planEnded
+                ? `Your paid plan has ended, and these are kept for ${cleanupNotice.retentionDays} days after it. Subscribe again to keep everything.`
+                : `Free keeps leads outside a campaign or list for ${cleanupNotice.retentionDays} days. Nothing is removed on a paid plan.`}{' '}
+              Add them to a campaign or a list to keep them. Leads with a deal, a task, a conversation or a call are always kept.
             </span>
           </div>
         )}

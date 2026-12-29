@@ -13,7 +13,8 @@ import { createProgressStore, markOwnedContacts, needsReveal } from '@/lib/lead-
 import { configuredProviders } from '@/lib/lead-gen/keys';
 import { friendlyProviderError } from '@/lib/lead-gen/messages';
 import { runPaidSearch } from '@/lib/lead-gen/paid-search';
-import { maxRunCredits } from '@/lib/lead-gen/pricing';
+import { maxRunCredits, maxSearchFeeCredits, searchFeeForRuns } from '@/lib/lead-gen/pricing';
+import { loadStoredContacts, saveSearchResults, withStoredContact } from '@/lib/lead-gen/stored-contacts';
 import {
   buildPreviewLinks,
   createMockLeadGenProvider,
@@ -86,8 +87,19 @@ const PROVIDER_IDS = new Set(['mock', 'apollo', 'hunter', 'pdl', 'prospeo', 'for
 /** Reveals pause after this long and the page carries on, so a request is never cut off mid-lead. */
 const TIME_BUDGET_MS = Number(process.env.LEAD_SEARCH_TIME_BUDGET_MS) || 45_000;
 
-function notEnoughCredits(needed: number, available: number, perLead: number) {
-  const affordable = perLead > 0 ? Math.floor(available / perLead) : 0;
+/** The largest lead count, up to `most`, whose worst-case cost fits in the balance. */
+function affordableCount(available: number, most: number, costFor: (n: number) => number): number {
+  let lo = 0;
+  let hi = Math.max(0, Math.floor(most));
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (costFor(mid) <= available + 0.005) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+function notEnoughCredits(needed: number, available: number, affordable: number) {
   return NextResponse.json(
     {
       ok: false,
@@ -99,7 +111,7 @@ function notEnoughCredits(needed: number, available: number, perLead: number) {
         `This search can cost up to ${needed.toLocaleString('en-US')} credits and you have ${available.toLocaleString('en-US')}. ` +
         (affordable > 0
           ? `Lower the limit to ${affordable.toLocaleString('en-US')} or top up.`
-          : 'Top up or upgrade to reveal contacts.'),
+          : 'Top up or upgrade to search.'),
     },
     { status: 402 }
   );
@@ -206,6 +218,8 @@ export async function POST(request: NextRequest) {
         Boolean(configured[id as keyof typeof configured])
       );
     const round2 = (n: number) => Math.round(n * 100) / 100;
+    /** The providers that are set up, whose searches can be billed. */
+    const setUp = (order: string[]) => order.filter((id) => configured[id as keyof typeof configured]);
 
     // Paid searches (revealing emails or phones) save leads as they are found and charge at
     // each checkpoint, so they can be stopped and resumed without losing paid-for leads.
@@ -238,14 +252,24 @@ export async function POST(request: NextRequest) {
       // Before anything is asked of a provider: can the workspace pay for all of it?
       const perLead = perLeadFor(order, revealMode);
       let leadsToPay = targetCount;
+      // A large run asks page-numbered providers for a full batch, even on its last one.
+      let leadsToSearch = Math.max(targetCount, batchSize ?? 0);
+      let searchOrder = setUp(order);
       if (resume) {
         const found = Array.isArray(resume.results) ? resume.results : [];
         const done = new Set(resume.enrich_done || []);
         const toReveal = found.filter((l) => needsReveal(l, revealMode) && !done.has(String(l.id))).length;
-        leadsToPay = toReveal + Math.max(0, resume.search.target_count - found.length);
+        leadsToSearch = Math.max(0, resume.search.target_count - found.length);
+        leadsToPay = toReveal + leadsToSearch;
+        const asked = new Set(resume.providers_done || []);
+        searchOrder = searchOrder.filter((id) => !asked.has(id));
       }
-      const needed = round2(perLead * leadsToPay);
-      const neededForRun = round2(perLead * Math.max(leadsToPay, remaining ?? 0));
+      const searchFee = (count: number) => (count > 0 ? maxSearchFeeCredits(searchOrder, revealMode, count) : 0);
+      const costFor = (n: number) => round2(perLead * n + searchFee(n));
+      const needed = round2(perLead * leadsToPay + searchFee(leadsToSearch));
+      const neededForRun = round2(
+        perLead * Math.max(leadsToPay, remaining ?? 0) + searchFee(Math.max(leadsToSearch, remaining ?? 0))
+      );
       const available = await freshAvailableCredits(workspace.id, adminDb);
       const release = async () => {
         // The claim above marked it running; give it back so it can be resumed after a top-up.
@@ -253,7 +277,7 @@ export async function POST(request: NextRequest) {
       };
       if (available !== null && available + 0.005 < neededForRun) {
         await release();
-        return notEnoughCredits(neededForRun, available, perLead);
+        return notEnoughCredits(neededForRun, available, affordableCount(available, Math.max(leadsToPay, remaining ?? 0), costFor));
       }
       if (
         !resume &&
@@ -277,9 +301,12 @@ export async function POST(request: NextRequest) {
       });
       if (!held.ok) {
         await release();
-        return held.reason === 'duplicate' ? alreadyRunning() : notEnoughCredits(needed, held.available, perLead);
+        return held.reason === 'duplicate'
+          ? alreadyRunning()
+          : notEnoughCredits(needed, held.available, affordableCount(held.available, leadsToPay, costFor));
       }
 
+      const stored = await loadStoredContacts(adminDb, workspace.id);
       let outcome;
       try {
         outcome = await runPaidSearch(
@@ -303,6 +330,8 @@ export async function POST(request: NextRequest) {
             runWaterfall: runLeadGenWaterfall,
             enrich: (leads, preference) => enrichPreviewLeads({ leads, preference }),
             owned,
+            reuse: (lead, reveal) => withStoredContact(lead, stored, reveal),
+            chargeSearch: ({ runs, jobKey }) => held.hold.charge(searchFeeForRuns(runs), jobKey),
             charge: ({ afters, befores, jobKey }) =>
               held.hold.charge(
                 afters.reduce((sum, lead, i) => sum + leadRevealCredits(lead, befores[i]), 0),
@@ -369,25 +398,35 @@ export async function POST(request: NextRequest) {
           ]
         : undefined;
 
-    // Without the progress table a paid search runs in one go, held and charged the same way.
+    // A preview, or a paid search without the progress table, runs in one go. Whatever it can
+    // cost (reveals, and searches at providers with no free preview) is checked and held first.
     let hold: CreditHold | null = null;
-    if (isPaid) {
+    if (mode === 'live') {
       const order = effectiveOrder || ['apollo', 'hunter', 'pdl'];
-      const perLead = perLeadFor(order, sanitized.revealMode);
-      const needed = round2(perLead * targetCount);
-      const neededForRun = round2(perLead * Math.max(targetCount, remaining ?? 0));
-      const available = await freshAvailableCredits(workspace.id, adminDb);
-      if (available !== null && available + 0.005 < neededForRun) return notEnoughCredits(neededForRun, available, perLead);
-      const held = await openCreditHold({
-        workspaceId: workspace.id,
-        userId: user.id,
-        feature: 'leads.search',
-        runRef: searchRef || null,
-        amount: needed,
-        admin: adminDb,
-      });
-      if (!held.ok) return held.reason === 'duplicate' ? alreadyRunning() : notEnoughCredits(needed, held.available, perLead);
-      hold = held.hold;
+      const perLead = isPaid ? perLeadFor(order, sanitized.revealMode) : 0;
+      const searchFee = (count: number) => maxSearchFeeCredits(setUp(order), sanitized.revealMode, count);
+      const costFor = (n: number) => round2(perLead * n + searchFee(n));
+      const inBatch = Math.max(targetCount, batchSize ?? 0);
+      const needed = round2(perLead * targetCount + searchFee(inBatch));
+      const neededForRun = round2(
+        perLead * Math.max(targetCount, remaining ?? 0) + searchFee(Math.max(inBatch, remaining ?? 0))
+      );
+      if (needed > 0 || neededForRun > 0) {
+        const short = (required: number, available: number) =>
+          notEnoughCredits(required, available, affordableCount(available, Math.max(targetCount, remaining ?? 0), costFor));
+        const available = await freshAvailableCredits(workspace.id, adminDb);
+        if (available !== null && available + 0.005 < neededForRun) return short(neededForRun, available);
+        const held = await openCreditHold({
+          workspaceId: workspace.id,
+          userId: user.id,
+          feature: 'leads.search',
+          runRef: searchRef || null,
+          amount: needed,
+          admin: adminDb,
+        });
+        if (!held.ok) return held.reason === 'duplicate' ? alreadyRunning() : short(needed, held.available);
+        hold = held.hold;
+      }
     }
 
     let result;
@@ -421,7 +460,9 @@ export async function POST(request: NextRequest) {
       if (mode === 'live') {
         finalLeads = await markOwnedContacts(finalLeads, owned);
         if (hold) {
-          const due = round2(finalLeads.reduce((sum, lead) => sum + leadRevealCredits(lead), 0));
+          const due = round2(
+            finalLeads.reduce((sum, lead) => sum + leadRevealCredits(lead), 0) + searchFeeForRuns(result.provider_runs)
+          );
           const res = await hold.charge(due, `${result.job_id}:${page}`);
           creditCharge = { credits: due, charged: res.charged, leads: finalLeads.length, insufficient: res.insufficient };
         } else {
@@ -436,6 +477,25 @@ export async function POST(request: NextRequest) {
       }
     } finally {
       await hold?.close();
+    }
+
+    // Kept so these results can be downloaded again later.
+    if (mode === 'live' && tablesReady) {
+      await saveSearchResults({
+        store,
+        admin: adminDb,
+        workspaceId: workspace.id,
+        userId: user.id,
+        jobId: result.job_id,
+        leads: finalLeads,
+        search: {
+          filters: (({ pdlScrollToken: _bookmark, ...rest }) => rest)(sanitized as any),
+          provider_order: effectiveOrder || ['apollo', 'hunter', 'pdl'],
+          reveal_mode: sanitized.revealMode,
+          target_count: targetCount,
+          page,
+        },
+      });
     }
 
     void recordWorkspaceAuditLog({
