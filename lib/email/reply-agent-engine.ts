@@ -402,8 +402,9 @@ async function logAgentRun(params: {
   const basePayload = {
     workspace_id: params.workspaceId,
     agent_id: params.agentId,
-    campaign_id: params.campaignId,
-    lead_id: params.leadId,
+    // "" is not an id: the database refuses the whole row, and the reason is lost
+    campaign_id: params.campaignId || null,
+    lead_id: params.leadId || null,
     thread_key: params.threadKey,
     outcome: params.outcome,
     tokens_used: params.tokensUsed || 0,
@@ -424,6 +425,8 @@ async function logAgentRun(params: {
 
   if (error && (error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
     await admin.from('ai_agent_runs').insert(basePayload);
+  } else if (error) {
+    console.warn('[reply-agent] run not logged:', error.message);
   }
 }
 
@@ -890,6 +893,15 @@ export async function executeReplyAgentForInbound(
       blockedReason: audienceGate.reason,
       tokensUsed: 0,
     };
+  }
+
+  // an agent takes it now, so an earlier "not for any agent" mark no longer holds
+  if (!dry && inboundMsgKey && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inboundMsgKey)) {
+    await admin
+      .from('messages')
+      .update({ ai_triage_status: null, ai_triage_reason: null })
+      .eq('id', inboundMsgKey)
+      .eq('ai_triage_status', 'outside_audience');
   }
 
   // 1. Pre-classifier loop-prevention reply cap ($0 tokens when capped)
@@ -1922,79 +1934,7 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
     stats.processed++;
     const threadLatestAtCheck = await readThreadLatestMessageId(admin, draft.workspace_id, draft.thread_key);
 
-    // Safety check 1: Has a human already sent a manual outbound reply in this thread since draft creation?
-    const { count: manualOutboundCount } = await admin
-      .from('messages')
-      .select('id', { count: 'exact', head: true })
-      .eq('workspace_id', draft.workspace_id)
-      .eq('thread_key', draft.thread_key)
-      .eq('direction', 'outbound')
-      .gt('received_at', draft.created_at);
-
-    if ((manualOutboundCount || 0) > 0) {
-      await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
-      stats.cancelled++;
-      continue;
-    }
-
-    // Safety check 1b: did the prospect write again after this draft was made? The
-    // draft answers an older message; the newer one gets its own handling.
-    const { data: newerInbound } = await admin
-      .from('messages')
-      .select('body_text')
-      .eq('workspace_id', draft.workspace_id)
-      .eq('thread_key', draft.thread_key)
-      .eq('direction', 'inbound')
-      .gt('received_at', draft.created_at)
-      .limit(10);
-
-    // a "thanks" doesn't answer what was asked, so the queued reply still goes
-    const movedOn = (newerInbound || []).some((m: any) => {
-      const words = cleanMessageForPrompt(m.body_text, 600);
-      return !isShortAck(words) || asksSomething(words);
-    });
-    if (movedOn) {
-      await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
-      stats.cancelled++;
-      continue;
-    }
-
-    // Safety check 2: Lead unsubscribed/bounced or added to Global DNC blocklist?
-    let blocked = false;
-    if (draft.campaign_lead_id) {
-      const { data: clRow } = await admin
-        .from('campaign_leads')
-        .select('status, leads(email)')
-        .eq('id', draft.campaign_lead_id)
-        .eq('workspace_id', draft.workspace_id)
-        .maybeSingle();
-
-      if (clRow?.status === 'unsubscribed' || clRow?.status === 'bounced') {
-        blocked = true;
-      } else {
-        const leadRaw = Array.isArray(clRow?.leads) ? clRow?.leads[0] : clRow?.leads;
-        const email = String((leadRaw as any)?.email || '').toLowerCase().trim();
-        const domain = email.split('@')[1] || '';
-        if (email) {
-          const { count: dncCount } = await admin
-            .from('global_blocklist')
-            .select('id', { count: 'exact', head: true })
-            .eq('workspace_id', draft.workspace_id)
-            .in('value', domain ? [email, domain] : [email])
-            .is('resubscribed_at', null);
-          if ((dncCount || 0) > 0) blocked = true;
-        }
-      }
-    }
-
-    if (blocked) {
-      await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
-      stats.cancelled++;
-      continue;
-    }
-
-    // Safety check 3 & 4: Inbound message age AND live send-time audience re-check
-    const [{ data: latestInbound }, { data: agentRow }, { data: clForAudience }] = await Promise.all([
+    const [{ data: latestInbound }, { data: agentRow }, { data: clRow }] = await Promise.all([
       admin
         .from('messages')
         .select('received_at, from_email, lead_id')
@@ -2021,6 +1961,92 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
             .maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
+    const clForAudience = clRow as any;
+    let leadRaw: any = Array.isArray(clForAudience?.leads) ? clForAudience.leads[0] : clForAudience?.leads;
+    const fromEmail = String(latestInbound?.from_email || '').toLowerCase().trim();
+    // someone on the lead list who is in no campaign: found by the lead on their email, or by their address
+    if (!draft.campaign_lead_id) {
+      const byLead = latestInbound?.lead_id;
+      if (byLead || fromEmail) {
+        const query = admin.from('leads').select('id, email').eq('workspace_id', draft.workspace_id);
+        const { data: lb } = await (byLead ? query.eq('id', byLead) : query.ilike('email', escapeLikePattern(fromEmail)))
+          .limit(1)
+          .maybeSingle();
+        leadRaw = lb;
+      }
+    }
+
+    // a queued reply that doesn't go says why, in the agent's activity log
+    const stop = async (status: 'pending' | 'cancelled' | 'failed', why: string) => {
+      await admin.from('ai_reply_drafts').update({ status }).eq('id', draft.id);
+      if (draft.agent_id) {
+        await logAgentRun({
+          workspaceId: draft.workspace_id,
+          agentId: draft.agent_id,
+          campaignId: clForAudience?.campaign_id || null,
+          leadId: clForAudience?.lead_id || leadRaw?.id || '',
+          threadKey: draft.thread_key,
+          outcome: status === 'failed' ? 'error' : 'skipped_negative',
+          summary: `Reply not sent: ${why}${status === 'pending' ? '. It waits in Unibox as a draft.' : ''}`,
+        });
+      }
+      if (status === 'failed') stats.failed++;
+      else stats.cancelled++;
+    };
+
+    // Safety check 1: Has a human already sent a manual outbound reply in this thread since draft creation?
+    const { count: manualOutboundCount } = await admin
+      .from('messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', draft.workspace_id)
+      .eq('thread_key', draft.thread_key)
+      .eq('direction', 'outbound')
+      .gt('received_at', draft.created_at);
+
+    if ((manualOutboundCount || 0) > 0) {
+      await stop('cancelled', 'someone already replied in this conversation');
+      continue;
+    }
+
+    // Safety check 1b: did the prospect write again after this draft was made? The
+    // draft answers an older message; the newer one gets its own handling.
+    const { data: newerInbound } = await admin
+      .from('messages')
+      .select('body_text')
+      .eq('workspace_id', draft.workspace_id)
+      .eq('thread_key', draft.thread_key)
+      .eq('direction', 'inbound')
+      .gt('received_at', draft.created_at)
+      .limit(10);
+
+    // a "thanks" doesn't answer what was asked, so the queued reply still goes
+    const movedOn = (newerInbound || []).some((m: any) => {
+      const words = cleanMessageForPrompt(m.body_text, 600);
+      return !isShortAck(words) || asksSomething(words);
+    });
+    if (movedOn) {
+      await stop('pending', 'they wrote again after this was written');
+      continue;
+    }
+
+    // Safety check 2: unsubscribed, bounced or on the Global DNC blocklist, in a campaign or not
+    let blocked = clForAudience?.status === 'unsubscribed' || clForAudience?.status === 'bounced';
+    const addresses = [...new Set([String(leadRaw?.email || '').toLowerCase().trim(), fromEmail].filter(Boolean))];
+    const values = [...new Set(addresses.flatMap((a) => [a, a.split('@')[1] || '']).filter(Boolean))];
+    if (!blocked && values.length) {
+      const { count: dncCount } = await admin
+        .from('global_blocklist')
+        .select('id', { count: 'exact', head: true })
+        .eq('workspace_id', draft.workspace_id)
+        .in('value', values)
+        .is('resubscribed_at', null);
+      if ((dncCount || 0) > 0) blocked = true;
+    }
+
+    if (blocked) {
+      await stop('cancelled', 'they unsubscribed, bounced or are on the blocklist');
+      continue;
+    }
 
     // Business days only: a send that comes due on a weekend (the setting was switched on
     // after it was scheduled, or the delay ran into Saturday) waits for Monday morning.
@@ -2044,36 +2070,22 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       ? !agentRow || (agentRow as any).status !== 'active' || (agentRow as any).mode !== 'autopilot'
       : (await getWorkspaceAiSettings(draft.workspace_id).catch(() => null))?.auto_reply_mode !== 'autopilot';
     if (stoodDown) {
-      await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
-      stats.cancelled++;
+      await stop('pending', 'the agent is no longer on autopilot');
       continue;
     }
 
     if (agentRow) {
-      const leadRaw = Array.isArray((clForAudience as any)?.leads)
-        ? (clForAudience as any).leads[0]
-        : (clForAudience as any)?.leads;
       const dailyCount = await getAgentDailyAiRunCount(draft.workspace_id, agentRow.id);
       const sendGate = evaluateAgentAudience(
         agentRow as AgentAudienceConfig,
         { fromEmail: latestInbound?.from_email || leadRaw?.email || '' },
-        clForAudience ? (clForAudience as any) : null,
+        clForAudience || null,
         { hasWorkspaceOutbound: true },
         leadRaw || null,
         dailyCount
       );
       if (!sendGate.allowed) {
-        await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
-        await logAgentRun({
-          workspaceId: draft.workspace_id,
-          agentId: draft.agent_id || 'scheduled',
-          campaignId: (clForAudience as any)?.campaign_id || '',
-          leadId: (clForAudience as any)?.lead_id || draft.campaign_lead_id || '',
-          threadKey: draft.thread_key,
-          outcome: 'skipped_cap',
-          summary: `Cancelled scheduled autopilot send: ${sendGate.reason}`,
-        });
-        stats.cancelled++;
+        await stop('cancelled', `the agent no longer replies to this sender (${sendGate.reason.replace('outside_audience:', '').replace(/_/g, ' ')})`);
         continue;
       }
     }
@@ -2089,23 +2101,14 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       replyAgeMs(latestInboundMs, Date.now(), { businessDaysOnly: agentBusinessDays, timeZone: dispatchTz }) >
         maxReplyAgeHours * 3_600_000
     ) {
-      await admin.from('ai_reply_drafts').update({ status: 'cancelled' }).eq('id', draft.id);
-      await logAgentRun({
-        workspaceId: draft.workspace_id,
-        agentId: draft.agent_id || 'scheduled',
-        campaignId: '',
-        leadId: draft.campaign_lead_id || '',
-        threadKey: draft.thread_key,
-        outcome: 'error',
-        summary: `Skipped scheduled autopilot send: exceeded_agent_max_reply_age (${maxReplyAgeHours}h)`,
-      });
-      stats.cancelled++;
+      await stop('cancelled', `their email is older than ${maxReplyAgeHours} hours`);
       continue;
     }
 
     // One failing send (expired token, provider outage) must not abort the whole loop
     // or leave this draft stuck as "approved" forever.
     let sendRes: Awaited<ReturnType<typeof sendUniboxReply>> | null = null;
+    let sendError = '';
     try {
       sendRes = await sendUniboxReply({
         workspaceId: draft.workspace_id,
@@ -2116,14 +2119,14 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
     } catch (sendErr: any) {
       if (sendErr instanceof ThreadConflictError) {
         // The thread moved on during the checks above: hand the draft back for review.
-        await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
-        stats.cancelled++;
+        await stop('pending', 'the conversation changed while it was being sent');
         continue;
       }
       console.warn(
         `[scheduled-replies] send failed for draft ${draft.id}:`,
         sendErr?.message || sendErr
       );
+      sendError = String(sendErr?.message || sendErr).slice(0, 200);
       sendRes = null;
     }
 
@@ -2131,8 +2134,7 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       await admin.from('ai_reply_drafts').update({ status: 'auto_sent' }).eq('id', draft.id);
       stats.sent++;
     } else {
-      await admin.from('ai_reply_drafts').update({ status: 'failed' }).eq('id', draft.id);
-      stats.failed++;
+      await stop('failed', sendError || 'the mailbox did not accept it');
     }
   }
 

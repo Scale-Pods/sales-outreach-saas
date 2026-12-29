@@ -1029,6 +1029,11 @@ export async function processIncomingSupabaseMessage(params: {
       });
     }
 
+    // their email belongs to that lead, so Unibox and the send-time checks know who wrote
+    if (leadBaseRow && insertedMsgId && !isBounce && !isSystemMail) {
+      await admin.from('messages').update({ lead_id: leadBaseRow.id }).eq('id', insertedMsgId);
+    }
+
     const leadBaseAgent = leadBaseRow
       ? await findMatchingReplyAgent(account.workspace_id, null)
       : null;

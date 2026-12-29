@@ -292,6 +292,65 @@ async function main() {
     step = await turn("I am out of office until Monday.");
     check(!step.wrote && step.result.outcome === "skipped_ooo", `conversation: a real out of office is still spotted (${step.result.outcome})`);
 
+    /* ── someone on the lead list, in no campaign: written, queued and actually sent ── */
+    const LEADMAIL = "asha@lakeside.example";
+    const leadBase = (over: Row = {}) => {
+        setup({ audience: "lead_base", reply_only_in_our_threads: false, max_auto_replies_per_lead: 8, campaign_scope: "selected", campaign_ids: ["camp-1"], ...over });
+        table("leads").push({ id: "33333333-3333-4333-8333-333333333333", workspace_id: WS, email: LEADMAIL, first_name: "Asha" });
+        table("email_accounts").push({ id: "acct-1", workspace_id: WS, email: "meera@acme.example", display_name: "Meera", sync_scope: "all", status: "connected" });
+    };
+    const writesIn = async (words = "How much does a seat cost?") => {
+        await sync.processIncomingSupabaseMessage({ account: table("email_accounts")[0], from: `Asha <${LEADMAIL}>`, subject: "Pricing", messageId: `<${crypto.randomUUID()}@x>`, threadId: "th-lead", bodyText: words });
+    };
+    // the stand-in stamps rows in the past; a real draft is made after the email it answers
+    const due = () => { for (const d of table("ai_reply_drafts")) if (d.status === "scheduled") Object.assign(d, { created_at: new Date().toISOString(), scheduled_send_at: new Date(Date.now() - 1000).toISOString() }); };
+    const lastRun = () => table("ai_agent_runs").at(-1)!;
+    leadBase();
+    await writesIn();
+    const inbound = () => table("messages").find((m) => m.thread_key === "th-lead" && m.direction === "inbound")!;
+    check(scheduled().length === 1 && inbound().lead_id === "33333333-3333-4333-8333-333333333333", `lead list: the reply is queued and their email is tied to the lead (${scheduled().length} ${inbound()?.lead_id})`);
+    due();
+    let sendStats = await engine.dispatchDueScheduledAutopilotReplies();
+    // the stand-in has no mailbox to send through, so getting that far is the point
+    check(sendStats.cancelled === 0 && sendStats.processed === 1 && drafts()[0].status !== "cancelled", `lead list: the queued reply goes to the mailbox, not cancelled (${drafts()[0].status} ${JSON.stringify(sendStats)})`);
+    check(drafts()[0].status !== "failed" || /^Reply not sent: /.test(lastRun().summary) && lastRun().outcome === "error", `a send that fails says why (${lastRun().summary})`);
+    for (const [what, spoil, words] of [
+        ["on the blocklist", () => table("global_blocklist").push({ workspace_id: WS, value: LEADMAIL, resubscribed_at: null }), /blocklist/],
+        ["whose whole domain is blocked", () => table("global_blocklist").push({ workspace_id: WS, value: "lakeside.example", resubscribed_at: null }), /blocklist/],
+        ["already answered by a person", () => table("messages").push({ id: "hand", workspace_id: WS, thread_key: "th-lead", direction: "outbound", received_at: new Date(Date.now() + 1000).toISOString() }), /already replied/],
+        ["after the agent was paused", () => Object.assign(table("workspace_agents")[0], { status: "paused" }), /no longer on autopilot/],
+        ["taken off the lead list", () => { fake.tables.leads = table("leads").filter((l) => l.email !== LEADMAIL); inbound().lead_id = null; }, /no longer replies to this sender/],
+    ] as [string, () => unknown, RegExp][]) {
+        leadBase();
+        await writesIn();
+        spoil();
+        due();
+        sendStats = await engine.dispatchDueScheduledAutopilotReplies();
+        const run = lastRun();
+        check(sendStats.cancelled === 1 && words.test(run.summary) && run.campaign_id === null && run.agent_id === "agent-a", `a queued reply to someone ${what} doesn't go, and the log says why (${run.summary} ${run.campaign_id})`);
+    }
+
+    /* ── Run on Unhandled Replies reaches the lead list too ── */
+    const { pickUnansweredReplies } = await import("../lib/email/unanswered-replies");
+    const pick = () => pickUnansweredReplies(WS, table("workspace_agents")[0] as any, 20);
+    leadBase({ status: "paused" });
+    await writesIn();
+    inbound().lead_id = null;
+    Object.assign(inbound(), { ai_triage_status: "outside_audience" });
+    table("workspace_agents")[0].status = "active";
+    let picked = await pick();
+    check(picked.length === 1 && picked[0].lead_id === "33333333-3333-4333-8333-333333333333", `an email left alone earlier is picked up (${picked.length})`);
+    leadBase({ status: "paused" });
+    await writesIn();
+    table("ai_agent_runs").push({ workspace_id: WS, agent_id: "agent-a", thread_key: "th-lead", outcome: "drafted" });
+    table("ai_reply_drafts").push({ id: "x", workspace_id: WS, agent_id: "agent-a", thread_key: "th-lead", status: "cancelled" });
+    check((await pick()).length === 1, "a reply that was cancelled leaves it to be answered");
+    table("ai_reply_drafts")[0].status = "pending";
+    check((await pick()).length === 0, "a draft waiting for a person is not written twice");
+    table("ai_reply_drafts")[0].status = "cancelled";
+    table("messages").push({ id: "hand", workspace_id: WS, thread_key: "th-lead", direction: "outbound", received_at: new Date(Date.now() + 1000).toISOString() });
+    check((await pick()).length === 0, "nor is one a person has answered");
+
     /* ── Test your agent: the same decisions, nothing changed ── */
     const cases: [string, string, Row?][] = [
         ["How much does a seat cost?", "later"],
