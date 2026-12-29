@@ -27,10 +27,10 @@ import { resolveLeadTimezone, scheduleForLead } from './lead-timezone';
 import {
   applyUnsubscribeBodyAndFooter,
   buildUnsubscribeUrl,
-  htmlToPlainEmail,
   formatListUnsubscribeHeader,
 } from './unsubscribe';
 import { renderSafeEmailTemplate } from './body-composer';
+import { finishOutgoingBody, keepLineBreaks, storedCopy } from './outgoing-body';
 import { isEmailSuppressed } from './suppression';
 import { mayContact, type MayContact } from '@/lib/outreach/contact';
 import { clientStore } from '@/lib/outreach/store';
@@ -1331,16 +1331,8 @@ export async function runDispatchPass(
           campaignTrackClicks: campaign.track_clicks,
         });
 
-        // Preserve email line breaks visually in HTML mode, or flatten <br> tags in plaintext mode
-        if (!trackingFlags.isPlaintext) {
-          if (!/<(p|div|table|ul|ol|blockquote|h[1-6])\b/i.test(body)) {
-            body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, existingBr) =>
-              existingBr ? `${existingBr}\n` : '<br />\n'
-            );
-          }
-        } else {
-          body = htmlToPlainEmail(body);
-        }
+        // Keep the line breaks the author typed; a plain email is cut down to words and links below
+        body = keepLineBreaks(body);
 
         // Open tracking pixel injection (only for HTML emails when track_opens is true)
         if (trackingFlags.applyOpenTracking) {
@@ -1423,7 +1415,7 @@ export async function runDispatchPass(
 
         body = applyUnsubscribeBodyAndFooter({
           body,
-          isHtml: !trackingFlags.isPlaintext,
+          isHtml: true,
           unsubscribeUrl: unsubUrl,
           shouldAppendFallbackFooter:
             campaign.insert_unsubscribe_header !== false &&
@@ -1431,6 +1423,8 @@ export async function runDispatchPass(
           physicalAddress: workspacePhysicalAddress,
           includePhysicalAddress: Boolean(campaign.include_physical_address),
         });
+        const outgoing = finishOutgoingBody(body, trackingFlags.isPlaintext);
+        body = outgoing.body;
 
         // FINAL PRE-SEND SUPPRESSION GATE (right before SMTP / Gmail transport)
         const [finalSuppression, freshLeadRow, freshCampaignRow] = await Promise.all([
@@ -1541,7 +1535,7 @@ export async function runDispatchPass(
               to: leadEmail,
               subject,
               body,
-              isHtml: !trackingFlags.isPlaintext,
+              isHtml: outgoing.isHtml,
               threadId: threadId || null,
               inReplyTo: inReplyTo || null,
               references: references || null,
@@ -1565,7 +1559,7 @@ export async function runDispatchPass(
                 to: leadEmail,
                 subject,
                 body,
-                isHtml: !trackingFlags.isPlaintext,
+                isHtml: outgoing.isHtml,
                 threadId: threadId || null,
                 inReplyTo: inReplyTo || null,
                 references: references || null,
@@ -1589,7 +1583,7 @@ export async function runDispatchPass(
                   to: leadEmail,
                   subject,
                   body,
-                  isHtml: !trackingFlags.isPlaintext,
+                  isHtml: outgoing.isHtml,
                   threadId: threadId || null,
                   inReplyTo: inReplyTo || null,
                   references: references || null,
@@ -1608,7 +1602,7 @@ export async function runDispatchPass(
               to: leadEmail,
               subject,
               body,
-              isHtml: !trackingFlags.isPlaintext,
+              isHtml: outgoing.isHtml,
               inReplyTo: inReplyTo || null,
               references: references || null,
               listUnsubscribe,
@@ -1623,7 +1617,7 @@ export async function runDispatchPass(
               to: leadEmail,
               subject,
               body,
-              isHtml: !trackingFlags.isPlaintext,
+              isHtml: outgoing.isHtml,
               inReplyTo,
               references,
               listUnsubscribe,
@@ -1665,8 +1659,7 @@ export async function runDispatchPass(
                 from_email: selectedAccount.email,
                 to_email: leadEmail,
                 subject,
-                body_html: body,
-                body_text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+                ...storedCopy(body, outgoing.isHtml),
                 message_id: messageId,
                 in_reply_to: inReplyTo || null,
                 is_read: true,

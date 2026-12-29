@@ -50,13 +50,19 @@ check('postal address only when asked', () => {
   assert.match(build({ includeAddress: true }).body, /1 Test Street/);
   assert.match(build({}, { include_physical_address: true }).body, /1 Test Street/);
 });
-check('plain text: from the step, the first-touch setting or the choice', () => {
+check('plain email: from the step, the first-touch setting or the choice', () => {
   for (const out of [build({ stepTextOnly: true }), build({}, { text_only_first_touch: true }), build({ format: 'text' })]) {
-    assert.equal(out.isHtml, false);
-    assert.doesNotMatch(out.body, /<br|<div|<a /);
+    assert.equal(out.plain, true);
+    // bare bones: the unsubscribe word is a link, nothing is styled
+    assert.match(out.body, /<a href="https:\/\/app\.test\/u[^"]*">Unsubscribe<\/a>/);
+    assert.doesNotMatch(out.body, /style=|<img|<p[ >]/);
   }
-  assert.equal(build({ format: 'html' }, { text_only_first_touch: true }).isHtml, true);
-  assert.equal(build({ stepOrder: 2 }, { text_only_first_touch: true }).isHtml, true);
+  // no link with words of its own: it goes as text only
+  const text = build({ stepTextOnly: true, unsubscribeFooter: false });
+  assert.equal(text.isHtml, false);
+  assert.doesNotMatch(text.body, /<br|<div|<a /);
+  assert.equal(build({ format: 'html' }, { text_only_first_touch: true }).plain, false);
+  assert.equal(build({ stepOrder: 2 }, { text_only_first_touch: true }).plain, false);
 });
 check('a follow-up with no subject replies to the first one', () => {
   assert.equal(build({ stepOrder: 2, subject: '', firstSubject: 'Quick question, {{first_name}}' }).subject, 'Re: Quick question, Priya');

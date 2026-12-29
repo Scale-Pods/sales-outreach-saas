@@ -233,7 +233,7 @@ export async function POST(
     });
 
     const flag = (v: unknown) => (typeof v === 'boolean' ? v : undefined);
-    const { subject, body, isHtml, listUnsubscribe, listUnsubscribePost } = buildTestEmail({
+    const { subject, body, isHtml, plain, listUnsubscribe, listUnsubscribePost } = buildTestEmail({
       campaign,
       account: accountRow,
       physicalAddress,
@@ -261,6 +261,7 @@ export async function POST(
           subject,
           body,
           isHtml,
+          plain,
           from: accountRow.email,
           fromName: accountRow.display_name || String(accountRow.email).split('@')[0],
           replyTo: accountRow.reply_to_email || null,

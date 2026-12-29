@@ -1,7 +1,8 @@
 /** The email a placement test sends: a campaign's first email as a lead would get it, or typed text. */
-import { applyUnsubscribeBodyAndFooter, buildUnsubscribeUrl, htmlToPlainEmail } from './unsubscribe';
+import { applyUnsubscribeBodyAndFooter, buildUnsubscribeUrl } from './unsubscribe';
 import { renderSafeEmailTemplate } from './body-composer';
 import { resolveTouchTrackingFlags } from './esp-matcher';
+import { finishOutgoingBody, keepLineBreaks } from './outgoing-body';
 import { MailInputError } from './mail-extras';
 
 export async function placementContent(
@@ -51,19 +52,15 @@ export async function placementContent(
     campaignTrackOpens: false,
     campaignTrackClicks: false,
   });
-  if (flags.isPlaintext) {
-    body = htmlToPlainEmail(body);
-  } else if (!/<(p|div|table|ul|ol|blockquote|h[1-6])\b/i.test(body)) {
-    body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, br) => (br ? `${br}\n` : '<br />\n'));
-  }
+  body = keepLineBreaks(body);
   body = applyUnsubscribeBodyAndFooter({
     body,
-    isHtml: !flags.isPlaintext,
+    isHtml: true,
     unsubscribeUrl,
     shouldAppendFallbackFooter:
       campaign.insert_unsubscribe_header !== false && campaign.append_unsubscribe_footer !== false,
     physicalAddress,
     includePhysicalAddress: Boolean(campaign.include_physical_address),
   });
-  return { subject, body, isHtml: !flags.isPlaintext };
+  return { subject, ...finishOutgoingBody(body, flags.isPlaintext) };
 }

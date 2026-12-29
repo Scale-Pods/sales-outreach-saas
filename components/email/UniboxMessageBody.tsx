@@ -52,8 +52,29 @@ function splitQuotedPlainText(text: string): { main: string; quoted: string | nu
   return { main: main || text, quoted: quoted || null };
 }
 
+// Our own unsubscribe address is the lead's: a teammate reading the thread must not be able to use it
+const OWN_UNSUBSCRIBE_HREF = /\/api\/email\/unsubscribe/i;
+const OWN_UNSUBSCRIBE_IN_TEXT = /(\s*\(?https?:\/\/[^\s()<>"]*\/api\/email\/unsubscribe\?token=[A-Za-z0-9._%-]+\)?)/i;
+const SENT_AS_HTML = /<(a|p|br|div|span|strong|b|em|i|u|ul|ol|li|table|h[1-6]|blockquote)\b[^>]*>/i;
+
+/** A plain email sent before the app kept its line breaks as HTML: shown as written, address hidden. */
+function plainSentText(text: string): React.ReactNode[] {
+  const parts = text.split(new RegExp(OWN_UNSUBSCRIBE_IN_TEXT, 'gi'));
+  return parts.map((part, i) => {
+    if (i % 2) return null;
+    if (i === parts.length - 1) return part;
+    const [, before, word] = part.match(/^([\s\S]*?)\b(unsubscribe)?$/i) || [null, part, ''];
+    return (
+      <React.Fragment key={i}>
+        {before}
+        <span className="underline underline-offset-2">{word || (/\s$/.test(part) || !part ? 'unsubscribe' : ' unsubscribe')}</span>
+      </React.Fragment>
+    );
+  });
+}
+
 function sanitizeEmailHtml(rawHtml: string): string {
-  return DOMPurify.sanitize(rawHtml, {
+  return DOMPurify.sanitize(rawHtml.replace(/(<a\b[^>]*?)\shref=(["'])[^"']*\/api\/email\/unsubscribe[^"']*\2/gi, '$1 href="#unsubscribe"'), {
     ALLOWED_TAGS,
     ALLOWED_ATTR: ['href', 'target', 'rel', 'colspan', 'rowspan'],
     FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form'],
@@ -75,6 +96,13 @@ function renderDomNode(node: ChildNode, key: string): React.ReactNode {
 
   if (tag === 'a') {
     const rawHref = el.getAttribute('href') || '';
+    if (rawHref === '#unsubscribe' || OWN_UNSUBSCRIBE_HREF.test(rawHref)) {
+      return (
+        <span key={key} className="underline underline-offset-2" title="The unsubscribe link works in the email they got">
+          {children}
+        </span>
+      );
+    }
     const safeHref = /^https?:\/\/|^mailto:/i.test(rawHref.trim()) ? rawHref.trim() : '#';
     return (
       <a
@@ -127,7 +155,9 @@ export function UniboxMessageBody({
   direction: 'inbound' | 'outbound' | string;
 }) {
   const [showQuoted, setShowQuoted] = useState(false);
-  const [renderMode, setRenderMode] = useState<'clean' | 'html' | 'original'>('clean');
+  // what we sent is shown as it went out; what came in starts as its plain words
+  const [renderMode, setRenderMode] = useState<'clean' | 'html' | 'original'>(direction === 'outbound' ? 'html' : 'clean');
+  const sentAsText = direction === 'outbound' && Boolean(bodyHtml) && !SENT_AS_HTML.test(bodyHtml || '');
 
   const hasReadableText = useMemo(() => {
     const t = (bodyText || '').trim();
@@ -135,9 +165,9 @@ export function UniboxMessageBody({
   }, [bodyText]);
 
   const sanitizedHtml = useMemo(() => {
-    if (!bodyHtml) return '';
+    if (!bodyHtml || sentAsText) return '';
     return sanitizeEmailHtml(bodyHtml);
-  }, [bodyHtml]);
+  }, [bodyHtml, sentAsText]);
 
   const { main: mainText, quoted: quotedText } = useMemo(
     () => splitQuotedPlainText(bodyText || ''),
@@ -204,10 +234,12 @@ export function UniboxMessageBody({
       ) : effectiveMode === 'html' && parsedNodes && parsedNodes.length > 0 ? (
         <div className="space-y-1">{parsedNodes}</div>
       ) : (
-        <div className="whitespace-pre-wrap">{mainText || '(No text content)'}</div>
+        <div className="whitespace-pre-wrap">
+          {sentAsText ? plainSentText(bodyHtml || '') : mainText || '(No text content)'}
+        </div>
       )}
 
-      {quotedText && effectiveMode !== 'original' && (
+      {quotedText && !sentAsText && effectiveMode === 'clean' && (
         <div className="mt-2">
           <button
             type="button"

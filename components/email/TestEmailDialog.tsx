@@ -57,6 +57,7 @@ interface Preview {
   subject: string;
   body: string;
   isHtml: boolean;
+  plain: boolean;
   from: string;
   fromName: string;
   replyTo: string | null;
@@ -492,7 +493,7 @@ export function TestEmailDialog({
                     <pre className="flex-1 min-h-[260px] overflow-auto whitespace-pre-wrap break-words bg-white p-4 text-[13px] leading-relaxed text-zinc-900 font-mono">{preview.body}</pre>
                   )}
                   <p className="border-t border-line px-4 py-2 text-[11px] text-fg-3">
-                    {preview.isHtml ? 'Formatted email' : 'Plain text email'} · unsubscribe header {preview.listUnsubscribe ? 'on' : 'off'}
+                    {preview.plain ? 'Plain email, no styling or tracking' : 'Formatted email'} · unsubscribe header {preview.listUnsubscribe ? 'on' : 'off'}
                     {(step?.step_order ?? 1) > 1 ? ' · real leads get this in the same thread as the first email' : ''}
                   </p>
                 </div>
