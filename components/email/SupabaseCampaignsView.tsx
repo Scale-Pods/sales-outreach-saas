@@ -1777,9 +1777,10 @@ export function SupabaseCampaignsView({
 
   const renderNonClickablePreviewSegments = (
     rawBody: string,
-    overrides?: Record<string, string>
+    overrides?: Record<string, string>,
+    plain?: boolean
   ) => {
-    const paragraphs = renderPreviewLines(rawBody, overrides);
+    const paragraphs = renderPreviewLines(rawBody, overrides, { plain });
     if (paragraphs.length === 0) {
       return (
         <p className="text-xs text-fg-3 italic">
@@ -2423,7 +2424,11 @@ export function SupabaseCampaignsView({
           </div>
         </div>
         <div className="space-y-2.5 text-sm text-fg leading-relaxed border-t border-line pt-2.5">
-          {renderNonClickablePreviewSegments(currentVariant.body, previewSenderVars(sender))}
+          {renderNonClickablePreviewSegments(
+            currentVariant.body,
+            previewSenderVars(sender),
+            !!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)
+          )}
           {currentCampaign.insert_unsubscribe_header !== false &&
             currentCampaign.append_unsubscribe_footer !== false &&
             !hasUnsubscribeLink(currentVariant.body) && (
@@ -2897,7 +2902,7 @@ export function SupabaseCampaignsView({
                           onCheckedChange={(checked) => updateCurrentStep({ text_only: checked })}
                           ariaLabel="Plaintext Only"
                         />
-                        <span>Plain text</span>
+                        <span title="No pictures, styling or tracking. Links stay as clickable words.">Plain text</span>
                       </div>
 
                       <button
@@ -3137,6 +3142,7 @@ export function SupabaseCampaignsView({
                         </div>
 
                         <WritingChecks
+                          customFields={customVariableKeys}
                           subject={currentVariant.subject}
                           body={currentVariant.body}
                           textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
@@ -3499,6 +3505,7 @@ export function SupabaseCampaignsView({
                       {inboxPreview}
                       {renderedPreview}
                       <WritingChecks
+                        customFields={customVariableKeys}
                         subject={currentVariant.subject}
                         body={currentVariant.body}
                         textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
@@ -5481,7 +5488,7 @@ export function SupabaseCampaignsView({
                     </span>
                     <InfoTooltip
                       label="Plain-text first email"
-                      content="Your first email goes without images, formatting or tracking, so it looks like a normal one-to-one email. Links still work. Follow-ups are not changed."
+                      content="Your first email goes without images, formatting or tracking, so it looks like a normal one-to-one email. Links stay as clickable words. Follow-ups are not changed."
                     />
                   </div>
 

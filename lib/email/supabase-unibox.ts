@@ -273,7 +273,9 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+    .replace(/'/g, '&#39;')
+    // [words](https://…), typed or written by the AI, arrives as linked words
+    .replace(/\[([^\[\]\n]+)\]\((https?:\/\/[^\s()<>]+|mailto:[^\s()<>]+)\)/g, '<a href="$2">$1</a>');
   const finalHtml = bodyHtml || `<p>${escapedText.replace(/\n/g, '<br/>')}</p>`;
   const finalText = bodyText || bodyHtml?.replace(/<[^>]+>/g, ' ') || '';
 
