@@ -53,7 +53,7 @@ function MetricChartCard({
   data: any[];
 }) {
   return (
-    <div className="border-t border-line pt-3 space-y-3 min-w-0">
+    <div className="sp-block space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
@@ -208,8 +208,8 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+        <div className="sp-panel grid grid-cols-1 gap-x-4 gap-y-5 px-4 py-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-brand" />
               <span>Total sent</span>
@@ -220,7 +220,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.totalSent?.deltaPct ?? 0} />
           </div>
 
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-fg-4" />
               <span>Sequence started</span>
@@ -232,7 +232,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.sequenceStarted?.deltaPct ?? 0} />
           </div>
 
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span>Reply rate</span>
@@ -245,7 +245,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.replyRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
               <span>Open rate</span>
@@ -264,7 +264,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.openRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-cyan-400" />
               <span>Click rate</span>
@@ -277,7 +277,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.clickRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-violet-400" />
               <span>Positive reply rate</span>
@@ -290,7 +290,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.positiveReplyRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-blue-400" />
               <span>Opportunities</span>
@@ -302,7 +302,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.opportunities?.deltaPct ?? 0} />
           </div>
 
-          <div className="border-t border-line pt-3 pb-1 space-y-2 min-w-0">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <span>Conversions</span>
@@ -356,8 +356,8 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
       </div>
 
       {/* Bottom Breakdown Table */}
-      <div className="border-y border-line">
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-line">
+      <div className="sp-panel">
+        <div className="sp-panel-head flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <button
               type="button"

@@ -128,7 +128,7 @@ type ConnectJob = {
 function ConnectProgress({ job, onClose }: { job: ConnectJob; onClose?: () => void }) {
     return (
         <Card
-            flat
+            panel
             title={job.status === "failed" ? "Connecting didn't finish" : "Finishing your WhatsApp setup"}
             description={job.status === "failed" ? job.error || "Something went wrong." : "This takes up to 2 minutes. You can refresh or leave this page; it keeps going and shows here when you're back."}
             icon={Plug}
@@ -331,23 +331,23 @@ export function WhatsAppConnectionPanel() {
 
     if (job && (job.status === "running" || job.status === "failed")) {
         return (
-            <div className="sp-section space-y-5">
+            <div className="space-y-5">
                 <ConnectProgress job={job} onClose={job.status === "failed" ? () => setJob(null) : undefined} />
                 {conns?.map((c) => <ConnectedNumber key={c.id} c={c} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} several={conns.length > 1} />)}
             </div>
         );
     }
 
-    if (conns === null) return <p className="sp-section text-[13px]" style={{ color: "var(--text-3)" }}>Loading…</p>;
+    if (conns === null) return <p className="sp-panel px-4 py-4 text-[13px] sm:px-5" style={{ color: "var(--text-3)" }}>Loading…</p>;
 
     return (
-        <div className="sp-section space-y-5">
+        <div className="space-y-5">
             {conns.map((c) => (
                 <ConnectedNumber key={c.id} c={c} several={conns.length > 1} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
             ))}
 
             {conns.length > 0 && (
-                <div className="flex flex-col gap-3 border-t border-tint/[0.08] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="sp-panel flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div>
                         <p className="text-[13.5px] font-semibold text-fg">Add another number</p>
                         <p className="text-[12.5px] text-fg-3">
@@ -361,7 +361,7 @@ export function WhatsAppConnectionPanel() {
             )}
 
             {conns.length === 0 && (
-                <Card flat title="Connect your WhatsApp Business number" description="Customers see your business name and number. Their replies show up here.">
+                <Card panel title="Connect your WhatsApp Business number" description="Customers see your business name and number. Their replies show up here.">
                     {!config?.is_configured && (
                         <Callout tone="amber" title="WhatsApp isn't set up on the server yet">
                             <span>Ask your ScalePods admin to finish the Meta setup.</span>
@@ -391,7 +391,7 @@ function ConnectedNumber({ c, several, onDisconnect, onAction }: { c: Connection
     };
     const live = c.status === "active";
     return (
-        <div className="sp-section space-y-4">
+        <div className="sp-block space-y-4">
             <div>
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div className="flex items-center gap-4">
@@ -753,7 +753,7 @@ export function WhatsAppTemplatesPanel() {
     return (
         <div className="space-y-5">
             <Card
-                flat
+                panel
                 title="Message templates"
                 description="Messages that start a conversation need a Meta-approved template. Sales templates start with sales_."
                 icon={MessageSquareText}
@@ -908,7 +908,7 @@ export function WhatsAppTemplatesPanel() {
                 </Modal>
             )}
 
-            <div ref={builderRef} className="sp-section">
+            <div ref={builderRef}>
                 <TemplateBuilder
                     existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
                     connectionId={numberId || null}

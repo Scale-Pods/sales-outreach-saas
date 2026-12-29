@@ -45,7 +45,7 @@ export function WhatsAppGettingStarted() {
     };
     return (
         <Card
-            flat
+            panel
             title={`Get WhatsApp outreach going · ${done} of ${STEPS.length} done`}
             description="Hover a step to see why it matters. Only connecting and an approved template are needed; the rest is optional."
         >

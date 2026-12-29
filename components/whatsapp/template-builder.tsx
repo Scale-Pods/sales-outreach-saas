@@ -378,7 +378,7 @@ function Stepper({ step, submitting }: { step: 1 | 2; submitting: boolean }) {
 
 function Section({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {
     return (
-        <section className="sp-section space-y-4">
+        <section className="sp-block space-y-4">
             <div>
                 <h4 className="text-[14px] font-semibold text-fg">{title}</h4>
                 {text && <p className="mt-0.5 text-[12px] leading-relaxed text-fg-3">{text}</p>}
@@ -658,7 +658,7 @@ export function TemplateBuilder({
 
     return (
         <Card
-            flat
+            panel
             title={isEditing ? `Edit template: ${editing!.name}` : "Create template"}
             description={isEditing ? "Submitting replaces the whole template and sends it back to Meta for review." : "Set it up, write it, then send it to Meta for review."}
             icon={CategoryIcon}
@@ -729,7 +729,7 @@ export function TemplateBuilder({
                         </Section>
                     ) : (
                         <>
-                            <div className="sp-section flex items-center gap-3">
+                            <div className="sp-panel flex items-center gap-3 px-4 py-3 sm:px-5">
                                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: ACCENT }}>
                                     <CategoryIcon size={18} />
                                 </span>

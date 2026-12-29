@@ -51,7 +51,7 @@ export function WhatsAppKnowledge({ accent }: { accent: string }) {
             {tab === "docs" && <Documents docs={docs} note={note} accent={accent} onChange={load} />}
             {tab === "faqs" && <WhatsAppFaqPanel kb={kb} patch={patch} />}
             {tab === "brief" && (
-                <Card flat title="About your company" description="Who you are, what you sell, who you sell to and what you never promise. The AI always reads this first.">
+                <Card panel title="About your company" description="Who you are, what you sell, who you sell to and what you never promise. The AI always reads this first.">
                     <Textarea
                         rows={10}
                         value={kb.companyBrief}
@@ -103,7 +103,7 @@ function Documents({ docs, note, accent, onChange }: { docs: Doc[] | null; note:
 
     return (
         <Card
-            flat
+            panel
             title="Documents"
             description="Price lists, product sheets, case studies and policies."
             actions={

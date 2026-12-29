@@ -999,7 +999,7 @@ export function SupabaseAgentsView() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Left: Alert Settings + Recommended Actions */}
                 <div className="space-y-5">
-                  <section className="border-t border-line pt-4 space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Bell className="w-3.5 h-3.5 text-warning" />
                       Critical issue alerts
@@ -1066,7 +1066,7 @@ export function SupabaseAgentsView() {
                     </div>
                   </section>
 
-                  <section className="border-t border-line pt-4 space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-semibold text-fg flex items-center gap-2">
                         <ShieldCheck className="w-3.5 h-3.5 text-success" />
@@ -1143,7 +1143,7 @@ export function SupabaseAgentsView() {
                   </section>
 
                   {/* Per-mailbox bounce view (last 30 days, worst first) */}
-                  <section className="border-t border-line pt-4 space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Mail className="w-3.5 h-3.5 text-brand" />
                       Mailboxes, last 30 days
@@ -1194,8 +1194,8 @@ export function SupabaseAgentsView() {
                 </div>
 
                 {/* Right: daily log, newest first, grouped by day */}
-                <section className="border-y border-line min-w-0">
-                  <div className="flex items-center justify-between gap-2 border-b border-line py-3">
+                <section className="sp-block">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Activity className="w-3.5 h-3.5 text-brand" />
                       Daily log
@@ -1263,7 +1263,7 @@ export function SupabaseAgentsView() {
               {/* LEFT COLUMN: Mode, Campaign Scope & Knowledge Base */}
               <div className="space-y-5">
                 {/* Execution Mode */}
-                <section className="border-t border-line pt-4 space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <AiMark className="w-3.5 h-3.5 text-brand" />
                     How replies go out
@@ -1358,7 +1358,7 @@ export function SupabaseAgentsView() {
 
                 {/* How the agent writes: tone, length and guidance */}
                 {editingAgent.agent_type === 'reply_agent' && (
-                  <section className="border-t border-line pt-4 space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <AiMark className="w-3.5 h-3.5 text-brand" />
                       How the agent writes
@@ -1471,7 +1471,7 @@ export function SupabaseAgentsView() {
                 )}
 
                 {/* Campaign Assignment */}
-                <section className="border-t border-line pt-4 space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-fg">Campaign Assignment</div>
                     <div className="inline-flex rounded-lg border border-tint/[0.08] bg-surface-2 p-0.5 text-[11px]">
@@ -1536,7 +1536,7 @@ export function SupabaseAgentsView() {
                 {/* Audience & Cost Guard */}
                 <section
                   aria-labelledby="agent-audience-heading"
-                  className="border-t border-line pt-4 space-y-3.5 min-w-0"
+                  className="sp-block space-y-3.5"
                 >
                   <div
                     id="agent-audience-heading"
@@ -1825,7 +1825,7 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Knowledge Base */}
-                <section className="border-t border-line pt-4 space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-semibold text-fg">Knowledge Base (KB)</div>
@@ -2001,7 +2001,7 @@ export function SupabaseAgentsView() {
               {/* RIGHT COLUMN: Safety Constraints, Escalation & Activity Log */}
               <div className="space-y-5">
                 {/* Safety Constraints & Exclusions */}
-                <section className="border-t border-line pt-4 space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     Safety Constraints &amp; Exclusions
@@ -2072,7 +2072,7 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Escalation Notifications */}
-                <section className="border-t border-line pt-4 space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Bell className="w-3.5 h-3.5 text-warning" />
                     Escalation Notification
@@ -2122,7 +2122,7 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Recent Activity Log */}
-                <section className="border-t border-line pt-4 space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Activity className="w-3.5 h-3.5 text-brand" />
                     Recent Activity Log (Last 20 Runs)

@@ -72,7 +72,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
   };
 
   return (
-    <section className="border-t border-line pt-4 space-y-3">
+    <section className="sp-block space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="text-xs font-semibold text-fg">Test your agent</div>

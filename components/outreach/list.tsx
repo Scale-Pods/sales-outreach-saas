@@ -37,19 +37,19 @@ export function OutreachList() {
             ) : rows.length === 0 ? (
                 <EmptyState flat icon={Rocket} title="No outreach yet" description="Upload a list, pick the channels, write the messages, and start." action={create} />
             ) : (
-                <div className="overflow-x-auto border-b border-tint/[0.08]">
+                <div className="sp-panel sp-table overflow-x-auto">
                     <table className="w-full min-w-[640px] text-left text-[12.5px]">
                         <thead>
                             <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                                 {["Name", "Status", "Channels", "Leads", "Replies"].map((h) => (
-                                    <th key={h} className="px-3 py-3 font-semibold first:pl-0">{h}</th>
+                                    <th key={h} className="px-3 py-3 font-semibold first:pl-4">{h}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
                             {rows.map((r) => (
                                 <tr key={r.id} className="border-b last:border-0 hover:bg-tint/[0.02]" style={{ borderColor: "var(--line)" }}>
-                                    <td className="py-3 pr-3">
+                                    <td className="py-3 pl-4 pr-3">
                                         <Link href={`/dashboard/outreach/${r.id}`} className="font-semibold text-fg hover:underline">
                                             {r.name}
                                         </Link>

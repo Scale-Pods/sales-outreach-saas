@@ -32,7 +32,7 @@ export function WhatsAppAlertsPanel() {
     const { draft, set, save, reset, dirty } = useDraft<NotifySettings>("whatsapp.notify", DEFAULTS);
     return (
         <div className="space-y-5">
-            <Card flat title="Reply alerts" description="We email you when a WhatsApp reply needs you, at most once an hour for each person.">
+            <Card panel title="Reply alerts" description="We email you when a WhatsApp reply needs you, at most once an hour for each person.">
                 <div className="space-y-3">
                     <ToggleRow title="Interested replies" description="Replies that express interest or ask about pricing." checked={draft.positive} onChange={(v) => set({ positive: v })} />
                     <ToggleRow title="Callback requests" description="Replies asking you to call them back or ring them later." checked={draft.callback} onChange={(v) => set({ callback: v })} />
@@ -95,7 +95,7 @@ function AlertRecipients() {
     }, [load]);
 
     return (
-        <div className="sp-section">
+        <div className="sp-block">
             <p className="mb-2 text-[14.5px] font-semibold text-fg">Who gets alerts</p>
             <p className="mb-3 text-[12px] text-fg-3">
                 Add the addresses that should get WhatsApp alerts. Each one confirms by e-mail before alerts reach it, and you can pick which kinds of alert it gets. The same list is under Settings → Notifications.

@@ -81,7 +81,7 @@ export function TestChat({ config }: { config: AiConfig }) {
     };
 
     return (
-        <div className="sp-section">
+        <div className="sp-block">
             <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
                 <div>
                     <h3 className="text-[14px] font-semibold text-fg">Test your AI</h3>

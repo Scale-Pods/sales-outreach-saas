@@ -200,7 +200,7 @@ export function SupabaseBlocklistView({
       </div>
 
       {/* Add to the blocklist */}
-      <div className="border-t border-line pt-5">
+      <div className="sp-panel px-4 py-4 sm:px-5">
         <form onSubmit={handleAdd} className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
             <div className="sm:flex-1 sm:min-w-[240px]">
@@ -287,7 +287,7 @@ export function SupabaseBlocklistView({
       </div>
 
       {/* Blocklist Table */}
-      <div className="border-t border-line">
+      <div className="sp-panel sp-table">
         {isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-fg-3">
             <RefreshCw className="w-5 h-5 animate-spin text-brand" />
@@ -308,25 +308,25 @@ export function SupabaseBlocklistView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-line">
-                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-4 last:pr-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Blocked
                   </th>
-                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-4 last:pr-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Type
                   </th>
-                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-4 last:pr-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Added by
                   </th>
-                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-4 last:pr-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Campaign
                   </th>
-                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-4 last:pr-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Reason
                   </th>
-                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-3 first:pl-4 last:pr-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Date
                   </th>
-                  <th className="py-2.5 px-3 first:pl-0 last:pr-0 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-3 first:pl-4 last:pr-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Actions
                   </th>
                 </tr>
@@ -334,7 +334,7 @@ export function SupabaseBlocklistView({
               <tbody className="divide-y divide-line">
                 {filteredItems.map((item) => (
                   <tr key={item.id} className="hover:bg-surface-2 transition-colors">
-                    <td className="py-3 px-3 first:pl-0">
+                    <td className="py-3 px-3 first:pl-4">
                       <div className="flex items-center gap-2">
                         {item.type === 'domain' ? (
                           <Globe className="w-3.5 h-3.5 text-brand shrink-0" />
@@ -347,7 +347,7 @@ export function SupabaseBlocklistView({
                       </div>
                     </td>
 
-                    <td className="py-3 px-3 first:pl-0">
+                    <td className="py-3 px-3 first:pl-4">
                       <span className="text-xs text-fg-2">{item.type === 'domain' ? 'Company' : 'Email'}</span>
                     </td>
 
@@ -359,7 +359,7 @@ export function SupabaseBlocklistView({
                       {item.campaign_name || '—'}
                     </td>
 
-                    <td className="py-3 px-3 first:pl-0">
+                    <td className="py-3 px-3 first:pl-4">
                       <span className="text-xs text-fg-2 whitespace-nowrap">
                         {({ manual: 'Added by you', hard_bounce: 'Email bounced', unsubscribed: 'Unsubscribed', one_click_unsubscribe: 'Unsubscribed' } as Record<string, string>)[item.reason] ?? String(item.reason || '').replace(/_/g, ' ')}
                       </span>
