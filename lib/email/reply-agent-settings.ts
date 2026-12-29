@@ -110,7 +110,7 @@ export interface ReplyAgentWritingSettings {
   handover_guidance?: string | null;
 }
 
-const DEFAULT_CONSTRAINTS =
+export const DEFAULT_CONSTRAINTS =
   'Never invent pricing, SLA, or unverified product claims. Never include bracketed placeholders like [Your Name].';
 const DEFAULT_CLARIFICATION =
   'If the question is unclear or the knowledge base does not answer it, ask one short clarifying question instead of guessing.';
