@@ -57,6 +57,7 @@ export function deriveSchedulerCallerId(headers: Headers): string {
 export function getProductionEnvAudit(): {
   missing_required: string[];
   url_warnings: Array<{ name: string; issue: string }>;
+  billing_warnings: Array<{ name: string; issue: string }>;
 } {
   const missing: string[] = [];
   const hasAny = (...names: string[]) =>
@@ -102,7 +103,22 @@ export function getProductionEnvAudit(): {
     });
   }
 
-  return { missing_required: missing, url_warnings: urlWarnings };
+  // Billing does not stop sending, so these are warnings, not required settings.
+  // Without the webhook secret Razorpay's calls are all refused, and Razorpay
+  // switches the webhook off after a day of failures.
+  const billingWarnings: Array<{ name: string; issue: string }> = [];
+  if (hasAny('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET')) {
+    if (!hasAny('RAZORPAY_WEBHOOK_SECRET')) {
+      billingWarnings.push({
+        name: 'RAZORPAY_WEBHOOK_SECRET',
+        issue: 'missing: every Razorpay webhook call is refused',
+      });
+    }
+    if (!hasAny('RAZORPAY_KEY_ID')) billingWarnings.push({ name: 'RAZORPAY_KEY_ID', issue: 'missing' });
+    if (!hasAny('RAZORPAY_KEY_SECRET')) billingWarnings.push({ name: 'RAZORPAY_KEY_SECRET', issue: 'missing' });
+  }
+
+  return { missing_required: missing, url_warnings: urlWarnings, billing_warnings: billingWarnings };
 }
 
 export function computeHealthStatus(
