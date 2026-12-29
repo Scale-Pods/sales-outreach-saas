@@ -271,7 +271,9 @@ export function toAnthropicPayload(messages: RoutedChatMessage[]): {
       if (m.content) blocks.push({ type: 'text', text: m.content });
       if (m.images && m.images.length > 0) {
         for (const img of m.images) {
-          blocks.push({ type: 'image', source: { type: 'url', url: img.signed_url } });
+          // an image sent inline arrives as a data: URL, which Anthropic takes as base64, not as a url
+          const inline = /^data:([^;]+);base64,(.+)$/.exec(img.signed_url);
+          blocks.push({ type: 'image', source: inline ? { type: 'base64', media_type: inline[1], data: inline[2] } : { type: 'url', url: img.signed_url } });
         }
       }
       if (blocks.length === 0) blocks.push({ type: 'text', text: ' ' });
