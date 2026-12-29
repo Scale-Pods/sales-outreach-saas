@@ -585,7 +585,7 @@ export function AdminWorkspaceInspector({
             <button
               type="button"
               onClick={() => enterWorkspace({ id: ws.id, name: ws.name }, '/dashboard/email')}
-              title="Open the app as this client: voice and email pages, editable, every change logged"
+              title="Open the app as this client: editable, every change logged"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-brand text-white hover:bg-brand/90 text-xs font-semibold"
             >
               <LogIn className="w-3.5 h-3.5" />

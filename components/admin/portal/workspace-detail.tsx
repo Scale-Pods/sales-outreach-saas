@@ -149,7 +149,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 </Button>
                             ))}
                         </div>
-                        <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>Voice and email pages both open as this client, and you can change anything there. Each change is logged under your name in Activity.</p>
+                        <p className="mt-3 text-[11.5px]" style={{ color: "var(--text-3)" }}>The whole app opens as this client, and you can change anything there. Each change is logged under your name in Activity.</p>
                     </Card>
                     <PlanCard workspaceId={w.id} onChanged={reload} />
                     <VoiceProfileCard value={(d.appSettings ?? []).find((r: any) => r.key === "voice.profile")?.value} />

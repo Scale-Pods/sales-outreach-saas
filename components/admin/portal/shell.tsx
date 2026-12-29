@@ -13,7 +13,7 @@ import { ThemeToggle } from "@/components/platform/theme";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Item = { href: string; label: string; icon: ComponentType<any>; exact?: boolean; also?: string; badge?: number };
 
-/** Developer portal frame: its own sidebar (not the customer dashboard), voice + email ops in one place. */
+/** Developer portal frame: its own sidebar (not the customer dashboard), every channel's ops in one place. */
 export function PortalShell({ email, viewingAs, openTickets, children }: { email: string; viewingAs: string | null; openTickets: number; children: ReactNode }) {
     const path = usePathname() ?? "/admin";
     const [open, setOpen] = useState(false);
@@ -128,7 +128,7 @@ export function PortalShell({ email, viewingAs, openTickets, children }: { email
                     <button type="button" className="text-fg-2 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Menu">
                         {open ? <X size={18} /> : <Menu size={18} />}
                     </button>
-                    <p className="truncate text-[12px] text-fg-3">Developer portal · every workspace, voice and email</p>
+                    <p className="truncate text-[12px] text-fg-3">Developer portal · every workspace</p>
                     {viewingAs && (
                         <span className="ml-auto flex items-center gap-2 rounded-full px-3 py-1 text-[11.5px] font-semibold" style={{ background: "rgb(var(--warning) / 0.12)", color: "rgb(var(--warning))" }}>
                             <Eye size={12} /> Inside “{viewingAs}”
