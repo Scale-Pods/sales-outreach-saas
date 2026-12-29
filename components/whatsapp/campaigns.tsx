@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
-import { Eye, Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus } from "lucide-react";
+import { Info, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Send, Trash2, TriangleAlert, Upload, UserPlus } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { CampaignEditor } from "@/components/whatsapp/campaign-editor";
 import { templateTitle } from "@/components/whatsapp/flow-canvas";
@@ -10,6 +10,7 @@ import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { LEAD_TIME, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
 import { CampaignViewModal } from "@/components/whatsapp/campaign-view";
 import { CampaignIcon } from "@/components/platform/campaign-icon";
+import { CountShare, LeadProgress, opensCampaign } from "@/components/platform/campaign-progress";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
@@ -45,6 +46,8 @@ export type Campaign = {
     schedule?: CampaignSchedule;
     steps: ({ step_order: number; delay_days: number; delay_hours: number; whatsapp_template: string; whatsapp_language: string; whatsapp_params: string[]; variants?: unknown; whatsapp_send_if?: string | null } & StepTiming)[];
     counts: Counts;
+    /** people, from the messages themselves; left out when it couldn't be read */
+    delivery?: { reached: number; delivered: number; read: number };
 };
 type Template = { name: string; language: string; status: string; body_text?: string | null; header_format?: string | null; components?: RawMetaComponent[] | null; connection_id?: string | null };
 type Number = { id: string; display_phone_number: string | null; phone_number_id: string; status: string; is_default?: boolean };
@@ -249,13 +252,16 @@ export function WhatsAppCampaigns() {
             ) : (
                 <div className="space-y-5">
                     {data.campaigns.map((c) => (
-                        <section key={c.id} className="sp-block space-y-3">
+                        // the whole card opens the campaign to look at; its own buttons keep doing what they say
+                        <section key={c.id} className="sp-block cursor-pointer space-y-3 transition-colors hover:ring-1 hover:ring-tint/[0.16]" onClick={(e) => opensCampaign(e) && setViewing(c)}>
                             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                                 <div className="flex min-w-0 items-start gap-3">
                                 <CampaignIcon seed={c.id} />
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-2">
-                                        <p className="truncate text-[15px] font-semibold text-fg">{c.name}</p>
+                                        <button type="button" className="truncate text-left text-[15px] font-semibold text-fg hover:underline" onClick={() => setViewing(c)}>
+                                            {c.name}
+                                        </button>
                                         <Badge tone={STATUS_TONE[c.status]} dot className="capitalize">
                                             {c.status}
                                         </Badge>
@@ -268,9 +274,6 @@ export function WhatsAppCampaigns() {
                                 </div>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                    <Button size="sm" variant="ghost" icon={Eye} onClick={() => setViewing(c)}>
-                                        View
-                                    </Button>
                                     {c.status !== "completed" && (
                                         <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setAdding(c)}>
                                             Add leads
@@ -313,18 +316,25 @@ export function WhatsAppCampaigns() {
                                     {c.problem.last_error} Fix it, then press Resume.
                                 </Callout>
                             )}
+                            {c.delivery && <LeadProgress reached={c.delivery.reached} total={c.counts.total} className="max-w-xl" />}
                             <StatRow
                                 bare
                                 className="!mt-2"
                                 items={[
-                                    { label: "Leads", value: c.counts.total },
-                                    { label: "Waiting", value: c.counts.pending + c.counts.queued + (c.counts.sent - c.counts.finished) },
-                                    { label: "Finished", value: c.counts.finished },
-                                    { label: "Replied", value: c.counts.replied },
-                                    { label: "Asked to stop", value: c.counts.unsubscribed },
+                                    { label: "Leads", value: c.counts.total.toLocaleString() },
+                                    ...(c.delivery
+                                        ? [
+                                              { label: "Delivered", value: <CountShare count={c.delivery.delivered} of={c.delivery.reached} />, title: "People who got at least one message, out of those reached" },
+                                              { label: "Read", value: <CountShare count={c.delivery.read} of={c.delivery.reached} />, title: "People who opened at least one message, out of those reached" },
+                                          ]
+                                        : []),
+                                    { label: "Replied", value: <CountShare count={c.counts.replied} of={c.delivery?.reached ?? c.counts.total} />, title: c.delivery ? "Out of the people reached" : "Out of all leads" },
+                                    { label: "Waiting", value: <CountShare count={c.counts.pending + c.counts.queued + (c.counts.sent - c.counts.finished)} of={c.counts.total} /> },
+                                    { label: "Finished", value: <CountShare count={c.counts.finished} of={c.counts.total} /> },
+                                    { label: "Asked to stop", value: <CountShare count={c.counts.unsubscribed} of={c.counts.total} /> },
                                     Number(c.counts.failed) > 0
-                                        ? { label: "Failed", value: <span className="text-danger">{c.counts.failed}</span>, hint: <span className="underline">See why</span>, onClick: () => setFailedOf(c) }
-                                        : { label: "Failed", value: c.counts.failed },
+                                        ? { label: "Failed", value: <span className="text-danger"><CountShare count={c.counts.failed} of={c.counts.total} /></span>, hint: <span className="underline">See why</span>, onClick: () => setFailedOf(c) }
+                                        : { label: "Failed", value: <CountShare count={c.counts.failed} of={c.counts.total} /> },
                                 ]}
                             />
                         </section>
@@ -338,6 +348,7 @@ export function WhatsAppCampaigns() {
                     templates={templates}
                     onClose={() => setViewing(null)}
                     onPauseAndEdit={viewing.status === "active" ? () => pauseAndEdit(viewing) : undefined}
+                    onEdit={viewing.status === "draft" || viewing.status === "paused" ? () => (setViewing(null), edit(viewing)) : undefined}
                     onChanged={() => (setViewing(null), load())}
                     onFollowUp={(listId) => {
                         setViewing(null);
