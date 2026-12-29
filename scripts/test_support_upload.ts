@@ -1,6 +1,6 @@
-// Run: node --experimental-strip-types scripts/test_support_upload.ts
+// Run: npx tsx scripts/test_support_upload.ts
 import assert from 'node:assert/strict';
-import { classifySupportAttachment, supportFileProblem, SUPPORT_MAX_FILE_BYTES } from '../lib/support/attachment-upload.ts';
+import { classifySupportAttachment, supportFileProblem, SUPPORT_MAX_FILE_BYTES } from '../lib/support/attachment-upload';
 
 const MB = 1024 * 1024;
 const file = (name: string, type: string, size: number) => ({ name, type, size });
