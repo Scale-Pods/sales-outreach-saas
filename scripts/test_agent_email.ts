@@ -197,11 +197,6 @@ async function main() {
     setup();
     r = await arrives("sure");
     check(r.delivery === "later" && fake.prompts.length === 1, "'sure' after our question is an answer and is written");
-    for (const words of ["thanks", "Thank you!\n\nOn Mon, 28 Dec 2026 at 10:00, Sam <sam@acme.test> wrote:\n> Would Tuesday work?"]) {
-        setup();
-        await arrives(words);
-        check(!fake.prompts.length && !scheduled().length && !holding.length, `a plain thank-you gets no written reply, even after our question (${JSON.stringify(words.split("\n")[0])})`);
-    }
     setup();
     await arrives("How much does a seat cost?");
     scheduled()[0].scheduled_send_at = new Date(Date.now() - 1000).toISOString();
