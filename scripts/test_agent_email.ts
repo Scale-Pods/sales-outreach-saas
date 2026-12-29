@@ -136,7 +136,7 @@ async function main() {
     check(r.blockedReason === "outside_audience:domain_excluded" && !drafts().length, "an excluded domain is left alone, and marked so the general assistant stays out too");
 
     /* ── nobody real is left without an answer ── */
-    const told = () => holding.length === 1 && holding[0].body === `Hi Priya,\n\n${HOLDING}\n\nMeera, Acme`;
+    const told = () => holding.length === 1 && holding[0].body === `Hi Priya,\n\n${HOLDING}\n\nBest regards,\nMeera, Acme`;
     const unsureTriage = { crm_intent: "lead", confidence: 0.4, is_auto_reply_prob: 0.02, is_unsubscribe_intent: false, needs_escalation_prob: 0, classifier_model: "test", input_tokens: 0 } as any;
     setup();
     fake.answer = json("Hi Priya, happy to help. What would you like to know?");
@@ -392,6 +392,28 @@ async function main() {
     fake.fail.model = 500;
     await arrives("How much does a seat cost?", { inboundReceivedAt: new Date(Date.now() - 48 * 3_600_000).toISOString() });
     check(!holding.length, "nor does an old email the AI could not answer");
+
+    /* ── replies are laid out by default, whatever the model returned ── */
+    const { layoutEmailReply, layoutChatReply } = await import("../lib/agents/reply-layout");
+    const { textToEmailHtml } = await import("../lib/email/text-to-email-html");
+    const { htmlToPlainText } = await import("../lib/email/html-to-text");
+    const DENSE = "Hi Priya, we have two plans. Starter is 900 rupees a month. **Growth** adds webhooks. It includes:\n- 15 inboxes\n- 3 seats\nWhich one suits you? Meera";
+    const laid = layoutEmailReply(DENSE, "Meera");
+    check(laid === "Hi Priya,\n\nwe have two plans. Starter is 900 rupees a month. Growth adds webhooks. It includes:\n\n• 15 inboxes\n• 3 seats\n\nWhich one suits you?\n\nBest regards,\nMeera", `greeting, list, question and sign-off each stand apart (${JSON.stringify(laid)})`);
+    check(layoutEmailReply(laid, "Meera") === laid, "laying it out twice changes nothing");
+    check(layoutEmailReply("Hi Priya,\n\nYes.\n\nThanks,\nMeera", "Meera") === "Hi Priya,\n\nYes.\n\nThanks,\nMeera", "a closing it already wrote isn't doubled");
+    check(layoutEmailReply("Bonjour Priya,\n\nOui.\n\nMeera", "Meera") === "Bonjour Priya,\n\nOui.\n\nMeera", "no English closing on another language");
+    const mail = textToEmailHtml(laid);
+    check(mail.includes("<p>Hi Priya,</p>") && mail.includes("<ul><li>15 inboxes</li><li>3 seats</li></ul>") && mail.includes("<p>Best regards,<br/>Meera</p>"), `the sent HTML keeps the layout (${mail})`);
+    check(/Hi Priya,\n\n[\s\S]*\n\n- 15 inboxes\n- 3 seats\n\n[\s\S]*Best regards,\nMeera$/.test(htmlToPlainText(mail)), "and so does the plain-text part");
+    check(textToEmailHtml("a < b\n- one dash line") === "<p>a &lt; b<br/>- one dash line</p>", "typed text is escaped, and one dashed line stays a line");
+    check(layoutChatReply("**Starter** is 900 rupees a month with 3 inboxes. Growth is 2,500 rupees a month with 15 inboxes and webhooks. Enterprise is priced for you. Which one fits your team best?").endsWith("priced for you.\n\nWhich one fits your team best?"), "a long chat message puts its question on its own");
+    check(layoutChatReply("Sure! What time suits you?") === "Sure! What time suits you?", "a short one is left as it is");
+    setup();
+    fake.answer = json("Hi Priya, a seat is 900 rupees a month. Which plan would you like? Meera, Acme");
+    await arrives("How much does a seat cost?");
+    check(drafts()[0]?.suggested_body === "Hi Priya,\n\na seat is 900 rupees a month. Which plan would you like?\n\nBest regards,\nMeera, Acme", `the agent queues the laid out reply (${JSON.stringify(drafts()[0]?.suggested_body)})`);
+    check(/=== LAYOUT/.test(fake.prompts.at(-1)!.system), "and the AI is asked to lay it out");
 
     /* ── Test your agent: the same decisions, nothing changed ── */
     const cases: [string, string, Row?][] = [
