@@ -272,7 +272,7 @@ export function WhatsAppConnectionPanel() {
                     const ids = session.current;
                     if (!ids.waba_id || !ids.phone_number_id) {
                         setBusy(false);
-                        return toast("Meta didn't share which number you picked", { description: "Finish every step in the popup, or use the manual form below.", tone: "error" });
+                        return toast("Meta didn't share which number you picked", { description: "Press Connect with Meta again and finish every screen in the pop-up.", tone: "error" });
                     }
                     void finish({ code, ...ids });
                 }, 600);
@@ -341,7 +341,7 @@ export function WhatsAppConnectionPanel() {
     if (conns === null) return <p className="sp-panel px-4 py-4 text-[13px] sm:px-5" style={{ color: "var(--text-3)" }}>Loading…</p>;
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-5" data-guide="wa-connection">
             {conns.map((c) => (
                 <ConnectedNumber key={c.id} c={c} several={conns.length > 1} onDisconnect={() => disconnect(c)} onAction={(a) => numberAction(c, a)} />
             ))}
@@ -354,7 +354,7 @@ export function WhatsAppConnectionPanel() {
                             For another team, country or brand. Campaigns can pick their number, and replies go out from the number each contact wrote to.
                         </p>
                     </div>
-                    <Button variant="secondary" icon={SiMeta} loading={busy} disabled={!config?.is_configured} onClick={connectWithMeta}>
+                    <Button variant="secondary" icon={SiMeta} loading={busy} disabled={!config?.is_configured} onClick={connectWithMeta} data-guide="wa-connect-meta">
                         Connect another
                     </Button>
                 </div>
@@ -368,7 +368,7 @@ export function WhatsAppConnectionPanel() {
                         </Callout>
                     )}
                     <div className="mt-4 flex flex-wrap items-center gap-3">
-                        <Button variant="primary" icon={SiMeta} loading={busy} disabled={!config?.is_configured} onClick={connectWithMeta}>
+                        <Button variant="primary" icon={SiMeta} loading={busy} disabled={!config?.is_configured} onClick={connectWithMeta} data-guide="wa-connect-meta">
                             Connect with Meta
                         </Button>
                     </div>
@@ -620,7 +620,7 @@ function AccountStatus({ c, onCheck, onRecheck, onConfirm, checking }: { c: Conn
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                         {verify ? <Badge tone={verify.tone} dot>{verify.text}</Badge> : <span className="text-[13px] text-fg-3">Not read yet</span>}
                         {!verified && (
-                            <button type="button" className="text-[12px] font-medium underline" style={{ color: ACCENT }} onClick={() => start("verification")}>
+                            <button type="button" className="text-[12px] font-medium underline" style={{ color: ACCENT }} onClick={() => start("verification")} data-guide="wa-verify">
                                 {verifyKey === "pending" ? "View on Meta" : "Verify now"}
                             </button>
                         )}
@@ -645,10 +645,10 @@ function AccountStatus({ c, onCheck, onRecheck, onConfirm, checking }: { c: Conn
                 </p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
-                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => (hasPayment ? openMetaPopup(metaUrl("payment", c)) : start("payment"))}>
+                <Button size="sm" variant={hasPayment ? "ghost" : "primary"} icon={ExternalLink} onClick={() => (hasPayment ? openMetaPopup(metaUrl("payment", c)) : start("payment"))} data-guide="wa-add-payment">
                     {hasPayment ? "Billing on Meta" : "Add payment method"}
                 </Button>
-                <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={onCheck}>
+                <Button size="sm" variant="ghost" icon={RefreshCw} loading={checking} onClick={onCheck} data-guide="wa-check-again">
                     Check again
                 </Button>
             </div>
@@ -752,6 +752,7 @@ export function WhatsAppTemplatesPanel() {
 
     return (
         <div className="space-y-5">
+            <div data-guide="wa-template-list">
             <Card
                 panel
                 title="Message templates"
@@ -768,7 +769,7 @@ export function WhatsAppTemplatesPanel() {
                                 options={numbers.map((n) => ({ value: n.id, label: `${n.display_phone_number || n.phone_number_id}${n.is_default ? " (default)" : ""}` }))}
                             />
                         )}
-                        <Button size="sm" icon={RefreshCw} loading={busy === "refresh"} onClick={() => run("refresh")}>
+                        <Button size="sm" icon={RefreshCw} loading={busy === "refresh"} onClick={() => run("refresh")} data-guide="wa-template-check">
                             Check status
                         </Button>
                         <Button size="sm" variant="primary" icon={Plus} loading={busy === "provision"} onClick={() => run("provision")}>
@@ -885,6 +886,7 @@ export function WhatsAppTemplatesPanel() {
                     </div>
                 )}
             </Card>
+            </div>
 
             {previewing && (
                 <Modal
@@ -908,7 +910,7 @@ export function WhatsAppTemplatesPanel() {
                 </Modal>
             )}
 
-            <div ref={builderRef}>
+            <div ref={builderRef} data-guide="wa-template-builder">
                 <TemplateBuilder
                     existing={(rows ?? []).filter((r) => r.body_text).map((r) => ({ name: r.name, body: String(r.body_text), footer: footerOf(r) }))}
                     connectionId={numberId || null}

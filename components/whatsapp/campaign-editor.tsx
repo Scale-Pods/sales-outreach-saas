@@ -12,6 +12,7 @@ import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import type { CampaignAi } from "@/lib/whatsapp/campaign-ai";
 import { toast as sonnerToast } from "sonner";
 import { confirmDialog } from "@/components/platform/dialogs";
+import { useWaGuideShow } from "@/lib/whatsapp/guide/bus";
 import { StepTimingEditor } from "@/components/whatsapp/step-timing";
 import { campaignHours, extraFacts, firstSendText, hoursText, validHours } from "@/components/whatsapp/schedule-text";
 import { CAMPAIGN_TIME, countryName, hoursFor, localTime, meet, type CampaignSchedule } from "@/lib/whatsapp/country-hours";
@@ -137,6 +138,15 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
         };
     }, [focused, tab]);
     const panel = useRef<HTMLDivElement>(null);
+    // the setup guide opens the part of the editor it is explaining
+    useWaGuideShow(({ editor }) => {
+        if (!editor) return;
+        setTab(editor.tab);
+        if (editor.view) setPanelView(editor.view);
+        if (!editor.select) return;
+        setSelected(editor.select === "step" ? (d.steps[0]?.uid ?? "start") : editor.select);
+        setShowPanel(true);
+    });
     // columns the page picked by itself, which may change when other data comes in
     const guessed = useRef(new Set<string>());
     const locked = d.status === "active";
@@ -592,12 +602,12 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
             {/* header */}
             <div className="flex flex-col gap-2 border-b border-tint/[0.08] pb-2 md:flex-row md:items-center md:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={async () => {
+                    <Button variant="ghost" size="sm" icon={ArrowLeft} data-guide="wa-editor-back" onClick={async () => {
                             if (!dirty || (await confirmDialog({ title: "Leave without saving?", description: "Your changes to this campaign will be lost.", confirmLabel: "Leave", cancelLabel: "Keep editing", danger: true }))) onClose();
                         }} aria-label={embedded ? "Back to the outreach" : "Back to campaigns"}>
                         <span className="hidden sm:inline">{embedded ? "Outreach" : "Campaigns"}</span>
                     </Button>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1" data-guide="wa-editor-name">
                         <Input className="!h-8" value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} onBlur={renameRunning} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} placeholder="Campaign name, like December payment reminders" aria-label="Campaign name" />
                     </div>
                     <Badge tone={statusTone} dot>
@@ -611,7 +621,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                             Save &amp; resume
                         </Button>
                     )}
-                    <Button variant="primary" size="sm" icon={Save} loading={busy === "save"} disabled={!!busy || locked} title={locked ? "Pause the campaign to change it" : undefined} onClick={() => save(false)}>
+                    <Button variant="primary" size="sm" icon={Save} data-guide="wa-editor-save" loading={busy === "save"} disabled={!!busy || locked} title={locked ? "Pause the campaign to change it" : undefined} onClick={() => save(false)}>
                         {d.id ? "Save" : "Create campaign"}
                     </Button>
                 </div>
@@ -689,7 +699,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                         onRemove={remove}
                         onWait={(i, w) => setSteps((steps) => steps.map((s, j) => (j === i ? { ...s, ...w } : s)))}
                     />
-                    <div ref={panel} className={cx("min-w-0 scroll-mt-20 border-t border-tint/[0.08] pt-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border-l lg:border-t-0 lg:pb-16 lg:pl-4 lg:pt-0", !showPanel && "lg:hidden")}>
+                    <div ref={panel} data-guide="wa-editor-panel" className={cx("min-w-0 scroll-mt-20 border-t border-tint/[0.08] pt-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border-l lg:border-t-0 lg:pb-16 lg:pl-4 lg:pt-0", !showPanel && "lg:hidden")}>
                         {selected === "start" ? (
                             <div className="space-y-4">
                                 <div>
@@ -714,7 +724,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                             step && (
                                 <div className="space-y-4">
                                 {/* the two things done with a message: write it, and see it on the phone */}
-                                <div className="sticky top-0 z-10 bg-canvas">
+                                <div className="sticky top-0 z-10 bg-canvas" data-guide="wa-editor-preview">
                                     <Tabs
                                         variant="line"
                                         className="w-full [&>button]:flex-1 [&>button]:justify-center"
@@ -782,6 +792,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                                     view={panelView}
                                 />
                                 {panelView === "preview" && shownStep!.template && (
+                                    <div data-guide="wa-test-send">
                                     <TestSend
                                         template={shownStep!.template}
                                         language={shownStep!.language}
@@ -791,6 +802,7 @@ export function CampaignEditor({ draft, templates, onClose, onSaved, openUpload,
                                         campaignId={d.id}
                                         ai={d.ai}
                                     />
+                                    </div>
                                 )}
                                 </div>
                             )

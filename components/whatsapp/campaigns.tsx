@@ -13,6 +13,7 @@ import { CampaignIcon } from "@/components/platform/campaign-icon";
 import { CountShare, LeadProgress, opensCampaign } from "@/components/platform/campaign-progress";
 import type { RawMetaComponent } from "@/lib/whatsapp/template-components";
 import { confirmDialog } from "@/components/platform/dialogs";
+import { useWaGuideShow } from "@/lib/whatsapp/guide/bus";
 import { campaignHours, dateState, extraFacts, firstSend, hoursText, stepWhen, zoneText } from "@/components/whatsapp/schedule-text";
 import { momentText, type StepTiming } from "@/lib/whatsapp/timing";
 import { NATURAL } from "@/lib/whatsapp/pacing";
@@ -124,6 +125,11 @@ export function WhatsAppCampaigns() {
     const [failedOf, setFailedOf] = useState<Campaign | null>(null);
     const [followUpList, setFollowUpList] = useState<string | null>(null);
 
+    // the setup guide explains the editor: open an empty one if none is open (nothing is saved)
+    useWaGuideShow(({ openEditor }) => {
+        if (openEditor && data?.configured !== false) setEditing((open) => open ?? blank());
+    });
+
     const load = useCallback(() => {
         api<{ configured: boolean; message?: string; campaigns: Campaign[] }>("/api/whatsapp/campaigns")
             .then((d) => {
@@ -216,7 +222,7 @@ export function WhatsAppCampaigns() {
                         <Button variant="secondary" icon={Upload} href="/dashboard/email?tab=leads">
                             <span title="Leads are shared by every channel. A CSV or sheet with only a phone column works for WhatsApp.">Import leads</span>
                         </Button>
-                        <Button variant="primary" icon={Plus} disabled={data?.configured === false} onClick={() => setEditing(blank())}>
+                        <Button variant="primary" icon={Plus} data-guide="wa-new-campaign" disabled={data?.configured === false} onClick={() => setEditing(blank())}>
                             New campaign
                         </Button>
                     </>
@@ -247,10 +253,12 @@ export function WhatsAppCampaigns() {
                 </div>
             ) : data.campaigns.length === 0 ? (
                 <Card panel>
+                    <span data-guide="wa-campaign-list" className="block">
                     <EmptyState flat icon={Send} title="No WhatsApp campaigns yet" description="Create one, add leads with a WhatsApp number, then start it." />
+                    </span>
                 </Card>
             ) : (
-                <div className="space-y-5">
+                <div className="space-y-5" data-guide="wa-campaign-list">
                     {data.campaigns.map((c) => (
                         // the whole card opens the campaign to look at; its own buttons keep doing what they say
                         <section key={c.id} className="sp-block cursor-pointer space-y-3 transition-colors hover:ring-1 hover:ring-tint/[0.16]" onClick={(e) => opensCampaign(e) && setViewing(c)}>
@@ -275,16 +283,16 @@ export function WhatsAppCampaigns() {
                                 </div>
                                 <div className="flex flex-wrap gap-2">
                                     {c.status !== "completed" && (
-                                        <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setAdding(c)}>
+                                        <Button size="sm" variant="secondary" icon={UserPlus} data-guide="wa-add-leads" onClick={() => setAdding(c)}>
                                             Add leads
                                         </Button>
                                     )}
                                     {(c.status === "draft" || c.status === "paused") && (
                                         <>
-                                            <Button size="sm" variant="primary" icon={Play} onClick={() => setStatus(c, "active")}>
+                                            <Button size="sm" variant="primary" icon={Play} data-guide="wa-start-campaign" onClick={() => setStatus(c, "active")}>
                                                 {c.status === "draft" ? "Start" : "Resume"}
                                             </Button>
-                                            <Button size="sm" variant="ghost" icon={Pencil} onClick={() => edit(c)}>
+                                            <Button size="sm" variant="ghost" icon={Pencil} data-guide="wa-edit-campaign" onClick={() => edit(c)}>
                                                 Edit
                                             </Button>
                                         </>

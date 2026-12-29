@@ -89,6 +89,7 @@ export function LeadsTab({
 
     return (
         <div className="space-y-5">
+            <div data-guide="wa-upload-leads">
             <Card panel title="Upload your data" description={uploading && !running ? undefined : running ? "The campaign is running, so new leads get the first message at the next sending time." : "An Excel or CSV file, cells pasted from a sheet, or a Google Sheet. Every column can be used in your messages."} icon={UploadCloud} accent={ACCENT}>
                 {uploading ? (
                     <LeadUpload timezone={timezone} joins={saved} onDone={onUploaded} onCancel={() => onUploading(false)} />
@@ -98,6 +99,7 @@ export function LeadsTab({
                     </Button>
                 )}
             </Card>
+            </div>
 
             <Card panel title="Who gets it" icon={Users} accent={ACCENT}>
                 <div className="flex flex-col gap-3 md:flex-row md:items-end">

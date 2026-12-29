@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Circle, X } from "lucide-react";
+import { CheckCircle2, Circle, Compass, X } from "lucide-react";
 import { Button, Card } from "@/components/saas/ui";
+import { useWhatsAppGuide } from "@/components/whatsapp/setup-guide";
 
 /**
  * WhatsApp getting-started guide on the WhatsApp overview: each step links to where it's done, shows
@@ -30,6 +31,7 @@ const STEPS: { id: string; title: string; href: string; why: string; optional?: 
 export function WhatsAppGettingStarted() {
     const [d, setD] = useState<{ dismissed: boolean; steps: Record<string, boolean> } | null>(null);
     const [hidden, setHidden] = useState(false);
+    const guide = useWhatsAppGuide();
     useEffect(() => {
         fetch("/api/whatsapp/setup-status", { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
@@ -63,7 +65,14 @@ export function WhatsAppGettingStarted() {
                     );
                 })}
             </ol>
-            <div className="mt-3 flex justify-end">
+            <div className="mt-3 flex flex-wrap justify-between gap-2">
+                {guide ? (
+                    <Button size="sm" variant="primary" icon={Compass} onClick={() => guide.openGuide()}>
+                        Walk me through it
+                    </Button>
+                ) : (
+                    <span />
+                )}
                 <Button size="sm" variant="ghost" icon={X} onClick={dismiss}>
                     Hide this guide
                 </Button>

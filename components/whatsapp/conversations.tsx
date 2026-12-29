@@ -197,7 +197,7 @@ export function WhatsAppConversations() {
     }, [data, active]);
 
     return (
-        <div className="mx-auto w-full max-w-[1440px] space-y-3 sp-rise">
+        <div className="mx-auto w-full max-w-[1440px] space-y-3 sp-rise" data-guide="wa-conversations">
             <div className="flex items-center justify-between gap-4">
                 <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
                     <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-fg">Conversations</h1>

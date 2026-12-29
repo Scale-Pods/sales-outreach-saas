@@ -9,6 +9,7 @@ import { AiPrompts } from "@/components/saas/ai-prompts";
 import { WhatsAppConnectionPanel, WhatsAppTemplatesPanel } from "@/components/whatsapp/connection-panel";
 import { WhatsAppAlertsPanel } from "@/components/whatsapp/alerts-panel";
 import { SendingRulesCard } from "@/components/whatsapp/sending-rules";
+import { useWaGuideShow } from "@/lib/whatsapp/guide/bus";
 
 const ACCENT = "#10B981";
 type TabKey = "connection" | "templates" | "kb" | "ai" | "alerts";
@@ -19,6 +20,10 @@ export default function WhatsAppSettingsPage() {
         const h = window.location.hash.replace("#", "") as TabKey;
         if (["connection", "templates", "kb", "ai", "alerts"].includes(h)) setTab(h);
     }, []);
+    // the setup guide changes tabs while this page is already open
+    useWaGuideShow(({ tab: wanted }) => {
+        if (wanted && ["connection", "templates", "kb", "ai", "alerts"].includes(wanted)) setTab(wanted as TabKey);
+    });
     const go = (t: TabKey) => {
         setTab(t);
         history.replaceState(null, "", `#${t}`);
@@ -53,8 +58,16 @@ export default function WhatsAppSettingsPage() {
             )}
             {tab === "templates" && <WhatsAppTemplatesPanel />}
             {tab === "kb" && <WhatsAppKnowledge accent={ACCENT} />}
-            {tab === "ai" && <AiPrompts />}
-            {tab === "alerts" && <WhatsAppAlertsPanel />}
+            {tab === "ai" && (
+                <div data-guide="wa-ai-settings">
+                    <AiPrompts />
+                </div>
+            )}
+            {tab === "alerts" && (
+                <div data-guide="wa-alerts">
+                    <WhatsAppAlertsPanel />
+                </div>
+            )}
         </Page>
     );
 }
