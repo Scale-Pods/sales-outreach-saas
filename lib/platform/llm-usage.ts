@@ -12,6 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRICES: Record<string, [number, number, number]> = {
     "gpt-6-luna": [0.1, 0.01, 0.5],
     "gpt-6-sol": [2, 0.2, 10],
+    "gpt-6.1-terra": [1, 0.05, 5],
     "gpt-5": [1.25, 0.125, 10],
     "gpt-5-mini": [0.25, 0.025, 2],
     "gpt-4.1": [2, 0.5, 8],

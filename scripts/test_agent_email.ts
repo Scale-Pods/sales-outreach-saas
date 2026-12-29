@@ -16,6 +16,19 @@ async function main() {
     const { agentTriageFrom } = await import("../lib/email/triage-map");
     const { hasExplicitOptOutPhrase } = await import("../lib/email/reply-suppression");
     const { __resetCreditCache } = await import("../lib/credits/charge");
+    const policy = await import("../lib/email/reply-policy");
+    const sync = await import("../lib/email/supabase-reply-sync");
+    const { createAdminClient } = await import("../lib/email/supabase/admin");
+
+    /** Holding emails, caught instead of sent from a real mailbox. */
+    const holding: { body: string; keepUnread?: boolean; expected?: string | null }[] = [];
+    let mailboxDown = false;
+    policy.__setHoldingSenderForTests(async (p) => {
+        if (mailboxDown) throw new Error("mailbox down");
+        holding.push({ body: p.bodyText || "", keepUnread: p.keepUnread, expected: p.expectedLastMessageId });
+        return {};
+    });
+    const HOLDING = "Thanks for your message. I've passed it to our team and someone will get back to you.";
 
     const agent = (over: Row = {}): Row => ({
         id: "agent-a", workspace_id: WS, name: "Acme replies", agent_type: "reply_agent", status: "active", mode: "autopilot",
@@ -41,6 +54,8 @@ async function main() {
             ],
         });
         fake.answer = JSON.stringify({ reply_body: "Hi Priya, a seat is 900 rupees a month.", needs_human_handoff: false, handoff_reason: "" });
+        holding.length = 0;
+        mailboxDown = false;
         fake.sorter = (text) => (/unsubscribe|remove me/i.test(text) ? "unsubscribe" : /not interested/i.test(text) ? "not_interested" : /out of office/i.test(text) ? "out_of_office" : "question");
         __resetCreditCache();
     };
@@ -55,7 +70,7 @@ async function main() {
             threadKey: "th-1", messageKey: id, subject: "Re: Acme", inboundBody: body, triage, inboundReceivedAt: new Date().toISOString(), ...over,
         });
     }
-    const drafts = () => table("ai_reply_drafts");
+    const drafts = () => table("ai_reply_drafts").filter((d) => d.model_used !== "holding_reply");
     const message = () => table("messages").at(-1)!;
     const scheduled = () => drafts().filter((d) => d.status === "scheduled");
     const json = (body: string, handoff = false, reason = "") => JSON.stringify({ reply_body: body, needs_human_handoff: handoff, handoff_reason: reason });
@@ -113,12 +128,113 @@ async function main() {
     r = await arrives("Not interested, thanks.");
     check(!drafts().length && r.outcome === "skipped_negative", "a no gets no sales reply");
     setup({ max_auto_replies_per_lead: 1 });
-    drafts().push({ id: "old", workspace_id: WS, agent_id: "agent-a", campaign_lead_id: "cl-1", thread_key: "th-1", status: "auto_sent" });
+    table("ai_reply_drafts").push({ id: "old", workspace_id: WS, agent_id: "agent-a", campaign_lead_id: "cl-1", thread_key: "th-1", status: "auto_sent" });
     r = await arrives("And for ten seats?");
     check(r.outcome === "skipped_cap" && drafts().length === 1, "the reply limit is kept");
     setup({ excluded_domains: ["sunrise.example"] });
     r = await arrives("How much does a seat cost?");
     check(r.blockedReason === "outside_audience:domain_excluded" && !drafts().length, "an excluded domain is left alone, and marked so the general assistant stays out too");
+
+    /* ── nobody real is left without an answer ── */
+    const told = () => holding.length === 1 && holding[0].body === `Hi Priya,\n\n${HOLDING}\n\nMeera, Acme`;
+    const unsureTriage = { crm_intent: "lead", confidence: 0.4, is_auto_reply_prob: 0.02, is_unsubscribe_intent: false, needs_escalation_prob: 0, classifier_model: "test", input_tokens: 0 } as any;
+    setup();
+    fake.answer = json("Hi Priya, happy to help. What would you like to know?");
+    r = await arrives("hello there", { triage: unsureTriage });
+    check(r.delivery === "later" && scheduled().length === 1 && !holding.length, `autopilot answers a hello it can't sort (${r.delivery} ${r.heldBecause})`);
+    setup();
+    table("workspace_settings").push({ workspace_id: WS, key: "email.ai_replies", value: { answer: "careful" } });
+    r = await arrives("hello there", { triage: unsureTriage });
+    check(r.heldBecause === "low_confidence" && !scheduled().length && told() && r.holding === holding[0].body, "'only clear cases': it waits, and they're told the team has it");
+    check(holding[0].keepUnread === true && Boolean(holding[0].expected), "their email stays unread, and nothing goes if something newer landed");
+    setup();
+    fake.answer = json("I'll ask a colleague.", true, "custom contract");
+    await arrives("Can you sign our own contract terms?");
+    check(told() && drafts()[0]?.status === "pending" && table("ai_reply_drafts").some((d) => d.model_used === "holding_reply" && d.status === "auto_sent"), "when the AI wants a person, they're told and the draft waits");
+    await arrives("Any news on the contract terms?");
+    check(holding.length === 1, "once a day per conversation");
+    for (const [what, words, over] of [
+        ["an opt-out", "Please remove me from your list and unsubscribe.", {}],
+        ["an out of office", "I am out of office until Monday.", { headers: { "auto-submitted": "auto-replied" } }],
+        ["a no", "Not interested, thanks.", {}],
+        ["someone unsubscribed", "How much does a seat cost?", { campaignLeadStatus: "unsubscribed" }],
+    ] as [string, string, Row][]) {
+        setup({ max_auto_replies_per_lead: 1 });
+        table("ai_reply_drafts").push({ id: "old", workspace_id: WS, agent_id: "agent-a", campaign_lead_id: "cl-1", thread_key: "th-1", status: "auto_sent", model_used: "gpt" });
+        await arrives(words, over);
+        check(!holding.length, `${what} gets no holding email, even over the limit`);
+    }
+    setup({ max_auto_replies_per_lead: 1 });
+    table("ai_reply_drafts").push({ id: "old", workspace_id: WS, agent_id: "agent-a", campaign_lead_id: "cl-1", thread_key: "th-1", status: "auto_sent", model_used: "gpt" });
+    r = await arrives("And for ten seats?");
+    check(r.outcome === "skipped_cap" && told() && message().ai_triage_reason === "reply_cap_reached", "over the reply limit they're told, and it shows as needing you");
+    setup({ max_auto_replies_per_lead: 1 });
+    table("ai_reply_drafts").push({ id: "h", workspace_id: WS, agent_id: "agent-a", campaign_lead_id: "cl-1", thread_key: "th-1", status: "auto_sent", model_used: "holding_reply", created_at: tick() });
+    r = await arrives("How much does a seat cost?");
+    check(r.delivery === "later", "a holding email doesn't count towards the reply limit");
+    setup();
+    fake.fail.model = 500;
+    r = await arrives("How much does a seat cost?");
+    check(r.outcome === "error" && told() && fake.prompts.length === 2, "a model that fails is tried again, then they're told");
+    setup();
+    await arrives("\n\nSent from my iPhone");
+    check(told(), "an attachment on its own: they're told");
+    setup({ mode: "review" });
+    await arrives("\n\nSent from my iPhone");
+    fake.fail.model = 500;
+    await arrives("How much does a seat cost?");
+    check(!holding.length, "in review mode nothing goes by itself");
+    setup();
+    table("workspace_settings").push({ workspace_id: WS, key: "email.ai_replies", value: { holdingMessage: "" } });
+    fake.answer = json("I'll ask a colleague.", true, "contract");
+    await arrives("Can you sign our own contract terms?");
+    check(!holding.length && drafts()[0]?.status === "pending", "an empty holding message sends nothing");
+    setup();
+    mailboxDown = true;
+    fake.answer = json("I'll ask a colleague.", true, "contract");
+    r = await arrives("Can you sign our own contract terms?");
+    check(!r.holding && table("ai_reply_drafts").find((d) => d.model_used === "holding_reply")?.status === "discarded", "a holding email that can't be sent isn't recorded as sent");
+    setup();
+    r = await arrives("sure");
+    check(r.delivery === "later" && fake.prompts.length === 1, "'sure' after our question is an answer and is written");
+    setup();
+    await arrives("How much does a seat cost?");
+    scheduled()[0].scheduled_send_at = new Date(Date.now() - 1000).toISOString();
+    scheduled()[0].created_at = new Date(Date.now() - 60_000).toISOString();
+    table("messages").push({ id: "m-thanks", workspace_id: WS, thread_key: "th-1", direction: "inbound", from_email: CUSTOMER, body_text: "thanks", received_at: new Date().toISOString(), created_at: tick() });
+    table("messages").find((m) => m.body_text === "How much does a seat cost?")!.received_at = new Date(Date.now() - 120_000).toISOString();
+    const stats = await engine.dispatchDueScheduledAutopilotReplies();
+    // it gets as far as the mailbox, which this stand-in doesn't have
+    check(stats.processed === 1 && stats.cancelled === 0 && drafts()[0].status !== "pending", `a "thanks" doesn't hold back the queued answer (${drafts()[0].status}, ${JSON.stringify(stats)})`);
+    setup();
+    await arrives("How much does a seat cost?");
+    scheduled()[0].scheduled_send_at = new Date(Date.now() - 1000).toISOString();
+    scheduled()[0].created_at = new Date(Date.now() - 60_000).toISOString();
+    table("messages").push({ id: "m-more", workspace_id: WS, thread_key: "th-1", direction: "inbound", from_email: CUSTOMER, body_text: "Actually, make that ten seats", received_at: new Date().toISOString(), created_at: tick() });
+    const moved = await engine.dispatchDueScheduledAutopilotReplies();
+    check(moved.cancelled === 1 && drafts()[0].status === "pending", "but new words from them do: the older answer goes back to draft");
+
+    /* ── the workspace assistant, when no Reply Agent takes the message ── */
+    const assistant = async (words: string, triage: Row, settings: Row = {}) => {
+        const id = crypto.randomUUID();
+        table("messages").push({ id, workspace_id: WS, thread_key: "th-1", direction: "inbound", from_email: CUSTOMER, to_email: "meera@acme.example", subject: "Re: Acme", body_text: words, received_at: new Date().toISOString(), created_at: tick() });
+        await sync.answerByAutopilot({
+            admin: createAdminClient(), account: { workspace_id: WS, email: "meera@acme.example", display_name: "Meera" }, threadKey: "th-1", triggerMessageId: id,
+            matchedLead: { id: "cl-1", leads: { first_name: "Priya", email: CUSTOMER } }, fromEmail: CUSTOMER, replyText: words,
+            classification: { detected_intent: "lead", crm_intent: "lead", confidence: 0.4, confidence_score: 0.4, is_unsubscribe_intent: false, classifier_model: "test", input_tokens: 0, ...triage } as any,
+            settings: { max_autopilot_replies_per_thread: 1, booking_link: null, ...settings } as any,
+        });
+    };
+    setup({ status: "paused" });
+    fake.answer = "Hi Priya, happy to help. What would you like to know?";
+    await assistant("hello there", {});
+    check(scheduled().length === 1 && !holding.length, `the assistant answers a hello too (${drafts().map((d) => d.status)})`);
+    await assistant("What do you sell?", {});
+    check(scheduled().length === 1 && holding.length === 1 && holding[0].body.includes(HOLDING) && holding[0].body.includes("Meera"), "over its limit the draft waits and they're told");
+    setup({ status: "paused" });
+    table("workspace_settings").push({ workspace_id: WS, key: "email.ai_replies", value: { answer: "careful" } });
+    await assistant("hello there", {});
+    check(!scheduled().length && holding.length === 1, "'only clear cases': the assistant leaves a hello to the team, and says so");
 
     /* ── a queued reply follows the agent as it is when it goes ── */
     for (const change of [{ status: "paused" }, { mode: "review" }]) {
@@ -129,6 +245,52 @@ async function main() {
         const stats = await engine.dispatchDueScheduledAutopilotReplies();
         check(stats.sent === 0 && drafts()[0].status === "pending", `${JSON.stringify(change)}: the queued reply goes back to draft`);
     }
+
+    /* ── a whole conversation, each reply quoting our email the way mail apps do ── */
+    const OURS = "Hi Priya,\n\nDo you have staff on leave or out of office often? Would a short call help?";
+    const quoting = (words: string) => `${words}\n\nOn Tue, 29 Dec 2026 at 3:00 PM Meera <meera@acme.example> wrote:\n> ${OURS.split("\n").join("\n> ")}\n> Do not reply to this email if it isn't for you. Unsubscribe: https://acme.example/u`;
+    const converse = () => {
+        setup({ max_auto_replies_per_lead: 10 });
+        table("messages")[0].body_text = OURS;
+        fake.sorter = (text) => (/unsubscribe|remove me|stop emailing/i.test(text) ? "unsubscribe" : /not now|not interested/i.test(text) ? "not_interested" : "question");
+    };
+    /** Their turn, then ours if the agent wrote one, so the next turn sees the whole thread. */
+    async function turn(words: string) {
+        const before = scheduled().length;
+        const result = await arrives(quoting(words));
+        const wrote = scheduled().length > before;
+        if (wrote) table("messages").push({ id: crypto.randomUUID(), workspace_id: WS, thread_key: "th-1", direction: "outbound", from_email: "meera@acme.example", body_text: scheduled().at(-1)!.suggested_body, received_at: new Date().toISOString(), created_at: tick() });
+        return { result, wrote };
+    }
+    converse();
+    for (const words of ["Hi", "Can you share more details?", "What does a seat cost?", "Can we book a call on Tuesday?"]) {
+        const { wrote, result } = await turn(words);
+        check(wrote, `conversation: "${words}" is answered (${result.outcome} ${result.heldBecause ?? ""})`);
+    }
+    check(!fake.prompts.at(-1)!.body.messages[1].content.includes("> "), "conversation: the quoted copies aren't sent to the AI again");
+    for (const words of ["Thanks", "ok thanks!", "Sounds good, thank you", "Got it, thanks a lot", "Thank you so much"]) {
+        converse();
+        await turn("What does a seat cost?");
+        const asked = drafts().length;
+        const { wrote } = await turn(words);
+        check(!wrote && drafts().slice(asked).every((d) => d.status === "pending") && !holding.length, `conversation: "${words}" closes it, nothing is sent`);
+    }
+    converse();
+    fake.answer = json("Hi Priya, a seat is 900 rupees a month. Would Tuesday work for a call?");
+    await turn("What does a seat cost?");
+    for (const words of ["Sure", "Sounds good", "Thanks. Can you send the details?"]) {
+        const { wrote } = await turn(words);
+        check(wrote, `conversation: "${words}" after our question is answered`);
+    }
+    converse();
+    let step = await turn("Not now, thanks. Maybe next quarter.");
+    check(!step.wrote && !holding.length, "conversation: a 'not now' gets no sales reply");
+    converse();
+    step = await turn("Please stop emailing me.");
+    check(!step.wrote && !holding.length && table("campaign_leads")[0].status === "unsubscribed", "conversation: 'stop emailing me' unsubscribes");
+    converse();
+    step = await turn("I am out of office until Monday.");
+    check(!step.wrote && step.result.outcome === "skipped_ooo", `conversation: a real out of office is still spotted (${step.result.outcome})`);
 
     /* ── Test your agent: the same decisions, nothing changed ── */
     const cases: [string, string, Row?][] = [
@@ -161,6 +323,7 @@ async function main() {
     fake.answer = json("A colleague will confirm.", true, "contract");
     t = await runAgentTest(WS, table("workspace_agents")[0] as any, { messages: [{ from: "customer", text: "Can you sign our contract terms?" }] });
     check(t.outcome === "review" && t.alerts && /person/.test(t.note) && !fake.writes.some((w) => w !== "POST ai_usage_log"), "a handover shows in the test, with no alert sent");
+    check(t.holding?.includes(HOLDING) && !holding.length, "and shows the holding email they would get, without sending it");
     done();
 }
 main().catch((e) => {

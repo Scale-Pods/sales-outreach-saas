@@ -1,4 +1,4 @@
-import { inWorkspaceFolder } from '@/lib/email/storage-paths';
+import { gatherAttachments, type StoredUpload } from '@/lib/ai/chat-attachments';
 import { publicMessage } from '@/lib/email/public-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -17,7 +17,6 @@ import {
   runUnifiedAiTurn,
   type UnifiedSseEvent,
 } from '@/lib/ai/core/router';
-import type { RoutedImageAttachment } from '@/lib/email/ai-model-router';
 import '@/lib/ai/plugins';
 import { businessProfileFrom, profileForAssistant } from '@/lib/ai/business-profile';
 import { inputError } from '@/lib/validation/input';
@@ -57,6 +56,7 @@ export async function POST(request: NextRequest) {
     let sessionId = typeof body.sessionId === 'string' && body.sessionId.trim() ? body.sessionId.trim() : null;
     const pageContext = body.pageContext && typeof body.pageContext === 'object' ? body.pageContext : undefined;
     const confirmMetered = body.confirmMetered === true;
+    const preferredModel = typeof body.preferredModel === 'string' ? body.preferredModel : null;
     const idempotencyKey =
       typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
         ? body.idempotencyKey.trim()
@@ -114,78 +114,81 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = createAdminClient();
-    const documentBlocks: string[] = [];
-    const imageAttachments: RoutedImageAttachment[] = [];
-    const attachmentKinds: Array<{ kind: string }> = [];
-    const attachmentMeta: Array<Record<string, any>> = [];
+    const uploadColumns = 'id, file_name, mime_type, file_size, kind, storage_path, extracted_text';
 
+    let uploads: StoredUpload[] = [];
     if (attachmentIds.length > 0) {
       const { data: upRows } = await supabase
         .from('ai_agent_uploads')
-        .select('id, file_name, mime_type, file_size, kind, storage_path, extracted_text')
+        .select(uploadColumns)
         .eq('workspace_id', workspace.id)
         .eq('user_id', user.id)
         .in('id', attachmentIds);
+      uploads = (upRows || []) as StoredUpload[];
 
-      if (upRows && upRows.length > 0) {
+      if (uploads.length > 0) {
         await supabase
           .from('ai_agent_uploads')
           .update({ session_id: sessionId })
           .eq('workspace_id', workspace.id)
           .eq('user_id', user.id)
-          .in(
-            'id',
-            upRows.map((u: any) => u.id)
-          );
-
-        for (const u of upRows as any[]) {
-          attachmentKinds.push({ kind: u.kind });
-          let signedUrl: string | null = null;
-          if (u.kind === 'image' && inWorkspaceFolder(workspace.id, u.storage_path)) {
-            try {
-              const { data: sData } = await admin.storage
-                .from('ai-agent-uploads')
-                .createSignedUrl(u.storage_path, 900);
-              signedUrl = sData?.signedUrl || null;
-              const { data: blobData, error: dlErr } = await admin.storage
-                .from('ai-agent-uploads')
-                .download(u.storage_path);
-              if (!dlErr && blobData) {
-                const buf = Buffer.from(await blobData.arrayBuffer());
-                imageAttachments.push({
-                  mime_type: u.mime_type || 'image/png',
-                  signed_url: `data:${u.mime_type || 'image/png'};base64,${buf.toString('base64')}`,
-                });
-              }
-            } catch {
-              // Skip unreadable image gracefully
-            }
-          } else if (u.kind === 'document' && u.extracted_text) {
-            documentBlocks.push(
-              `\n[ATTACHED FILE: ${u.file_name} (${u.mime_type})]\n${String(u.extracted_text).slice(0, 32000)}\n[/ATTACHED FILE]`
-            );
-          }
-
-          attachmentMeta.push({
-            id: u.id,
-            file_name: u.file_name,
-            mime_type: u.mime_type,
-            file_size: u.file_size,
-            kind: u.kind,
-            storage_path: u.storage_path,
-            signed_url: signedUrl,
-          });
-        }
+          .in('id', uploads.map((u) => u.id));
       }
     }
+    const current = await gatherAttachments(admin, workspace.id, uploads);
+    const attachmentMeta = current.meta;
+    const attachmentKinds = current.kinds;
+    // a file that was sent but can't be found is said out loud, never silently left out
+    const documentBlocks = [...current.documentBlocks];
+    if (attachmentIds.length > uploads.length) {
+      documentBlocks.push('\n[A file they attached could not be opened. Tell them, and ask them to attach it again.]');
+    }
 
-    const { data: priorMsgs } = await supabase
+    // the newest messages of this chat, oldest first
+    const { data: newestMsgs } = await supabase
       .from('ai_agent_messages')
-      .select('role, content')
+      .select('role, content, attachments, progress_steps')
       .eq('session_id', sessionId)
       .eq('workspace_id', workspace.id)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(12);
+    const priorMsgs = (newestMsgs || []).reverse() as Array<{
+      role: 'user' | 'assistant';
+      content: string;
+      attachments?: Array<{ id?: string }> | null;
+      progress_steps?: string[] | null;
+    }>;
+
+    const history: Array<{ role: 'user' | 'assistant'; content: string; images?: typeof current.images }> = priorMsgs.map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+    // "and the second row?": the last file sent in this chat stays in view for a few turns
+    if (uploads.length === 0) {
+      const userTurns = priorMsgs.map((m, i) => ({ m, i })).filter((x) => x.m.role === 'user').slice(-3).reverse();
+      const withFiles = userTurns.find((x) => (x.m.attachments || []).length > 0);
+      const ids = (withFiles?.m.attachments || []).map((a) => a.id).filter((x): x is string => Boolean(x));
+      if (withFiles && ids.length > 0) {
+        const { data: earlierRows } = await supabase
+          .from('ai_agent_uploads')
+          .select(uploadColumns)
+          .eq('workspace_id', workspace.id)
+          .eq('user_id', user.id)
+          .in('id', ids);
+        const earlier = await gatherAttachments(admin, workspace.id, (earlierRows || []) as StoredUpload[]);
+        history[withFiles.i] = {
+          role: 'user',
+          content: `${withFiles.m.content}${earlier.documentBlocks.join('\n')}`,
+          images: earlier.images.length ? earlier.images : undefined,
+        };
+      }
+    }
+    // a follow-up to a check of their own data ("and Priya?") keeps the tools that read it
+    const lastAnswer = [...priorMsgs].reverse().find((m) => m.role === 'assistant');
+    // the same goes for a follow-up about a screenshot or file sent a moment ago
+    const followsLiveCheck =
+      history.some((h) => h.images || h.content.includes('[ATTACHED ')) ||
+      (lastAnswer?.progress_steps || []).some((step) => !/help center|navigation|destination|^Blocked/i.test(String(step)));
 
     const { data: userMsg, error: uErr } = await supabase
       .from('ai_agent_messages')
@@ -261,9 +264,11 @@ export async function POST(request: NextRequest) {
         userId: user.id,
         userRole,
         message,
-        history: (priorMsgs || []) as Array<{ role: 'user' | 'assistant'; content: string }>,
+        history,
+        followsLiveCheck,
+        preferredModel,
         pageContext,
-        images: imageAttachments,
+        images: current.images,
         documentBlocks,
         attachmentKinds,
         confirmMetered,
@@ -329,9 +334,11 @@ export async function POST(request: NextRequest) {
             userId: user.id,
             userRole,
             message,
-            history: (priorMsgs || []) as Array<{ role: 'user' | 'assistant'; content: string }>,
+            history,
+            followsLiveCheck,
+            preferredModel,
             pageContext,
-            images: imageAttachments,
+            images: current.images,
             documentBlocks,
             attachmentKinds,
             confirmMetered,

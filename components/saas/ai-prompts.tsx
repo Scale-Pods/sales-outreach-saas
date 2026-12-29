@@ -11,6 +11,7 @@ import { TestChat } from "@/components/whatsapp/test-chat";
 import { FollowUpWait, TemplateFields, useRuleTemplates, type RuleTemplateRow } from "@/components/whatsapp/rule-template-fields";
 import { TEXT_FOLLOWUP_MAX_MINUTES, ruleReady, waitWords } from "@/lib/whatsapp/rule-wait";
 import { MAX } from '@/lib/validation/limits';
+import { DEFAULT_HOLDING_MESSAGE, HOLDING_MAX_CHARS } from "@/lib/agents/reply-policy";
 
 /**
  * How the AI answers WhatsApp replies, in everyday words. Saved as "whatsapp.ai" and read by
@@ -58,12 +59,18 @@ const THEN = [
 
 /** What a template or follow-up rule still lacks; until then the message is left to the team. */
 function missing(t: ReplyTrigger): string {
-    if (t.action === "template" && !t.templateName) return "Choose a template. Until then nothing is sent and your team answers.";
+    if (t.action === "template" && !t.templateName) return "Choose a template. Until then these are handled like messages no rule covers.";
     if (t.action !== "schedule_followup" || ruleReady(t)) return "";
-    if (!t.delayMinutes) return "Set how long to wait. Until then nothing is sent and your team answers.";
+    if (!t.delayMinutes) return "Set how long to wait. Until then these are handled like messages no rule covers.";
     if (!t.templateName && t.delayMinutes > TEXT_FOLLOWUP_MAX_MINUTES) return "Longer than 23 hours 55 minutes needs a template, because WhatsApp delivers other messages only within 24 hours of theirs.";
-    return "Wait 30 days at most. Until then nothing is sent and your team answers.";
+    return "Wait 30 days at most. Until then these are handled like messages no rule covers.";
 }
+
+const OTHER = [
+    { value: "reply", label: "AI replies" },
+    { value: "draft", label: "AI writes a reply for you to check" },
+    { value: "silent", label: "No reply, tell your team" },
+];
 
 const whenLabel = (t: ReplyTrigger) => WHEN.find((x) => x.value === t.intent)?.label ?? t.intent;
 const thenLabel = (action: string) => THEN.find((x) => x.value === action)?.label ?? action;
@@ -179,7 +186,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                         </div>
                     )}
                     <div className="flex flex-wrap gap-x-8 gap-y-4 pt-3">
-                        <Field label="AI replies per person, per day" className="w-[220px]" hint="After that, your team takes over.">
+                        <Field label="AI replies per person, per day" className="w-[220px]" hint="After that, your team answers until the 24 hours pass.">
                             <NumberInput min={1} max={20} value={draft.maxAutoReplies} onChange={(v) => set({ maxAutoReplies: v })} aria-label="AI replies per person, per day" />
                         </Field>
                         <Field label="Reply length" hint={`Up to about ${draft.maxTokens * 2} characters.`}>
@@ -197,6 +204,17 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                                 onChange={(e) => set({ provider: e.target.value, model: PROVIDERS.find((p) => p.value === e.target.value)!.model })}
                                 options={PROVIDERS.map((p) => ({ value: p.value, label: p.label }))}
                             />
+                        </Field>
+                    </div>
+                    <div className="grid gap-4 pt-1 sm:grid-cols-[220px_minmax(0,1fr)]">
+                        <Field label="Messages no rule covers" hint="Like a plain hello.">
+                            <Select value={draft.otherMessages ?? "reply"} onChange={(e) => set({ otherMessages: e.target.value as AiConfig["otherMessages"] })} options={OTHER} />
+                        </Field>
+                        <Field
+                            label="While a message waits for your team"
+                            hint="Sent once a day per person, so nobody is left without an answer. Empty sends nothing. Not sent while you check replies first, or outside office hours."
+                        >
+                            <Input value={draft.holdingMessage ?? DEFAULT_HOLDING_MESSAGE} maxLength={HOLDING_MAX_CHARS} onChange={(e) => set({ holdingMessage: e.target.value })} placeholder="Nothing is sent" />
                         </Field>
                     </div>
                 </Part>
@@ -221,7 +239,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                     {draft.triggers.map((t, i) => (
                         <RuleRow key={t.id} index={i} trigger={t} templates={templates} approval={draft.requireApprovalFirst} onChange={(p) => updateTrigger(t.id, p)} onRemove={() => set({ triggers: draft.triggers.filter((x) => x.id !== t.id) })} />
                     ))}
-                    {draft.triggers.length === 0 && <p className="py-4 text-[12.5px] text-fg-3">No rules, so the AI doesn&apos;t reply. Your team answers from Conversations.</p>}
+                    {draft.triggers.length === 0 && <p className="py-4 text-[12.5px] text-fg-3">No rules, so every message is handled as “Messages no rule covers” says.</p>}
                 </div>
             </div>
 
@@ -253,7 +271,7 @@ function RuleRow({ trigger: t, index, templates, approval, onChange, onRemove }:
                     <span className="min-w-0 flex-1 text-[13px] text-fg-3">
                         If they <span className="font-medium text-fg">{whenLabel(t).replace(/^./, (c) => c.toLowerCase())}</span>: <span className="text-fg-2">{thenLabel(t.action)}</span>
                         {t.delayMinutes > 0 && `, after ${waitWords(t.delayMinutes)}`}
-                        {lacks && <span className="text-amber-500"> (not set up: your team answers)</span>}
+                        {lacks && <span className="text-amber-500"> (not set up yet)</span>}
                     </span>
                     <ChevronDown size={15} className={cx("shrink-0 text-fg-3 transition-transform", open && "rotate-180")} />
                 </button>

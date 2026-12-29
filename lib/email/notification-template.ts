@@ -37,6 +37,31 @@ function defangUrlsInEscapedHtml(escapedHtml: string): string {
     .replace(/\bwww\./gi, 'www<span>.</span>');
 }
 
+/** True where the copy of an earlier email starts below someone's reply. */
+function startsQuotedCopy(lines: string[], i: number): boolean {
+  const trimmed = lines[i].trim();
+  if (/^On\s+.+wrote:\s*$/i.test(trimmed)) return true;
+  if (/^On\s+.+\d{4}.*$/i.test(trimmed) && (lines[i + 1]?.trim().startsWith('>') || /wrote:\s*$/i.test(lines[i + 1]?.trim() || ''))) return true;
+  if (/^-{2,}\s*Original Message\s*-{2,}$/i.test(trimmed)) return true;
+  if (/^-{2,}\s*Forwarded message\s*-{2,}$/i.test(trimmed)) return true;
+  const header = lines.slice(i + 1, i + 4).map((l) => l.trim());
+  if (/^From:\s+.+@.+$/i.test(trimmed) && header.some((l) => /^(Sent|Date|Subject|To):/i.test(l))) return true;
+  // Outlook sometimes writes the name without the address
+  if (/^From:\s+\S/i.test(trimmed) && header.some((l) => /^Sent:/i.test(l))) return true;
+  if (/^_{10,}$/.test(trimmed)) return true;
+  return trimmed.startsWith('>');
+}
+
+/**
+ * What they typed, without the copies of earlier emails under it. Signatures and footers stay: the
+ * out-of-office and automatic-mail checks need them, and must not read our own quoted words.
+ */
+export function withoutQuotedHistory(rawText: string | null | undefined): string {
+  const lines = String(rawText || '').replace(/\r\n?/g, '\n').split('\n');
+  const end = lines.findIndex((_, i) => startsQuotedCopy(lines, i));
+  return (end < 0 ? lines : lines.slice(0, end)).join('\n');
+}
+
 /**
  * Strips quoted reply history, forwarded headers, and common email signatures
  * from raw inbound reply text, strips zero-width/bidi controls, and caps at 4,000 chars.
@@ -57,18 +82,8 @@ export function stripQuotedHistoryAndSignature(rawText: string | null | undefine
     const line = lines[i];
     const trimmed = line.trim();
 
-    // Stop at standard quoted-reply markers
-    if (/^On\s+.+wrote:\s*$/i.test(trimmed)) break;
-    if (/^On\s+.+\d{4}.*$/i.test(trimmed) && (lines[i + 1]?.trim().startsWith('>') || /wrote:\s*$/i.test(lines[i + 1]?.trim() || ''))) {
-      break;
-    }
-    if (/^-{2,}\s*Original Message\s*-{2,}$/i.test(trimmed)) break;
-    if (/^-{2,}\s*Forwarded message\s*-{2,}$/i.test(trimmed)) break;
-    if (/^From:\s+.+@.+$/i.test(trimmed) && lines.slice(i + 1, i + 4).some((l) => /^(Sent|Date|Subject|To):/i.test(l.trim()))) {
-      break;
-    }
-    if (/^_{10,}$/.test(trimmed)) break;
-    if (trimmed.startsWith('>')) break;
+    // Stop where the copy of an earlier email starts
+    if (startsQuotedCopy(lines, i)) break;
 
     // Stop at explicit signature delimiter "-- " or "--"
     if (/^--\s*$/.test(line)) break;

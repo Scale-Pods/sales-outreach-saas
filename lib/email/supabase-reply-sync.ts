@@ -41,7 +41,10 @@ import {
 } from './supabase-ai-copilot';
 import { evaluateAndEnrollSubsequences } from './subsequences';
 import { evaluateAndNotifyInboundReply } from './reply-notifications';
-import { executeReplyAgentForInbound, findMatchingReplyAgent } from './reply-agent-engine';
+import { executeReplyAgentForInbound, findMatchingReplyAgent, readThreadLatestMessageId } from './reply-agent-engine';
+import type { InboundTriageResult } from './reply-classifier';
+import { resolveAgentSignOff, resolveLeadGreeting } from './reply-agent-guards';
+import { cleanMessageForPrompt } from './ai-context';
 import {
   createAudienceGateStats,
   recordAudienceGateStat,
@@ -63,6 +66,9 @@ import { clientStore } from '@/lib/outreach/store';
 import { classifyUniboxMessage } from './decision-engine';
 import { agentTriageFrom } from './triage-map';
 import { detectSystemMail } from './system-mail';
+import { HOLDING_MODEL, getEmailReplyPolicy, sendHoldingReply } from './reply-policy';
+import { isClosingAck } from '@/lib/agents/reply-policy';
+import { withoutQuotedHistory } from './notification-template';
 import { assertSafeMailServerHost } from './ssrf';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
 import { logger } from './logger';
@@ -660,6 +666,91 @@ export function buildMissingLeadLinkUpdate(
  * Ingests a single message into the Supabase messages table and processes
  * reply/bounce state machine transitions.
  */
+/**
+ * The workspace assistant on autopilot, for a real person's message no Reply Agent took. It queues an
+ * answer; when it may not (the limit is reached, only clear cases are answered, or the draft doesn't
+ * pass its checks) the draft waits for the team and the person is told the team has their message.
+ */
+export async function answerByAutopilot(params: {
+  admin: any;
+  account: any;
+  threadKey: string;
+  triggerMessageId: string | null;
+  matchedLead: any;
+  fromEmail: string;
+  replyText: string;
+  classification: InboundTriageResult;
+  settings: Awaited<ReturnType<typeof getWorkspaceAiSettings>>;
+}): Promise<void> {
+  const { admin, account, threadKey, matchedLead, fromEmail, replyText, classification, settings } = params;
+  const workspaceId = account.workspace_id;
+  const policy = await getEmailReplyPolicy(workspaceId);
+  const latestAtStart = await readThreadLatestMessageId(admin, workspaceId, threadKey);
+
+  // Scheduled sends count toward the per-thread cap too, so two quick replies
+  // from the prospect can't queue two automatic answers.
+  const { count: autoSentCount } = await admin
+    .from('ai_reply_drafts')
+    .select('id', { count: 'exact', head: true })
+    .eq('workspace_id', workspaceId)
+    .eq('thread_key', threadKey)
+    .in('status', ['auto_sent', 'scheduled'])
+    .neq('model_used', HOLDING_MODEL);
+
+  const mayAnswer =
+    policy.answer === 'everyone'
+      ? !hasExplicitOptOutPhrase(replyText).matched
+      : classification.detected_intent === 'interested' && classification.confidence >= 0.8;
+  const canAutopilot = mayAnswer && (autoSentCount || 0) < settings.max_autopilot_replies_per_thread;
+
+  const draft = await generateReplyDraft({
+    workspaceId,
+    threadKey,
+    tone: 'concise',
+    triggerMessageId: params.triggerMessageId || undefined,
+    triage: classification,
+  });
+
+  const blocker = canAutopilot
+    ? workspaceAutopilotBlocker({
+        inboundBody: replyText,
+        draftBody: draft.suggested_body,
+        draftModel: (draft as any).draft_model || draft.model_used,
+        bookingLink: settings.booking_link,
+        leadEmail: matchedLead.leads?.email || fromEmail,
+        senderEmail: account.email,
+      })
+    : 'not_eligible';
+
+  if (!blocker) {
+    // Never send instantly: queue it. The scheduled-reply worker re-checks for a
+    // human reply, a newer message, an opt-out or the blocklist before it sends.
+    const { error: schedErr } = await admin
+      .from('ai_reply_drafts')
+      .update({ status: 'scheduled', scheduled_send_at: workspaceAutopilotSendAt() })
+      .eq('id', draft.id)
+      .eq('status', 'pending');
+    if (!schedErr) return;
+    console.warn('[autopilot] could not schedule draft, leaving it for review:', schedErr.message);
+  } else if (blocker !== 'not_eligible') {
+    console.info(`[autopilot] kept draft ${draft.id} for review: ${blocker}`);
+  }
+
+  if (!policy.holdingMessage) return;
+  const { data: workspace } = await admin.from('workspaces').select('name').eq('id', workspaceId).maybeSingle();
+  await sendHoldingReply({
+    workspaceId,
+    threadKey,
+    campaignLeadId: matchedLead.id,
+    greeting: resolveLeadGreeting({ firstName: matchedLead.leads?.first_name }),
+    signOff: resolveAgentSignOff({ senderDisplayName: account.display_name, workspaceName: (workspace as any)?.name }),
+    message: policy.holdingMessage,
+    expectedLastMessageId: latestAtStart,
+    intent: classification.detected_intent,
+    confidence: classification.confidence,
+  });
+}
+
 export async function processIncomingSupabaseMessage(params: {
   account: any;
   from: string;
@@ -1562,20 +1653,20 @@ export async function processIncomingSupabaseMessage(params: {
         // Stage 2 Conditional Gate for Workspace AI Copilot fallback:
         // a Reply Agent whose own rules leave this message out (excluded domain, skipped status, its
         // daily cap) has decided: the general assistant doesn't answer in its place
+        const replyText = bodyText || snippet || '';
         const isActionableForDraft =
           !customAgentRes.blockedReason &&
           ['interested', 'meeting_booked', 'question', 'objection', 'lead'].includes(
             classification.crm_intent
           ) &&
           classification.is_auto_reply_prob < 0.75 &&
-          !classification.is_unsubscribe_intent;
+          !classification.is_unsubscribe_intent &&
+          !isHeaderAutoReply &&
+          !isOooText &&
+          // "ok thanks" that closes the conversation needs no answer
+          !isClosingAck(cleanMessageForPrompt(replyText, 600), cleanMessageForPrompt(lastOut?.body_text, 4000));
 
-        if (
-          !customAgentRes.handled &&
-          isActionableForDraft &&
-          aiSettings.auto_reply_mode === 'draft_only' &&
-          ['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)
-        ) {
+        if (!customAgentRes.handled && isActionableForDraft && aiSettings.auto_reply_mode === 'draft_only') {
           await generateReplyDraft({
             workspaceId: account.workspace_id,
             threadKey,
@@ -1584,55 +1675,17 @@ export async function processIncomingSupabaseMessage(params: {
             triage: classification,
           });
         } else if (!customAgentRes.handled && isActionableForDraft && aiSettings.auto_reply_mode === 'autopilot') {
-          // Scheduled sends count toward the per-thread cap too, so two quick replies
-          // from the prospect can't queue two automatic answers.
-          const { count: autoSentCount } = await admin
-            .from('ai_reply_drafts')
-            .select('id', { count: 'exact', head: true })
-            .eq('workspace_id', account.workspace_id)
-            .eq('thread_key', threadKey)
-            .in('status', ['auto_sent', 'scheduled']);
-
-          const canAutopilot =
-            classification.detected_intent === 'interested' &&
-            classification.confidence >= 0.8 &&
-            (autoSentCount || 0) < aiSettings.max_autopilot_replies_per_thread;
-
-          if (canAutopilot || ['interested', 'meeting_booked', 'question', 'objection'].includes(classification.crm_intent)) {
-            const draft = await generateReplyDraft({
-              workspaceId: account.workspace_id,
-              threadKey,
-              tone: 'concise',
-              triggerMessageId: insertedMsgId || undefined,
-              triage: classification,
-            });
-
-            const blocker = canAutopilot
-              ? workspaceAutopilotBlocker({
-                  inboundBody: bodyText || snippet || '',
-                  draftBody: draft.suggested_body,
-                  draftModel: (draft as any).draft_model || draft.model_used,
-                  bookingLink: aiSettings.booking_link,
-                  leadEmail: matchedLead.leads?.email || fromEmail,
-                  senderEmail: account.email,
-                })
-              : 'not_eligible';
-
-            if (!blocker) {
-              // Never send instantly: queue it. The scheduled-reply worker re-checks for a
-              // human reply, a newer message, an opt-out or the blocklist before it sends.
-              const { error: schedErr } = await admin
-                .from('ai_reply_drafts')
-                .update({ status: 'scheduled', scheduled_send_at: workspaceAutopilotSendAt() })
-                .eq('id', draft.id)
-                .eq('status', 'pending');
-              if (schedErr) {
-                console.warn('[autopilot] could not schedule draft, leaving it for review:', schedErr.message);
-              }
-            } else if (blocker !== 'not_eligible') {
-              console.info(`[autopilot] kept draft ${draft.id} for review: ${blocker}`);
-            }
-          }
+          await answerByAutopilot({
+            admin,
+            account,
+            threadKey,
+            triggerMessageId: insertedMsgId,
+            matchedLead,
+            fromEmail,
+            replyText,
+            classification,
+            settings: aiSettings,
+          });
         }
       } else if (
         !isHeaderAutoReply &&
@@ -1686,7 +1739,8 @@ export async function processIncomingSupabaseMessage(params: {
         campaignId: matchedLead.campaign_id,
         campaignLeadId: matchedLead.id,
         crmStatus: detectedIntentForSubseq || matchedLead.crm_status,
-        inboundText: `${subject || ''}\n${bodyText || snippet || ''}`,
+        // their words only: a keyword in our own quoted email is not their answer
+        inboundText: `${subject || ''}\n${withoutQuotedHistory(bodyText || snippet || '')}`,
       });
     } catch (subErr: any) {
       console.warn('[reply-sync] Subsequence evaluation non-fatal error:', subErr?.message);

@@ -240,6 +240,8 @@ ${threadHistoryText}
 RULES:
 - Propose clear next steps without being overly aggressive.
 - Keep the email under 75 words.
+- If they only say hello, or it isn't clear what they want, greet them and ask one short question about what they need.
+- Never invent prices, features, dates or promises. If they ask something the details above don't answer, say a colleague will confirm it.
 - Format with clean paragraphs and no bullet points or markdown bolding.
 - Never include placeholders like "[Your Name]" or brackets — sign off cleanly using Sender Name (${senderDisplayName}).
 - Write ONLY the raw email body, starting with the greeting.`;

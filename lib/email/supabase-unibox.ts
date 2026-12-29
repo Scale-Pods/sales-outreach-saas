@@ -64,6 +64,8 @@ export interface SendUniboxReplyParams {
   expectedLastMessageId?: string | null;
   expectedMessageCount?: number | null;
   forceSend?: boolean;
+  /** a holding email: their message still waits for someone, so it stays unread */
+  keepUnread?: boolean;
   sentByUserId?: string | null;
   sentByName?: string | null;
   cc?: string[];
@@ -189,6 +191,7 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
     cc,
     bcc,
     attachments,
+    keepUnread,
   } = params;
   const admin = createAdminClient();
 
@@ -340,12 +343,14 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
   );
 
   // 3. Mark inbound messages in this thread as read
-  await admin
-    .from('messages')
-    .update({ is_read: true })
-    .eq('workspace_id', workspaceId)
-    .eq('thread_key', threadKey)
-    .eq('direction', 'inbound');
+  if (!keepUnread) {
+    await admin
+      .from('messages')
+      .update({ is_read: true })
+      .eq('workspace_id', workspaceId)
+      .eq('thread_key', threadKey)
+      .eq('direction', 'inbound');
+  }
 
   return {
     success: true,

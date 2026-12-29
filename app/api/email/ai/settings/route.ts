@@ -3,6 +3,8 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError, requireWorkspaceRole } from '@/lib/email/workspace';
 import { getWorkspaceAiSettings } from '@/lib/email/supabase-ai-copilot';
+import { getEmailReplyPolicy, saveEmailReplyPolicy, type EmailReplyPolicy } from '@/lib/email/reply-policy';
+import { HOLDING_MAX_CHARS } from '@/lib/agents/reply-policy';
 import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +16,12 @@ const TEXT_LIMITS: Record<string, number> = {
   booking_link: 500,
 };
 const REPLY_MODES = new Set(['off', 'draft_only', 'autopilot']);
+
+/** The settings row plus the autopilot choices, which live in workspace_settings. */
+async function settingsFor(workspaceId: string) {
+  const [settings, policy] = await Promise.all([getWorkspaceAiSettings(workspaceId), getEmailReplyPolicy(workspaceId)]);
+  return { ...settings, autopilot_answers: policy.answer, holding_message: policy.holdingMessage };
+}
 
 function bad(error: string) {
   return NextResponse.json({ success: false, error }, { status: 400 });
@@ -27,7 +35,7 @@ export async function GET(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
-    const settings = await getWorkspaceAiSettings(workspace.id);
+    const settings = await settingsFor(workspace.id);
 
     return NextResponse.json({ success: true, settings });
   } catch (error: any) {
@@ -106,10 +114,22 @@ export async function PATCH(request: NextRequest) {
     if (body.max_autopilot_replies_per_thread !== undefined) {
       const n = parseInt(String(body.max_autopilot_replies_per_thread), 10);
       if (!Number.isFinite(n)) return bad('max_autopilot_replies_per_thread must be a whole number');
-      updates.max_autopilot_replies_per_thread = Math.max(1, Math.min(5, n));
+      updates.max_autopilot_replies_per_thread = Math.max(1, Math.min(10, n));
     }
 
-    if (Object.keys(updates).length === 0) {
+    const policy: Partial<EmailReplyPolicy> = {};
+    if (body.autopilot_answers !== undefined) {
+      if (body.autopilot_answers !== 'everyone' && body.autopilot_answers !== 'careful') return bad('autopilot_answers must be everyone or careful');
+      policy.answer = body.autopilot_answers;
+    }
+    if (body.holding_message !== undefined) {
+      if (typeof body.holding_message !== 'string' || body.holding_message.trim().length > HOLDING_MAX_CHARS) {
+        return bad(`holding_message must be text of ${HOLDING_MAX_CHARS} characters or fewer`);
+      }
+      policy.holdingMessage = body.holding_message.trim();
+    }
+
+    if (Object.keys(updates).length === 0 && Object.keys(policy).length === 0) {
       return bad('No settings to update');
     }
 
@@ -119,12 +139,15 @@ export async function PATCH(request: NextRequest) {
     // owners and admins may switch it on or change how far it goes. The UI
     // sends every field on save, so compare with what is stored and only gate
     // a real change.
-    const current = await getWorkspaceAiSettings(workspace.id);
+    const current = await settingsFor(workspace.id);
+    // these change what goes out by itself, so they are gated like autopilot (the page sends them on every save)
+    if (policy.answer === current.autopilot_answers) delete policy.answer;
+    if (policy.holdingMessage === current.holding_message) delete policy.holdingMessage;
     const enablesAutopilot = updates.auto_reply_mode === 'autopilot' && current.auto_reply_mode !== 'autopilot';
     const changesAutopilotLimit =
       updates.max_autopilot_replies_per_thread !== undefined &&
       updates.max_autopilot_replies_per_thread !== Number(current.max_autopilot_replies_per_thread);
-    if (enablesAutopilot || changesAutopilotLimit) {
+    if (enablesAutopilot || changesAutopilotLimit || Object.keys(policy).length) {
       const guard = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Changing autopilot replies');
       if (!guard.authorized) return guard.response;
     }
@@ -147,8 +170,10 @@ export async function PATCH(request: NextRequest) {
       return safeApiError(upErr, { service: 'ai:settings', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
     }
 
+    if (Object.keys(policy).length) await saveEmailReplyPolicy(workspace.id, policy, user.id);
+
     // Return the normalised view (legacy vendor defaults shown as empty).
-    const settings = updated ? await getWorkspaceAiSettings(workspace.id) : updated;
+    const settings = updated ? await settingsFor(workspace.id) : updated;
     return NextResponse.json({ success: true, settings });
   } catch (error: any) {
     const wsErr = handleWorkspaceError(error);

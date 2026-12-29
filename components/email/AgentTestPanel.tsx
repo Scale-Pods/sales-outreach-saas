@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { TypingDots } from '@/components/platform/typing-dots';
 
 /**
  * Chat with a Reply Agent before customers do. Write as the customer and see what the agent would write
@@ -10,6 +11,7 @@ type Result = {
   outcome: 'send' | 'later' | 'review' | 'none' | 'stop';
   note: string;
   reply: string | null;
+  holding: string | null;
   intent: string | null;
   sources: string[];
   alerts: boolean;
@@ -25,7 +27,10 @@ const HEADLINE: Record<Result['outcome'], string> = {
   stop: 'Stops',
 };
 
-export default function AgentTestPanel({ agentId, settings }: { agentId: string; settings: Record<string, unknown> }) {
+/** A whole conversation a customer might have, one tap each. */
+const SAMPLES = ['Hi', 'Can you share more details?', 'How much does it cost?', 'Can we book a call?', 'Not now, maybe later', 'Thanks!', 'Please stop emailing me'];
+
+export default function AgentTestPanel({ agentId, settings, onTried }: { agentId: string; settings: Record<string, unknown>; onTried?: () => void }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -41,8 +46,8 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
   };
   useEffect(restart, [agentId]);
 
-  const send = async () => {
-    const message = text.trim();
+  const send = async (sample?: string) => {
+    const message = (sample ?? text).trim();
     if (!message || busy) return;
     const at = round.current;
     const next: Line[] = [...lines, { from: 'customer', text: message }];
@@ -61,6 +66,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
       if (round.current !== at) return;
       if (!res.ok || !data.success) throw new Error(data.error || 'The test did not run.');
       setLines([...next, ...(data.reply ? [{ from: 'agent' as const, text: data.reply }] : []), { from: 'note', result: data }]);
+      onTried?.();
     } catch (e: any) {
       if (round.current !== at) return;
       setLines(lines);
@@ -86,7 +92,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
       </div>
 
       <div className="max-h-96 min-h-24 overflow-y-auto space-y-2 border-y border-line py-2.5" aria-live="polite">
-        {!lines.length && <p className="py-6 text-center text-[11px] text-fg-3">Try “How much does it cost?” or “Please stop emailing me”.</p>}
+        {!lines.length && <p className="py-6 text-center text-[11px] text-fg-3">Tap a message below, or write your own. Keep going to see a whole conversation.</p>}
         {lines.map((l, i) =>
           l.from === 'note' ? (
             <div key={i} className="text-[11px] leading-relaxed text-fg-3">
@@ -94,6 +100,7 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
                 <span className="font-semibold text-fg-2">{HEADLINE[l.result.outcome]}.</span> {l.result.note}
                 {l.result.alerts ? ' Your escalation email would be told.' : ''}
               </p>
+              {l.result.holding && <p>Meanwhile they get: “{l.result.holding}”</p>}
               {(l.result.sources.length > 0 || l.result.intent) && (
                 <details>
                   <summary className="cursor-pointer text-brand">Why</summary>
@@ -114,10 +121,23 @@ export default function AgentTestPanel({ agentId, settings }: { agentId: string;
             </p>
           ),
         )}
-        {busy && <p className="text-[11px] text-fg-3">The agent is thinking…</p>}
+        {busy && <TypingDots label="The agent is writing" className="ml-auto bg-brand/10" />}
       </div>
 
       {error && <p className="text-[11px] text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-1.5" aria-label="Sample messages">
+        {SAMPLES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => void send(s)}
+            disabled={busy}
+            className="rounded-full border border-tint/[0.1] px-2.5 py-1 text-[11px] text-fg-2 hover:border-tint/[0.2] disabled:opacity-40"
+          >
+            {s}
+          </button>
+        ))}
+      </div>
       <div className="flex gap-2">
         <textarea
           value={text}

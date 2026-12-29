@@ -12,7 +12,6 @@ import { normalizeRecipientEmail } from './notification-recipients';
 import { createStopAlertsToken } from './notification-tokens';
 import {
   detectPromptInjectionAttempt,
-  isLowInformationReply,
   resolveAgentSignOff,
   resolveLeadGreeting,
   crmStatusesProtectedFrom,
@@ -33,6 +32,7 @@ import {
   detectRfcAutoReply,
   enforceCampaignAutoSuppression,
   evaluateOptOutSuppressionGate,
+  hasExplicitOptOutPhrase,
   isMachineGeneratedInbound,
 } from './reply-suppression';
 import { parseDsnBounceClassification } from './transport-resilience';
@@ -45,6 +45,8 @@ import {
 import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
 import { selectKnowledgeBase } from './kb-retrieval';
+import { HOLDING_MODEL, getEmailReplyPolicy, holdingBody, sendHoldingReply } from './reply-policy';
+import { asksSomething, isClosingAck, isShortAck } from '@/lib/agents/reply-policy';
 import {
   buildWritingSettingsPrompt,
   businessDaySendTime,
@@ -184,9 +186,11 @@ export interface ReplyAgentExecutionResult {
   delivery?: 'send' | 'later' | 'review';
   sendAt?: string | null;
   /** why it waits or why nothing was written */
-  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed';
+  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed' | 'closing_message';
   /** an alert goes (or in a test, would go) to the agent's escalation e-mail */
   wouldAlert?: boolean;
+  /** the "our team has it" email that went (or in a test, would go) while this waits for a person */
+  holding?: string;
   /** knowledge sections the reply was written from */
   sources?: string[];
 }
@@ -686,6 +690,38 @@ export async function readThreadLatestMessageId(
   }
 }
 
+/** Whether a real person is waiting: not a bounce or an automatic mail, and not someone saying no. */
+function isWaitingPerson(input: ReplyAgentInboundInput, triage: InboundTriageResult): boolean {
+  const mail = { fromEmail: input.prospectEmail, subject: input.subject, body: input.inboundBody };
+  if (parseDsnBounceClassification({ from: input.prospectEmail, subject: input.subject, headers: input.headers, bodyText: input.inboundBody }).isBounce) return false;
+  if (isMachineGeneratedInbound({ ...mail, headers: input.headers, isAutoReplyProb: triage.is_auto_reply_prob })) return false;
+  if (triage.crm_intent === 'out_of_office' || detectOooText({ subject: input.subject, body: input.inboundBody })) return false;
+  if (triage.is_unsubscribe_intent || input.isUnsubscribeIntent || hasExplicitOptOutPhrase(input.inboundBody).matched) return false;
+  if (['unsubscribe', 'not_interested', 'wrong_person', 'no_longer_at_company'].includes(triage.crm_intent)) return false;
+  return String(input.campaignLeadStatus || '').toLowerCase() !== 'unsubscribed';
+}
+
+/** How this agent greets this person and signs. */
+async function agentBranding(admin: ReturnType<typeof createAdminClient>, agent: ReplyAgentRecord, input: ReplyAgentInboundInput) {
+  const [{ data: wsBrandRow }, { data: leadBrandRow }, { data: acctBrandRow }] = await Promise.all([
+    admin.from('workspaces').select('name').eq('id', input.workspaceId).maybeSingle(),
+    input.leadId
+      ? admin.from('leads').select('first_name').eq('id', input.leadId).eq('workspace_id', input.workspaceId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    input.preferredAccountId
+      ? admin.from('email_accounts').select('display_name, sender_first_name, sender_last_name').eq('id', input.preferredAccountId).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  const workspaceName = (wsBrandRow as { name?: string | null } | null)?.name || null;
+  const account = acctBrandRow as { display_name?: string | null; sender_first_name?: string | null; sender_last_name?: string | null } | null;
+  const senderDisplayName = account?.display_name || [account?.sender_first_name, account?.sender_last_name].filter(Boolean).join(' ') || null;
+  return {
+    workspaceName,
+    signOff: resolveAgentSignOff({ agentSignature: agent.signature, senderDisplayName, workspaceName }),
+    greeting: resolveLeadGreeting({ firstName: (leadBrandRow as { first_name?: string | null } | null)?.first_name, fullName: input.prospectName }),
+  };
+}
+
 export async function executeReplyAgentForInbound(
   input: ReplyAgentInboundInput
 ): Promise<ReplyAgentExecutionResult> {
@@ -714,6 +750,37 @@ export async function executeReplyAgentForInbound(
     const update = admin.from('messages').update({ ai_triage_status: status, ai_triage_reason: reason });
     await (isUuid ? update.eq('id', inboundMsgKey) : update.eq('workspace_id', input.workspaceId).eq('message_id', inboundMsgKey));
   };
+
+  // Autopilot only: while a real person's message waits for the team, they are told so.
+  const policy = agent.mode === 'autopilot' ? await getEmailReplyPolicy(input.workspaceId) : null;
+  let held = '';
+  const tellThem = async (triage: InboundTriageResult, greeting: string, signOff: string, expected: string | null) => {
+    if (!policy?.holdingMessage) return;
+    // never to a machine, nor to someone who said no or asked to stop
+    if (!isWaitingPerson(input, triage)) return;
+    // the agent's business-days rule covers this email too
+    if (agent.business_days_only && !isBusinessDay(new Date(), await resolveAgentBusinessTimezone(admin, agent, input.campaignId))) return;
+    const text = holdingBody(greeting, policy.holdingMessage, signOff);
+    if (dry) {
+      held = text;
+      return;
+    }
+    const sent = await sendHoldingReply({
+      workspaceId: input.workspaceId,
+      threadKey: input.threadKey,
+      campaignLeadId: input.campaignLeadId,
+      agentId: agent.id,
+      greeting,
+      signOff,
+      message: policy.holdingMessage,
+      expectedLastMessageId: expected,
+      intent: mapTriageIntentToLegacyIntent(triage.crm_intent),
+      confidence: triage.confidence,
+    }).catch(() => false);
+    if (sent) held = text;
+  };
+  const branding = () => agentBranding(admin, agent, input);
+  const withHolding = (result: ReplyAgentExecutionResult): ReplyAgentExecutionResult => (held ? { ...result, holding: held } : result);
 
   // 0. Strict per-message deduplication before spending any AI tokens
   if (inboundMsgKey && !dry) {
@@ -802,13 +869,18 @@ export async function executeReplyAgentForInbound(
         rawMessageId: !isUuidMsg ? inboundMsgKey || null : null,
         threadKey: input.threadKey,
       });
-      return {
+      if (policy?.holdingMessage && input.triage) {
+        const brand = await branding();
+        await tellThem(input.triage, brand.greeting, brand.signOff, threadLatestAtStart);
+        await markMessage('needs_review', 'daily_cap_reached');
+      }
+      return withHolding({
         handled: false,
         agentId: agent.id,
         outcome: 'skipped_daily_cap',
         blockedReason: audienceGate.reason,
         tokensUsed: 0,
-      };
+      });
     }
 
     await markMessage('outside_audience', audienceGate.reason);
@@ -828,7 +900,9 @@ export async function executeReplyAgentForInbound(
     .select('id', { count: 'exact', head: true })
     .eq('workspace_id', input.workspaceId)
     .eq('agent_id', agent.id)
-    .in('status', ['approved', 'edited', 'auto_sent', 'scheduled']);
+    .in('status', ['approved', 'edited', 'auto_sent', 'scheduled'])
+    // a holding email is not one of the agent's replies
+    .neq('model_used', HOLDING_MODEL);
   draftCapQ = input.campaignLeadId
     ? draftCapQ.eq('campaign_lead_id', input.campaignLeadId)
     : draftCapQ.eq('thread_key', input.threadKey);
@@ -875,7 +949,14 @@ export async function executeReplyAgentForInbound(
       reason: `Max auto-replies cap (${agent.max_auto_replies_per_lead}) reached`,
       aiActionSummary: 'Paused auto-replying; human review requested',
     });
-    return {
+    await markMessage('needs_review', 'reply_cap_reached');
+    if (policy?.holdingMessage) {
+      // sorted first: someone saying no is not told that the team will be in touch
+      const sorted = input.triage || (await classifyInboundReply({ workspaceId: input.workspaceId, inboundBody: input.inboundBody, subject: input.subject, prospectEmail: input.prospectEmail, fromEmail: input.prospectEmail }));
+      const brand = await branding();
+      await tellThem(sorted, brand.greeting, brand.signOff, threadLatestAtStart);
+    }
+    return withHolding({
       handled: true,
       agentId: agent.id,
       outcome: 'skipped_cap',
@@ -886,7 +967,7 @@ export async function executeReplyAgentForInbound(
       draftTokens: 0,
       tokensUsed: 0,
       modelUsed: 'cap_guard',
-    };
+    });
   }
 
   // 1a. DSN/bounce guard ($0 tokens, no agent draft/alert)
@@ -949,7 +1030,13 @@ export async function executeReplyAgentForInbound(
       confidence: null,
       summary: `Skipped auto-reply: lead already marked ${priorLeadStatusLower === 'unsubscribed' ? 'unsubscribed' : priorCrmLower}`,
     });
-    return {
+    // they said no before and now write something else: a person answers, and they are told so
+    if (policy?.holdingMessage && priorCrmLower === 'not_interested' && priorLeadStatusLower !== 'unsubscribed' && input.triage) {
+      await markMessage('needs_review', 'wrote_after_saying_no');
+      const brand = await branding();
+      await tellThem(input.triage, brand.greeting, brand.signOff, threadLatestAtStart);
+    }
+    return withHolding({
       handled: true,
       agentId: agent.id,
       outcome: 'skipped_negative',
@@ -960,7 +1047,7 @@ export async function executeReplyAgentForInbound(
       draftTokens: 0,
       tokensUsed: 0,
       modelUsed: 'prior_status_guard',
-    };
+    });
   }
 
   // 1c. Deterministic prompt-injection & abuse guard on NEW prospect text ($0 LLM cost)
@@ -995,7 +1082,13 @@ export async function executeReplyAgentForInbound(
       summary: `Blocked possible_prompt_injection (${injectionCheck.matchedRule}); flagged needs_review`,
     });
 
-    return {
+    if (policy?.holdingMessage) {
+      // their words never reach a model, so there is nothing to sort them by
+      const brand = await branding();
+      await tellThem({ crm_intent: 'lead', confidence: 0, is_auto_reply_prob: 0, is_unsubscribe_intent: false } as InboundTriageResult, brand.greeting, brand.signOff, threadLatestAtStart);
+    }
+
+    return withHolding({
       handled: true,
       agentId: agent.id,
       outcome: 'skipped_negative',
@@ -1007,7 +1100,7 @@ export async function executeReplyAgentForInbound(
       draftTokens: 0,
       tokensUsed: 0,
       modelUsed: 'injection_guard',
-    };
+    });
   }
 
   // STAGE 1: Run calibrated multi-branch classifier first
@@ -1291,7 +1384,7 @@ export async function executeReplyAgentForInbound(
   }
 
   // 3. Load agent's isolated Knowledge Base + thread context + sender/workspace branding
-  const [{ data: kbRows }, { data: threadMsgs }, { data: wsBrandRow }, { data: leadBrandRow }, { data: acctBrandRow }] =
+  const [{ data: kbRows }, { data: threadMsgs }, { workspaceName, signOff, greeting }] =
     await Promise.all([
       admin
         .from('agent_knowledge_files')
@@ -1309,34 +1402,8 @@ export async function executeReplyAgentForInbound(
             // Newest 8 (reversed below); ascending + limit returned the OLDEST messages of long threads.
             .order('created_at', { ascending: false })
             .limit(8),
-      admin.from('workspaces').select('name').eq('id', input.workspaceId).maybeSingle(),
-      input.leadId
-        ? admin.from('leads').select('first_name').eq('id', input.leadId).eq('workspace_id', input.workspaceId).maybeSingle()
-        : Promise.resolve({ data: null }),
-      input.preferredAccountId
-        ? admin.from('email_accounts').select('display_name, sender_first_name, sender_last_name').eq('id', input.preferredAccountId).maybeSingle()
-        : Promise.resolve({ data: null }),
+      branding(),
     ]);
-
-  const workspaceName = (wsBrandRow as { name?: string | null } | null)?.name || null;
-  const senderDisplayName =
-    (acctBrandRow as { display_name?: string | null } | null)?.display_name ||
-    [
-      (acctBrandRow as { sender_first_name?: string | null } | null)?.sender_first_name,
-      (acctBrandRow as { sender_last_name?: string | null } | null)?.sender_last_name,
-    ]
-      .filter(Boolean)
-      .join(' ') ||
-    null;
-  const signOff = resolveAgentSignOff({
-    agentSignature: agent.signature,
-    senderDisplayName,
-    workspaceName,
-  });
-  const greeting = resolveLeadGreeting({
-    firstName: (leadBrandRow as { first_name?: string | null } | null)?.first_name,
-    fullName: input.prospectName,
-  });
 
   // nothing typed: an attachment or a picture on its own. The AI can't read it, so it isn't guessed at
   if (!stripQuotedHistoryAndSignature(input.inboundBody).excerpt.trim()) {
@@ -1359,11 +1426,16 @@ export async function executeReplyAgentForInbound(
       reason: 'They sent something with no text, like an attachment or a picture',
       aiActionSummary: 'Nothing was drafted or sent',
     });
-    return { handled: true, agentId: agent.id, outcome: 'skipped_negative', needsReview: true, escalated, wouldAlert, triage };
+    await tellThem(triage, greeting, signOff, threadLatestAtStart);
+    return withHolding({ handled: true, agentId: agent.id, outcome: 'skipped_negative', needsReview: true, escalated, wouldAlert, triage });
   }
 
-  // 3a. Low-information reply guard ("ok", "?", "thanks", "k", lone emoji)
-  if (isLowInformationReply(input.inboundBody)) {
+  // 3a. Low-information reply guard ("ok", "thanks", "k", lone emoji). "sure" after we asked something is
+  // their answer and "?" means they are waiting: those are written like any other message.
+  const ourLast = (threadMsgs || []).find((m: any) => m.direction === 'outbound') as { body_text?: string | null } | undefined;
+  const ourWords = input.lastOutboundTouch ? cleanMessageForPrompt(input.lastOutboundTouch.replace(/^Subject:.*\n/, ''), 4000) : cleanMessageForPrompt(ourLast?.body_text, 4000);
+  // their own words only: our quoted email under a "thanks" must not make it look like a question
+  if (isClosingAck(cleanMessageForPrompt(input.inboundBody, 600), ourWords)) {
     const lowInfoPolicy = agent.low_info_replies || 'review';
     if (lowInfoPolicy === 'skip') {
       await markMessage('needs_review', 'low_information_reply');
@@ -1397,8 +1469,8 @@ export async function executeReplyAgentForInbound(
       };
     }
 
-    // Default 'review': stage a 1-line clarifying draft WITHOUT calendar link; never auto-send
-    const lowInfoDraftBody = `${greeting}\n\nHappy to help. Would a short intro call be useful?\n\nBest,\n${signOff}`;
+    // Default 'review': stage a 1-line draft WITHOUT calendar link; never auto-send
+    const lowInfoDraftBody = `${greeting}\n\nSounds good. Just reply here if anything else comes up.\n\nBest,\n${signOff}`;
     const savedLowInfoDraft = dry ? null : await insertAiDraftSafe({
       workspace_id: input.workspaceId,
       thread_key: input.threadKey,
@@ -1430,7 +1502,7 @@ export async function executeReplyAgentForInbound(
       classifierModel: triage.classifier_model,
       draftModel: 'low_info_guard',
       confidence: triage.confidence,
-      summary: 'Low-information reply: staged 1-line clarifying draft in review (no calendar link)',
+      summary: 'Closing message: staged a 1-line draft in review, nothing sent',
     });
     return {
       handled: true,
@@ -1439,6 +1511,7 @@ export async function executeReplyAgentForInbound(
       draftId: savedLowInfoDraft?.id,
       draftBody: lowInfoDraftBody,
       delivery: 'review',
+      heldBecause: 'closing_message',
       classifierModel: triage.classifier_model,
       draftModel: 'low_info_guard',
       confidence: triage.confidence,
@@ -1493,7 +1566,8 @@ export async function executeReplyAgentForInbound(
       reason: 'The AI could not write a reply to this message',
       aiActionSummary: 'Nothing was drafted or sent',
     });
-    return { handled: true, agentId: agent.id, outcome: 'error', needsReview: true, escalated, wouldAlert, triage };
+    await tellThem(triage, greeting, signOff, threadLatestAtStart);
+    return withHolding({ handled: true, agentId: agent.id, outcome: 'error', needsReview: true, escalated, wouldAlert, triage });
   };
 
   const apiKey = process.env.OPENAI_API_KEY;
@@ -1572,9 +1646,8 @@ ${promptInbound}
       payload.max_tokens = maxReplyTokens;
     }
 
-    let res: Response;
-    try {
-      res = await emailLlmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
+    const ask = () =>
+      emailLlmFetch({ feature: 'email.reply_agent', workspaceId: input.workspaceId })('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1583,6 +1656,10 @@ ${promptInbound}
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(AI_WAIT_MS),
       });
+    let res: Response;
+    try {
+      // one more try for a model that stumbled
+      res = await ask().then((first) => (first.status >= 500 ? ask() : first), () => ask());
     } catch (e) {
       return couldNotWrite(`OpenAI did not answer: ${(e as Error).message.slice(0, 140)}`, 'ai_draft_failed');
     }
@@ -1627,11 +1704,14 @@ ${promptInbound}
     Number.isFinite(inboundTs) &&
     replyAgeMs(inboundTs, Date.now(), { businessDaysOnly, timeZone: businessTz }) >
       agentMaxAgeHours * 3_600_000;
-  const lowConfidenceDowngrade = agent.mode === 'autopilot' && triage.confidence < 0.8;
+  // "everyone": an unclear message still gets an answer, which asks what they mean
+  const unsureWaits = policy?.answer === 'careful' && triage.confidence < 0.8;
+  const lowConfidenceDowngrade = agent.mode === 'autopilot' && unsureWaits;
   // autopilot never sends over the AI's own "a person should answer", or an answer it could not read
   const personNeeded = needsHumanHandoff || unreadable;
+  const mayBeStopping = hasExplicitOptOutPhrase(input.inboundBody).matched;
   const canAutoSend =
-    agent.mode === 'autopilot' && triage.confidence >= 0.8 && !exceededAgeGate && !personNeeded;
+    agent.mode === 'autopilot' && !unsureWaits && !exceededAgeGate && !personNeeded && !mayBeStopping;
   const delayMins = Math.max(0, Number(agent.reply_delay_minutes || 0));
   // "Business days only": a send that would land on a Saturday or Sunday waits for Monday morning.
   const plannedSend = businessDaySendTime(new Date(Date.now() + delayMins * 60_000), {
@@ -1756,6 +1836,9 @@ ${promptInbound}
     });
   }
 
+  // the reply waits for a person, and the message is fresh: tell them it is with the team
+  if (!canAutoSend && !exceededAgeGate && agent.mode === 'autopilot') await tellThem(triage, greeting, signOff, threadLatestAtStart);
+
   const delivery: 'send' | 'later' | 'review' = shouldScheduleLater
     ? 'later'
     : canAutoSend && !sendFailed
@@ -1775,7 +1858,7 @@ ${promptInbound}
     ? 'too_old'
     : 'send_failed';
 
-  return {
+  return withHolding({
     handled: true,
     agentId: agent.id,
     outcome,
@@ -1796,7 +1879,7 @@ ${promptInbound}
     tokensUsed: combinedTokens,
     modelUsed,
     triage,
-  };
+  });
 }
 
 /**
@@ -1856,15 +1939,21 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
 
     // Safety check 1b: did the prospect write again after this draft was made? The
     // draft answers an older message; the newer one gets its own handling.
-    const { count: newerInboundCount } = await admin
+    const { data: newerInbound } = await admin
       .from('messages')
-      .select('id', { count: 'exact', head: true })
+      .select('body_text')
       .eq('workspace_id', draft.workspace_id)
       .eq('thread_key', draft.thread_key)
       .eq('direction', 'inbound')
-      .gt('received_at', draft.created_at);
+      .gt('received_at', draft.created_at)
+      .limit(10);
 
-    if ((newerInboundCount || 0) > 0) {
+    // a "thanks" doesn't answer what was asked, so the queued reply still goes
+    const movedOn = (newerInbound || []).some((m: any) => {
+      const words = cleanMessageForPrompt(m.body_text, 600);
+      return !isShortAck(words) || asksSomething(words);
+    });
+    if (movedOn) {
       await admin.from('ai_reply_drafts').update({ status: 'pending' }).eq('id', draft.id);
       stats.cancelled++;
       continue;

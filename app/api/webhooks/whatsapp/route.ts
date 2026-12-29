@@ -4,7 +4,7 @@ import { metaConfig, redactSecrets, verifyMetaSignature } from "@/lib/whatsapp/m
 import { connectionByPhoneNumberId } from "@/lib/whatsapp/connections";
 import { parseInboundWhatsAppMessage } from "@/lib/whatsapp/inbound";
 import { markLeadWhatsAppStatus, sendWhatsApp } from "@/lib/whatsapp/send";
-import { maybeAutoReply } from "@/lib/whatsapp/ai-reply";
+import { holdingReply, loadAiSetup, maybeAutoReply } from "@/lib/whatsapp/ai-reply";
 import { expireOpenDrafts, expireRuleDrafts } from "@/lib/whatsapp/ai-drafts";
 import { describeFailure } from "@/lib/whatsapp/failures";
 import { failurePatch, updateEnrolment } from "@/lib/whatsapp/campaigns";
@@ -320,7 +320,8 @@ async function handleInbound(
         const name = profileName || [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || null;
         const written = msg.messageType === "text" || Boolean(msg.quickReplyPayload);
         // a voice note, photo or file: the AI reads only what was typed with it, if anything
-        const attachment = written ? undefined : ATTACHMENTS[msg.messageType];
+        // a kind of message the app doesn't know is still someone writing
+        const attachment = written || msg.messageType === "sticker" ? undefined : (ATTACHMENTS[msg.messageType] ?? "message");
         const words = written ? text : msg.caption;
         defer(async () => {
             // sorted once, by the same model as email replies; the AI, the alert and the analytics page use it
@@ -330,17 +331,28 @@ async function handleInbound(
             await tellCrm({ sort });
             // a tap on a reply button is an answer too, not only typed words
             const ai = written || attachment
-                ? await maybeAutoReply(workspaceId, contact, words, lead?.id ?? null, messageId, sort, { classify, typing: { wamid: msg.wamid, connectionId }, attachment }).catch((e) => {
+                ? await maybeAutoReply(workspaceId, contact, words, lead?.id ?? null, messageId, sort, { classify, typing: { wamid: msg.wamid, connectionId }, attachment }).catch(async (e) => {
                       console.error("[webhooks/whatsapp] AI reply failed:", redactSecrets(e?.message));
                       void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#ai_reply", error: e, metadata: { message_id: messageId } });
-                      return { needsPerson: "unanswered" as const, why: "failed" as const, trigger: null };
+                      const told = await tellThemTheTeamHasIt(workspaceId, contact, lead?.id ?? null, msg.sentAt);
+                      return { needsPerson: "unanswered" as const, why: "failed" as const, trigger: null, told };
                   })
                 : null;
-            await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, why: ai?.why ?? null, trigger: ai?.trigger ?? null, sorted: sort?.sorted ?? null }).catch((e) => {
+            await notifyWhatsAppReply({ workspaceId, messageId, contact, name, text, campaignId, needsPerson: ai?.needsPerson ?? null, why: ai?.why ?? null, trigger: ai?.trigger ?? null, told: ai?.told, sorted: sort?.sorted ?? null }).catch((e) => {
                 console.error("[webhooks/whatsapp] reply alert failed:", redactSecrets(e?.message));
                 void recordWhatsAppError({ workspaceId, source: "worker", route: "/api/webhooks/whatsapp#reply_alert", error: e, metadata: { message_id: messageId } });
             });
         });
+    }
+}
+
+/** The AI broke on their message: they are still told, if the workspace's AI is set up to send by itself. */
+async function tellThemTheTeamHasIt(workspaceId: string, contact: string, leadId: string | null, since: string): Promise<boolean> {
+    try {
+        const setup = await loadAiSetup(workspaceId);
+        return setup.saved ? await holdingReply(workspaceId, contact, leadId, setup.config, since) : false;
+    } catch {
+        return false;
     }
 }
 

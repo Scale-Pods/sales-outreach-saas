@@ -213,7 +213,7 @@ export const ManageReplyAgentActionSchema = z.object({
   skip_ooo: z.boolean().default(true),
   skip_auto_replies: z.boolean().default(true),
   skip_not_interested: z.boolean().default(true),
-  max_auto_replies_per_lead: z.number().int().min(1).max(10).default(2),
+  max_auto_replies_per_lead: z.number().int().min(1).max(10).default(5),
   calendar_link: z.string().nullable().optional(),
   tone_instructions: z.string().nullable().optional(),
   escalation_email: z.string().nullable().optional(),

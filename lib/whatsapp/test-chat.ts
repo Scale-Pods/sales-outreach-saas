@@ -10,6 +10,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { defaultAiConfig, type AiConfig } from "@/lib/saas/channels";
 import { composeReply, followUpTrigger, leadCard, leadCardText, loadAiSetup, planReply, withinHours, type LeadCard } from "./ai-reply";
 import { resolveRuleTemplate, waitWords } from "./rule-actions";
+import { holdingText } from "@/lib/agents/reply-policy";
 import { NO_CREDITS_MESSAGE } from "./ai-limits";
 import { isOptOutText } from "./inbound";
 import { groupOf } from "./reply-groups";
@@ -25,6 +26,8 @@ export type TestResult =
           /** in plain words */
           note: string;
           reply: string | null;
+          /** the "our team will get back to you" message they would get meanwhile */
+          holding: string | null;
           rule: string | null;
           /** which knowledge the reply was written from, and what the AI was told about the lead */
           sources: string[];
@@ -35,10 +38,11 @@ export type TestResult =
       };
 
 const QUIET: Record<string, string> = {
-    low_information: "No reply: a short “ok” or “thanks” needs no answer.",
+    low_information: "No reply: a short “ok” or “thanks” that closes the chat needs no answer.",
     automated_message: "No reply: this reads like an automatic message.",
-    no_trigger: "No rule fits, so nothing is sent and your team is told. Add a “Write anything else” rule to have the AI answer.",
-    action_not_on_whatsapp: "This rule sends nothing on WhatsApp yet, so your team is told and answers.",
+    asked_to_stop: "No reply: this reads like a request to stop, so your team is told.",
+    no_trigger: "No rule covers this and other messages are set not to be answered, so your team is told.",
+    action_not_on_whatsapp: "This rule isn't set up and other messages are set not to be answered, so your team is told.",
 };
 
 /** What a customer can send besides words. A voice note carries none. */
@@ -63,19 +67,21 @@ export async function runTestChat(input: { workspaceId: string; transcript: Test
     const { config } = setup;
     const lead = input.leadId ? await testLead(workspaceId, input.leadId) : { firstName: "", text: leadCardText(null) };
     if (!lead) return { ok: false, error: "That lead isn't in this workspace any more." };
-    const done = (outcome: Extract<TestResult, { ok: true }>["outcome"], note: string, rule: string | null = null) =>
-        ({ ok: true, outcome, note, reply: null, rule, sources: [], lead: lead.text, credits: 0, saved: saved.saved }) as TestResult;
+    // what a real chat would send while the message waits for the team
+    const meanwhile = !config.requireApprovalFirst && withinHours(config) ? holdingText(config.holdingMessage) || null : null;
+    const done = (outcome: Extract<TestResult, { ok: true }>["outcome"], note: string, rule: string | null = null, toTeam = false) =>
+        ({ ok: true, outcome, note, reply: null, holding: toTeam ? meanwhile : null, rule, sources: [], lead: lead.text, credits: 0, saved: saved.saved }) as TestResult;
 
     const attachment = input.attachment ?? null;
-    if (attachment === "voice note") return done("quiet", "No reply: the AI can't hear a voice note, so your team is told and answers.");
+    if (attachment === "voice note") return done("quiet", "The AI can't hear a voice note, so your team is told and answers.", null, true);
     if (isOptOutText(last.text)) return done("opted_out", "They're opted out: they get one confirmation and no more messages.");
     const before = [...transcript.slice(0, -1)].reverse().find((t) => t.from === "business")?.text ?? null;
     const triage = await classifyInboundReply({ workspaceId, inboundBody: last.text, lastOutboundTouch: before }).catch(() => null);
     const sort = triage
         ? { triage, sorted: { group: groupOf({ intent: triage.crm_intent, autoProb: triage.is_auto_reply_prob, text: last.text, seconds: null }), intent: triage.crm_intent, confidence: triage.confidence, urgency: triage.urgency_score, model: triage.classifier_model } }
         : null;
-    const plan = await planReply(config, last.text, { workspaceId, sort });
-    if (plan.kind === "handoff") return done("handoff", "The AI stops here and your team takes over for 7 days.", plan.trigger);
+    const plan = await planReply(config, last.text, { workspaceId, sort, ourLast: before });
+    if (plan.kind === "handoff") return done("handoff", "The AI stops here and your team takes over for 7 days.", plan.trigger, true);
     if (plan.kind === "stop") return done("stop", "The AI stops all messages to this person and your team is told.", plan.trigger);
     if (plan.kind === "quiet") return done("quiet", QUIET[plan.reason], plan.trigger ?? null);
 
@@ -86,13 +92,13 @@ export async function runTestChat(input: { workspaceId: string; transcript: Test
         const wait = Math.max(0, trigger.delayMinutes || 0);
         // "Someone new" has no name here; in a real chat their WhatsApp profile gives one
         const made = trigger.templateName?.trim() ? await resolveRuleTemplate({ workspaceId, contact: null, trigger, leadId: input.leadId, fallbackName: input.leadId ? undefined : "Alex" }) : null;
-        if (made && !made.ok) return done("quiet", `Nothing is sent and your team is told. ${made.problem}`, trigger.name);
+        if (made && !made.ok) return done("quiet", `The template can't be sent and your team is told. ${made.problem}`, trigger.name, true);
         const written = made ? null : await composeReply({ workspaceId, setup, history, trigger: followUpTrigger(trigger), lead, feature: "whatsapp.test_chat", attachment: attachment ?? undefined });
         if (written && !written.ok) return written;
         const reply = made?.ok ? made.preview : written?.ok ? written.text : "";
         const asDraft = !later && (plan.asDraft || Boolean(attachment));
         const over = !later && !asDraft && transcript.filter((t) => t.from === "business").length >= Math.max(0, config.maxAutoReplies || 0);
-        if (over) return done("handoff", "The AI has reached your limit of replies per person per day, so your team takes over.", trigger.name);
+        if (over) return done("handoff", "The AI has reached your limit of replies per person per day, so your team answers until tomorrow.", trigger.name, true);
         const inHours = withinHours(config, new Date(Date.now() + wait * 60_000));
         const outcome = asDraft || (!later && !inHours) ? "approve" : later || wait > 0 ? "later" : "send";
         const note = later
@@ -102,14 +108,14 @@ export async function runTestChat(input: { workspaceId: string; transcript: Test
               : outcome === "later"
                 ? `This template would go after ${waitWords(wait)}, unless they write again first.`
                 : "This template would be sent by itself.";
-        return { ok: true, outcome, note, reply, rule: trigger.name, sources: written?.ok ? written.sources : [], lead: lead.text, credits: written?.ok ? written.credits : 0, saved: saved.saved };
+        return { ok: true, outcome, note, reply, holding: !later && outcome === "approve" && inHours ? meanwhile : null, rule: trigger.name, sources: written?.ok ? written.sources : [], lead: lead.text, credits: written?.ok ? written.credits : 0, saved: saved.saved };
     }
 
     const { trigger } = plan;
     const asDraft = plan.asDraft || Boolean(attachment);
     const earlier = transcript.filter((t) => t.from === "business").length;
     const cap = Math.max(0, config.maxAutoReplies || 0);
-    if (!asDraft && earlier >= cap) return done("handoff", `The AI has replied ${earlier} times, your limit per person per day, so your team takes over.`, trigger.name);
+    if (!asDraft && earlier >= cap) return done("handoff", `The AI has replied ${earlier} times, your limit per person per day, so your team answers until tomorrow.`, trigger.name, true);
 
     const out = await composeReply({ workspaceId, setup, history, trigger, lead, feature: "whatsapp.test_chat", attachment: attachment ?? undefined });
     if (!out.ok) return out;
@@ -129,5 +135,6 @@ export async function runTestChat(input: { workspaceId: string; transcript: Test
                 : config.businessHoursOnly
                   ? "The AI would send this by itself in office hours; outside them it waits for you."
                   : "The AI would send this by itself.";
-    return { ok: true, outcome, note, reply: out.text, rule: trigger.name, sources: out.sources, lead: lead.text, credits: out.credits, saved: saved.saved };
+    const holding = outcome === "approve" && inHours ? meanwhile : null;
+    return { ok: true, outcome, note, reply: out.text, holding, rule: trigger.name, sources: out.sources, lead: lead.text, credits: out.credits, saved: saved.saved };
 }

@@ -1,6 +1,6 @@
 import { createAdminClient } from './supabase/admin';
 import { dispatchWebhookNonBlocking } from './supabase-webhooks';
-import { stripQuotedHistoryAndSignature } from './notification-template';
+import { stripQuotedHistoryAndSignature, withoutQuotedHistory } from './notification-template';
 import { removeListFooterText } from './system-mail';
 import { noteContactEvent } from '@/lib/outreach/contact';
 import { clientStore } from '@/lib/outreach/store';
@@ -192,7 +192,7 @@ export function detectRfcAutoReply(params: {
     if (k === 'x-auto-response-suppress' && v.length > 0) return true;
   }
 
-  const text = `${params.subject || ''}\n${params.body || ''}`.toLowerCase();
+  const text = `${params.subject || ''}\n${withoutQuotedHistory(params.body)}`.toLowerCase();
   return /\b(automatic reply|auto-?reply|automated response|do not reply to this email|this is an automated message)\b/i.test(
     text
   );
@@ -204,7 +204,7 @@ export function detectOooText(params: {
   detectedIntent?: string | null;
 }): boolean {
   if (params.detectedIntent === 'out_of_office') return true;
-  const text = `${params.subject || ''}\n${params.body || ''}`.toLowerCase();
+  const text = `${params.subject || ''}\n${withoutQuotedHistory(params.body)}`.toLowerCase();
   return /\b(out of office|ooo|away from (?:my )?desk|on vacation|on leave|returning on|back in the office|limited access to email)\b/i.test(
     text
   );

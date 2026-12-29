@@ -1,3 +1,5 @@
+import { DEFAULT_HOLDING_MESSAGE } from "@/lib/agents/reply-policy";
+
 export type Channel = "email" | "whatsapp" | "voice";
 
 export const CHANNEL_META: Record<Channel, { label: string; color: string; settingsHref: string }> = {
@@ -103,6 +105,10 @@ export type AiConfig = {
     requireApprovalFirst: boolean;
     blockedTopics: string;
     triggers: ReplyTrigger[];
+    /** WhatsApp: a message no rule covers is answered, drafted for the team, or left alone */
+    otherMessages?: "reply" | "draft" | "silent";
+    /** WhatsApp: what they get while a message is left to the team; "" sends nothing */
+    holdingMessage?: string;
 };
 
 export const AI_PROVIDERS = [
@@ -146,6 +152,8 @@ export function defaultAiConfig(channel: Channel): AiConfig {
         // AI replies wait for a person to approve them until the workspace turns that off.
         requireApprovalFirst: true,
         blockedTopics: "legal advice, discounts above 15%, competitor comparisons",
+        otherMessages: "reply",
+        holdingMessage: DEFAULT_HOLDING_MESSAGE,
         triggers: [
             t("trg_interest", "Positive interest", "interested", "auto_reply", "Thank them, answer any question using the knowledge base, and propose two time slots or share {{booking_link}}."),
             t("trg_meeting", "Meeting request", "meeting", "book_meeting", "Confirm enthusiasm and share {{booking_link}}. Mention the meeting is 20 minutes."),

@@ -57,6 +57,8 @@ export type AgentTestResult = {
   intent: string | null;
   sources: string[];
   alerts: boolean;
+  /** the "our team has it" email they would get while this waits */
+  holding: string | null;
   /** what keeps real replies from using this agent right now */
   warnings: string[];
 };
@@ -68,6 +70,7 @@ const HELD: Record<NonNullable<ReplyAgentExecutionResult['heldBecause']>, string
   too_old: 'The message is older than this agent answers by itself, so the reply waits for you.',
   review_mode: 'Review mode: the reply waits for you to check and send it.',
   send_failed: 'The reply waits for you.',
+  closing_message: 'This only closes the conversation, so nothing is sent by itself. A short draft is left in case you want to add something.',
 };
 
 export async function runAgentTest(workspaceId: string, saved: ReplyAgentRecord & { status?: string }, input: AgentTestInput): Promise<AgentTestResult> {
@@ -99,6 +102,7 @@ export async function runAgentTest(workspaceId: string, saved: ReplyAgentRecord 
     intent: null,
     sources: [],
     alerts: false,
+    holding: null,
     warnings,
     ...extra,
   });
@@ -139,6 +143,7 @@ export async function runAgentTest(workspaceId: string, saved: ReplyAgentRecord 
     intent: triage.crm_intent,
     sources: result.sources ?? [],
     alerts: Boolean(result.wouldAlert),
+    holding: result.holding ?? null,
   };
   if (result.blockedReason === 'outside_audience:domain_excluded') return done('none', 'This sender’s domain is on the agent’s excluded list, so it stays quiet.', extra);
   if (result.blockedReason) return done('none', 'This agent’s audience settings leave this message out.', extra);
