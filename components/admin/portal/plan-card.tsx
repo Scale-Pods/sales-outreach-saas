@@ -59,7 +59,7 @@ export function PlanCard({ workspaceId, onChanged }: { workspaceId: string; onCh
         : [];
 
     return (
-        <Card title="Plan" description="Move this workspace to any plan. It applies at once, to voice and email, and is written to the audit log." icon={Rocket} accent={ACCENT}>
+        <Card info="The plan in force, where it comes from, and how much of each limit is used. A plan set here charges nothing." title="Plan" description="Move this workspace to any plan. It applies at once, to voice and email, and is written to the audit log." icon={Rocket} accent={ACCENT}>
             {error ? (
                 <p className="text-[13px] text-danger">{error}</p>
             ) : !p ? (
@@ -94,11 +94,11 @@ export function PlanCard({ workspaceId, onChanged }: { workspaceId: string; onCh
                         <Input value={note} maxLength={300} placeholder="e.g. Pilot customer, agreed on call" onChange={(e) => setNote(e.target.value)} />
                     </Field>
                     <div className="flex flex-wrap gap-2">
-                        <Button variant="primary" icon={Rocket} disabled={!tier} loading={busy === "set"} onClick={() => tier && save(tier)}>
+                        <Button variant="primary" icon={Rocket} disabled={!tier} loading={busy === "set"} title="Gives them this plan now, for the length chosen. No money is taken." onClick={() => tier && save(tier)}>
                             Apply plan
                         </Button>
                         {p.source === "developer" && (
-                            <Button variant="ghost" loading={busy === "clear"} onClick={() => save(null)}>
+                            <Button variant="ghost" loading={busy === "clear"} title="Ends the plan set here. Their subscription, or Free, applies again." onClick={() => save(null)}>
                                 Remove and use their own billing
                             </Button>
                         )}

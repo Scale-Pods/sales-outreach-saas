@@ -123,12 +123,12 @@ export function Insights() {
             ) : (
                 <>
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                        <StatCard label="Visitors" value={t.visitors} icon={Eye} hint={`${t.newVisitors} new in this period`} />
-                        <StatCard label="Signed-in users" value={t.users} icon={Users} hint={`${t.sessions} visits, ${t.anonymousSessions} anonymous`} />
-                        <StatCard label="Page views" value={t.pageviews} icon={FileText} hint={`${share(t.bounced, t.sessions)} of visits saw one page`} />
-                        <StatCard label="Clicks" value={t.clicks} icon={MousePointerClick} hint={`${t.deadClicks} on nothing, ${t.rageClicks} repeated`} />
-                        <StatCard label="Time per visit" value={duration(t.avgSessionMs)} icon={Clock} hint="Average, page visible" />
-                        <StatCard label="Accepted all" value={share(r.consent.all, r.consent.all + r.consent.necessary)} icon={Cookie} hint={`${r.consent.all} all, ${r.consent.necessary} necessary only`} />
+                        <StatCard info="Different browsers that came in this period." label="Visitors" value={t.visitors} icon={Eye} hint={`${t.newVisitors} new in this period`} />
+                        <StatCard info="People who were signed in and chose Accept all." label="Signed-in users" value={t.users} icon={Users} hint={`${t.sessions} visits, ${t.anonymousSessions} anonymous`} />
+                        <StatCard info="Pages opened, counting repeats." label="Page views" value={t.pageviews} icon={FileText} hint={`${share(t.bounced, t.sessions)} of visits saw one page`} />
+                        <StatCard info="Clicks recorded. On nothing means nothing happened; repeated means clicked again and again, often a sign of frustration." label="Clicks" value={t.clicks} icon={MousePointerClick} hint={`${t.deadClicks} on nothing, ${t.rageClicks} repeated`} />
+                        <StatCard info="How long a visit lasted on average, counting only time the page was on screen." label="Time per visit" value={duration(t.avgSessionMs)} icon={Clock} hint="Average, page visible" />
+                        <StatCard info="Share of cookie choices that allowed named analytics." label="Accepted all" value={share(r.consent.all, r.consent.all + r.consent.necessary)} icon={Cookie} hint={`${r.consent.all} all, ${r.consent.necessary} necessary only`} />
                     </div>
                     <Tabs
                         value={tab}
@@ -155,14 +155,20 @@ export function Insights() {
                         </div>
                     )}
                     {tab === "pages" && (
-                        <Table head={["Page", "Views", "Visitors", "Clicks", "Repeated clicks", "Time on page", "Scrolled"]} min={860} pageSize={20} empty="No page views yet.">
+                        <Table info={{
+                            Views: "Times the page was opened.",
+                            Visitors: "Different browsers that opened it.",
+                            "Repeated clicks": "Bursts of clicks on the same spot.",
+                            "Time on page": "Average time the page was on screen.",
+                            Scrolled: "How far down people got, on average.",
+                        }} head={["Page", "Views", "Visitors", "Clicks", "Repeated clicks", "Time on page", "Scrolled"]} min={860} pageSize={20} empty="No page views yet.">
                             {r.pages.map((p) => (
                                 <Row key={p.path} cells={[<span key="p" className="text-fg">{p.path}</span>, p.views, p.visitors, p.clicks, p.rage, duration(p.avgMs), `${p.scroll}%`]} />
                             ))}
                         </Table>
                     )}
                     {tab === "clicks" && (
-                        <Table head={["What was clicked", "Page", "Clicks", "Visitors", ""]} min={760} pageSize={20} empty="No clicks yet.">
+                        <Table info={{ "What was clicked": "The button, link or area, named by its text." }} head={["What was clicked", "Page", "Clicks", "Visitors", ""]} min={760} pageSize={20} empty="No clicks yet.">
                             {r.clicks.map((c) => (
                                 <Row key={c.path + c.element} cells={[<span key="e" className="text-fg">{c.element}</span>, c.path, c.clicks, c.visitors, c.interactive ? "" : "Does nothing when clicked"]} />
                             ))}
@@ -170,7 +176,7 @@ export function Insights() {
                     )}
                     {tab === "flows" && (
                         <div className="space-y-4">
-                            <Section title="Which page people go to next">
+                            <Section info="Moves from one page straight to another, most common first." title="Which page people go to next">
                                 <Table head={["From", "To", "Times"]} min={560} pageSize={20} empty="No movement between pages yet.">
                                     {r.flows.map((f) => (
                                         <Row key={f.from + f.to} cells={[f.from, f.to, f.times]} />
@@ -188,7 +194,7 @@ export function Insights() {
                         (person ? (
                             <PersonActivity person={person} query={query} onBack={() => setPerson(null)} />
                         ) : (
-                            <Table head={["Who", "Workspace", "Visits", "Pages", "Clicks", "Time", "Last seen"]} min={860} pageSize={20} empty="Nobody yet.">
+                            <Table info={{ Who: "Signed-in people by e-mail. Others show as anonymous. Click a row to see what they did.", Visits: "Separate sessions on the site.", Time: "Total time with a page on screen." }} head={["Who", "Workspace", "Visits", "Pages", "Clicks", "Time", "Last seen"]} min={860} pageSize={20} empty="Nobody yet.">
                                 {r.people.map((p) => (
                                     <Row
                                         key={p.userId ?? p.visitorId}

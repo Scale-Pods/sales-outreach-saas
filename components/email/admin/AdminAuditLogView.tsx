@@ -6,6 +6,7 @@ import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, ChevronRight, ClipboardList, Loader2, Search, Undo2 } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import { AdminStepUpModal } from './AdminStepUpModal';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 
@@ -230,10 +231,10 @@ export function AdminAuditLogView() {
               <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                 <th className="py-2.5 px-3">Timestamp</th>
                 <th className="py-2.5 px-3">Admin</th>
-                <th className="py-2.5 px-3">Action</th>
+                <th className="py-2.5 px-3">Action<InfoDot label="Action">The fix or lookup that was run from this portal.</InfoDot></th>
                 <th className="py-2.5 px-3">Target Workspace</th>
-                <th className="py-2.5 px-3">Ticket / Reason</th>
-                <th className="py-2.5 px-3 text-right">State</th>
+                <th className="py-2.5 px-3">Ticket / Reason<InfoDot label="Ticket / Reason">Why it was done, if it was noted.</InfoDot></th>
+                <th className="py-2.5 px-3 text-right">State<InfoDot label="State">Undo puts the old values back, if nothing has changed them since. JSON shows before and after.</InfoDot></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-tint/[0.06]">

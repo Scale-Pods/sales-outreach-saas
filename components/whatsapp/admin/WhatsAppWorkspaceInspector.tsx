@@ -21,6 +21,7 @@ import {
   Stethoscope,
   Users,
 } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import { PagedItems } from '@/components/ui/pager';
 import { enterWorkspace } from '@/components/admin/portal/kit';
 import { AdminDiagnosePanel } from '@/components/email/admin/AdminDiagnosePanel';
@@ -48,6 +49,16 @@ const CARD = 'bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-
 const OK = 'bg-success/10 text-success border-success/20';
 const WARN = 'bg-warning/10 text-warning border-warning/20';
 
+/** What a column means, shown on hover over its "i". */
+const COLUMN_HELP: Record<string, string> = {
+  'Timezone & Window': 'The hours, in the campaign\'s timezone, when it is allowed to send.',
+  'Pause Reason': 'Why the app or a person stopped the campaign.',
+  Direction: 'Outbound was sent by the business, inbound came from the customer.',
+  'Meta reason': 'Why Meta rejected the template, if it did.',
+  'Last synced': 'When its status was last read from Meta.',
+  Category: 'Meta\'s type for the template: marketing, utility or authentication. It sets the price Meta charges.',
+};
+
 function Table({ head, rows, empty }: { head: string[]; rows: React.ReactNode[]; empty: string }) {
   return (
     <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
@@ -55,7 +66,10 @@ function Table({ head, rows, empty }: { head: string[]; rows: React.ReactNode[];
         <thead>
           <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
             {head.map((h) => (
-              <th key={h} className="py-2 px-3 whitespace-nowrap">{h}</th>
+              <th key={h} className="py-2 px-3 whitespace-nowrap">
+                {h}
+                {COLUMN_HELP[h] && <InfoDot label={h}>{COLUMN_HELP[h]}</InfoDot>}
+              </th>
             ))}
           </tr>
         </thead>
@@ -192,15 +206,15 @@ export function WhatsAppWorkspaceInspector({ workspaceId }: { workspaceId: strin
   const ws = data.workspace;
   const openErrors = data.error_events.filter((ev) => !isResolvedError(ev as any)).length;
   const campaignName = new Map(data.campaigns.map((c) => [c.id, c.name]));
-  const tabs: Array<{ id: Tab; label: string; icon: React.ComponentType<any> }> = [
-    { id: 'diagnose', label: 'Diagnose', icon: Stethoscope },
-    { id: 'trace', label: 'Trace a lead', icon: Route },
-    { id: 'errors', label: `Errors & Bugs (${openErrors})`, icon: AlertOctagon },
-    { id: 'dispatch', label: 'Campaigns & Queue', icon: Send },
-    { id: 'numbers', label: 'Numbers', icon: Phone },
-    { id: 'templates', label: 'Templates', icon: FileText },
-    { id: 'history', label: 'Fix History', icon: History },
-    { id: 'leads', label: 'Leads (PII Masked)', icon: Users },
+  const tabs: Array<{ id: Tab; label: string; icon: React.ComponentType<any>; title: string }> = [
+    { id: 'diagnose', title: "Checks what is broken, with safe fixes and a message for the customer", label: 'Diagnose', icon: Stethoscope },
+    { id: 'trace', title: "Why one lead's message did or did not go out", label: 'Trace a lead', icon: Route },
+    { id: 'errors', title: "Errors the app recorded in this account", label: `Errors & Bugs (${openErrors})`, icon: AlertOctagon },
+    { id: 'dispatch', title: "Campaigns and recent messages", label: 'Campaigns & Queue', icon: Send },
+    { id: 'numbers', title: "Their WhatsApp numbers and any errors on them", label: 'Numbers', icon: Phone },
+    { id: 'templates', title: "Message templates and what Meta decided about each", label: 'Templates', icon: FileText },
+    { id: 'history', title: "What support has done on this account", label: 'Fix History', icon: History },
+    { id: 'leads', title: "Leads with a phone number, personal details hidden until you reveal them", label: 'Leads (PII Masked)', icon: Users },
   ];
 
   return (
@@ -248,6 +262,7 @@ export function WhatsAppWorkspaceInspector({ workspaceId }: { workspaceId: strin
               value={ticket}
               onChange={(e) => setTicket(e.target.value)}
               placeholder="Ticket ID (optional)"
+              title="Saved with each change you make here, so it can be traced to a ticket"
               className="w-36 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-fg placeholder:text-fg-3 outline-none"
             />
             <button type="button" onClick={load} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs text-fg">
@@ -270,6 +285,7 @@ export function WhatsAppWorkspaceInspector({ workspaceId }: { workspaceId: strin
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
+            title={t.title}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
               tab === t.id ? 'bg-brand-solid text-white' : 'text-fg-3 hover:text-fg hover:bg-surface-2'
             }`}
@@ -308,6 +324,7 @@ export function WhatsAppWorkspaceInspector({ workspaceId }: { workspaceId: strin
                         type="button"
                         disabled={busy !== null}
                         onClick={() => fix('campaign.pause', c.id, `Pause campaign ${c.name}`)}
+                        title="Stops this campaign sending until it is resumed"
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-warning/10 hover:bg-warning/20 border border-warning/20 text-[11px] text-warning disabled:opacity-50"
                       >
                         {busy === `campaign.pause:${c.id}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Pause className="w-3 h-3" />}
@@ -320,7 +337,10 @@ export function WhatsAppWorkspaceInspector({ workspaceId }: { workspaceId: strin
             />
           </div>
           <div className={CARD}>
-            <h2 className="text-xs font-semibold text-fg">Recent Messages ({data.messages.length})</h2>
+            <h2 className="text-xs font-semibold text-fg">
+              Recent Messages ({data.messages.length})
+              <InfoDot label="Recent messages">The latest messages sent and received, with why any of them failed.</InfoDot>
+            </h2>
             <Table
               head={['Time', 'Direction', 'Type', 'Status', 'Campaign', 'Error']}
               empty="No messages recorded yet."
@@ -341,7 +361,10 @@ export function WhatsAppWorkspaceInspector({ workspaceId }: { workspaceId: strin
 
       {tab === 'numbers' && (
         <div className={CARD}>
-          <h2 className="text-xs font-semibold text-fg">WhatsApp Numbers ({data.numbers.length})</h2>
+          <h2 className="text-xs font-semibold text-fg">
+            WhatsApp Numbers ({data.numbers.length})
+            <InfoDot label="Numbers">Quality is Meta's score from blocks and reports. Limit is how many people the business may message first in 24 hours. No payment method means Meta will not deliver paid messages.</InfoDot>
+          </h2>
           {data.numbers.length === 0 ? (
             <div className="py-6 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">No WhatsApp number connected.</div>
           ) : (
@@ -366,6 +389,7 @@ export function WhatsAppWorkspaceInspector({ workspaceId }: { workspaceId: strin
                         type="button"
                         disabled={busy !== null}
                         onClick={() => fix('number.clear_error', n.id, `Clear error on ${n.display_phone_number || 'number'}`)}
+                        title="Removes the saved error message. It does not fix the cause."
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand/10 hover:bg-brand/20 border border-brand/30 text-brand disabled:opacity-50"
                       >
                         Clear the error

@@ -6,6 +6,7 @@ import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, LifeBuoy, Loader2, Search } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 
 interface AdminTicketRow {
@@ -157,13 +158,13 @@ export function AdminTicketsView() {
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
-                <th className="py-2.5 px-3">Ticket</th>
+                <th className="py-2.5 px-3">Ticket<InfoDot label="Ticket">Number, subject and id. A coloured mark shows problems the app found when it was raised.</InfoDot></th>
                 <th className="py-2.5 px-3">Workspace / Customer</th>
                 <th className="py-2.5 px-3">Category</th>
                 <th className="py-2.5 px-3">Priority</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3">Updated</th>
-                <th className="py-2.5 px-3 text-right">Workbench</th>
+                <th className="py-2.5 px-3 text-right">Workbench<InfoDot label="Workbench">Chat with the customer beside their account's checks and fixes.</InfoDot></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-tint/[0.06]">

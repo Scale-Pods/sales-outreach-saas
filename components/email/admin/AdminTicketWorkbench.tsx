@@ -267,6 +267,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
               </div>
               <select
                 value={ticket.status}
+                title="open: new. in_progress: someone is on it. waiting_customer: waiting for their answer. resolved: done."
                 disabled={updatingStatus}
                 onChange={(e) => handleStatusChange(e.target.value)}
                 className="min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2 py-1 text-[11px] font-mono text-fg outline-none shrink-0"
@@ -291,7 +292,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
             {ticket.auto_context && Object.keys(ticket.auto_context).length > 0 && (
               <details className="text-[11px]">
                 <summary className="cursor-pointer text-fg-3 hover:text-fg">
-                  Captured Auto Context
+                  <span title="The page they were on and their setup when they raised the ticket">Captured Auto Context</span>
                 </summary>
                 <pre className="mt-1.5 p-2 rounded bg-canvas border border-tint/[0.08] font-mono text-[10px] text-fg-2 overflow-x-auto">
                   {JSON.stringify(ticket.auto_context, null, 2)}
@@ -407,6 +408,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
+                title="Attach an image or video (up to 25 MB)"
                 className="p-2 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg-2 hover:text-fg shrink-0"
               >
                 {uploading ? (
@@ -432,7 +434,7 @@ export function AdminTicketWorkbench({ ticketId }: { ticketId: string }) {
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-fg-3">
-              <span>After sending, set status to:</span>
+              <span title="The status the ticket gets when your reply is sent">After sending, set status to:</span>
               <select
                 value={nextStatus}
                 onChange={(e) => setNextStatus(e.target.value as any)}

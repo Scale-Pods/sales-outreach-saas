@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Minus, Plus, RefreshCw } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 
 const FEATURE_LABELS: Record<string, string> = {
   'email.reply_agent': 'AI reply agent',
@@ -131,13 +132,15 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 tabular-nums">
         <Stat
           label="Credits left"
+          info="What this client can still spend this month. 1 credit is worth $0.01."
           value={pool ? num(pool.available) : '—'}
           sub={pool ? `of ${num(pool.monthly_allowance)} a month` : 'No credit row yet'}
         />
-        <Stat label="Used this month" value={num(month.credits_used)} sub={`worth ${usd(month.credits_value_usd)}`} />
-        <Stat label="Our model cost" value={usd(month.platform_cost_usd)} sub={`own keys: ${usd(month.own_key_cost_usd)}`} />
+        <Stat info="Credits spent since the 1st of the month. 'Worth' is those credits at $0.01 each." label="Used this month" value={num(month.credits_used)} sub={`worth ${usd(month.credits_value_usd)}`} />
+        <Stat info="What AI providers charge ScalePods for this client's AI calls this month, at list prices. 'Own keys' is spend on the client's own AI keys, which they pay." label="Our model cost" value={usd(month.platform_cost_usd)} sub={`own keys: ${usd(month.own_key_cost_usd)}`} />
         <Stat
           label="Margin"
+          info="Worth of the credits used, minus our AI model cost. It does not take off lead data fees (Forager, Prospeo and others) or e-mail check fees, so the real margin is lower. Credits come with their plan, so this is not money received. Markup is how many times the provider's price we charge in credits."
           value={usd(margin)}
           sub={`markup ${data.markup}x`}
           tone={margin < 0 ? 'text-danger' : 'text-success'}
@@ -152,7 +155,10 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
       )}
 
       <div className="p-3 rounded-xl bg-canvas border border-line space-y-2">
-        <div className="text-xs font-medium text-fg-2">Add or remove credits</div>
+        <div className="text-xs font-medium text-fg-2">
+          Add or remove credits
+          <InfoDot label="Add or remove credits">Changes their balance at once, without any payment. Use it for goodwill or to correct a mistake.</InfoDot>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="number"
@@ -199,6 +205,11 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
 
       <Table
         title="Credits by feature"
+        info={{
+          Credits: 'Credits this feature took from their balance this month.',
+          Charges: 'How many separate times credits were taken.',
+          'Provider cost': 'What a provider charged ScalePods, where it was recorded. Lead data fees are not recorded yet.',
+        }}
         head={['Feature', 'Credits', 'Charges', 'Provider cost']}
         rows={month.by_feature.map((f) => [label(f.feature), num(f.credits), String(f.calls), f.provider_usd ? usd(f.provider_usd) : '—'])}
         empty="No credits used this month."
@@ -206,6 +217,12 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
 
       <Table
         title="Model calls"
+        info={{
+          Model: 'The AI model used. "Own key" means the client\'s own key paid.',
+          Calls: 'Requests sent to the model.',
+          'Tokens in / out': 'Text sent to the model and written back, in tokens (about three quarters of a word each).',
+          Cost: 'Worked out from the provider\'s list price.',
+        }}
         head={['Model', 'Calls', 'Tokens in / out', 'Cost']}
         rows={month.by_model.map((m) => [m.model, String(m.calls), `${num(m.input)} / ${num(m.output)}`, usd(m.usd)])}
         empty="No model calls this month."
@@ -213,6 +230,7 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
 
       <Table
         title="Latest credit movements"
+        info={{ Credits: 'Minus was spent, plus was added. Shows the newest 25.' }}
         head={['When', 'What', 'Credits']}
         rows={data.recent.map((r) => [
           new Date(r.at).toLocaleString('en-IN', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }),
@@ -227,17 +245,20 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+function Stat({ label, value, sub, tone, info }: { label: string; value: string; sub?: string; tone?: string; info: string }) {
   return (
     <div className="p-2.5 rounded-xl bg-canvas border border-line">
-      <span className="text-[10px] text-fg-3 block">{label}</span>
+      <span className="text-[10px] text-fg-3 block">
+        {label}
+        <InfoDot label={label}>{info}</InfoDot>
+      </span>
       <span className={`text-sm font-semibold font-mono ${tone || 'text-fg'}`}>{value}</span>
       {sub && <span className="text-[10px] text-fg-3 block">{sub}</span>}
     </div>
   );
 }
 
-function Table({ title, head, rows, empty }: { title: string; head: string[]; rows: string[][]; empty: string }) {
+function Table({ title, head, rows, empty, info }: { title: string; head: string[]; rows: string[][]; empty: string; info?: Record<string, string> }) {
   return (
     <div className="space-y-1.5 min-w-0">
       <div className="text-xs font-medium text-fg-2">{title}</div>
@@ -249,7 +270,10 @@ function Table({ title, head, rows, empty }: { title: string; head: string[]; ro
             <thead>
               <tr className="text-fg-3 text-left">
                 {head.map((h) => (
-                  <th key={h} className="font-medium py-1 pr-3">{h}</th>
+                  <th key={h} className="font-medium py-1 pr-3">
+                    {h}
+                    {info?.[h] && <InfoDot label={h}>{info[h]}</InfoDot>}
+                  </th>
                 ))}
               </tr>
             </thead>

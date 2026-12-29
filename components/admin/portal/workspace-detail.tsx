@@ -106,7 +106,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                 <Button variant="ghost" icon={ArrowLeft} onClick={() => router.push("/admin/workspaces")}>All workspaces</Button>
                 <div className="flex flex-wrap gap-2">
                     <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={reload}>Refresh</Button>
-                    <Button variant="primary" icon={LogIn} onClick={() => enterWorkspace(ws)}>Enter workspace</Button>
+                    <Button variant="primary" icon={LogIn} title="Open the app as this client. What you change applies to them and is logged." onClick={() => enterWorkspace(ws)}>Enter workspace</Button>
                 </div>
             </div>
             <PageHeader
@@ -135,11 +135,11 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
             {tab === "overview" && (
                 <div className="space-y-5">
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                        <StatCard label="Voice agents" value={d.agents.length} icon={Bot} accent="#8B5CF6" hint={`${d.agents.filter((a: any) => a.status === "live").length} live`} />
-                        <StatCard label="Campaigns" value={d.campaigns.length} icon={Megaphone} accent="rgb(var(--violet))" hint={`${em.campaigns} with e-mail steps`} />
-                        <StatCard label="Failed calls" value={failed} icon={Phone} accent="#EF4444" hint="In the latest 40 attempts" />
-                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#3B82F6" hint={`${em.sent7} sent · ${em.replies7} replies in 7 days`} />
-                        <StatCard label="Open tickets" value={openTickets} icon={LifeBuoy} accent="#F59E0B" hint={`${(d.tickets ?? []).length} in total`} />
+                        <StatCard label="Voice agents" value={d.agents.length} icon={Bot} accent="#8B5CF6" hint={`${d.agents.filter((a: any) => a.status === "live").length} live`} info="Voice agents this client has set up. Live ones are deployed and can take calls." />
+                        <StatCard label="Campaigns" value={d.campaigns.length} icon={Megaphone} accent="rgb(var(--violet))" hint={`${em.campaigns} with e-mail steps`} info="Campaigns of every channel, and how many of them send e-mail." />
+                        <StatCard label="Failed calls" value={failed} icon={Phone} accent="#EF4444" hint="In the latest 40 attempts" info="Recent voice calls that could not be placed or ended in an error." />
+                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#3B82F6" hint={`${em.sent7} sent · ${em.replies7} replies in 7 days`} info="Mailboxes they have added for e-mail outreach." />
+                        <StatCard label="Open tickets" value={openTickets} icon={LifeBuoy} accent="#F59E0B" hint={`${(d.tickets ?? []).length} in total`} info="Their support tickets not marked resolved yet." />
                     </div>
                     <Card title="Enter this workspace" description="Opens the customer app as this client, on the page you pick. Everything you change applies to them, and it is written to the audit log." icon={LogIn} accent={ACCENT}>
                         <div className="flex flex-wrap gap-2">
@@ -172,7 +172,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                 </div>
                             )}
                         </Card>
-                        <Card title="Workspace" icon={Settings} accent={ACCENT}>
+                        <Card title="Workspace" info="The account's name and ids. Renaming changes the name they see." icon={Settings} accent={ACCENT}>
                             <div className="space-y-2">
                                 {rename === null ? (
                                     <div className="flex items-center justify-between gap-2">
@@ -368,21 +368,27 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
             {tab === "email" && (
                 <div className="space-y-5">
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#3B82F6" hint={`${em.inboxes.filter((i: any) => i.connection_status === "needs_reconnect" || i.status === "error").length} need attention`} />
-                        <StatCard label="E-mail campaigns" value={em.campaigns} icon={Megaphone} accent="rgb(var(--brand))" />
-                        <StatCard label="Sent (7 days)" value={em.sent7} icon={Mail} accent="#3B82F6" />
-                        <StatCard label="Replies (7 days)" value={em.replies7} icon={Mail} accent="#10B981" hint={`${em.unread} unread`} />
-                        <StatCard label="Bounced (7 days)" value={em.bounced7} icon={Mail} accent="#EF4444" />
+                        <StatCard label="Inboxes" value={em.inboxes.length} icon={Inbox} accent="#3B82F6" hint={`${em.inboxes.filter((i: any) => i.connection_status === "needs_reconnect" || i.status === "error").length} need attention`} info="Mailboxes added. Need attention means the sign-in has expired or the mailbox returned an error." />
+                        <StatCard label="E-mail campaigns" info="Campaigns that send e-mail, whatever their status." value={em.campaigns} icon={Megaphone} accent="rgb(var(--brand))" />
+                        <StatCard label="Sent (7 days)" info="E-mails sent from their mailboxes in the last 7 days." value={em.sent7} icon={Mail} accent="#3B82F6" />
+                        <StatCard label="Replies (7 days)" info="Messages received in the last 7 days. Unread counts those not opened yet." value={em.replies7} icon={Mail} accent="#10B981" hint={`${em.unread} unread`} />
+                        <StatCard label="Bounced (7 days)" info="E-mails the other side's mail server rejected in the last 7 days. A high number hurts delivery." value={em.bounced7} icon={Mail} accent="#EF4444" />
                     </div>
                     <Callout tone="blue" title="E-mail fixes">
                         Re-queue stuck sends, test an inbox, inspect and pause campaigns, reveal lead data and override billing in the e-mail inspector. It asks for your 2FA code (stronger protection because it can read client mail data).
                     </Callout>
                     <div className="flex flex-wrap gap-2">
-                        <Button variant="primary" icon={ExternalLink} onClick={() => router.push(`/admin/email/workspaces/${w.id}`)}>Open the e-mail inspector</Button>
-                        <Button variant="secondary" icon={Activity} onClick={() => router.push("/admin/email")}>E-mail operations</Button>
+                        <Button variant="primary" icon={ExternalLink} title="Diagnose, campaigns, mailboxes, billing, credits and leads for this client" onClick={() => router.push(`/admin/email/workspaces/${w.id}`)}>Open the e-mail inspector</Button>
+                        <Button variant="secondary" icon={Activity} title="Health of e-mail across all clients" onClick={() => router.push("/admin/email")}>E-mail operations</Button>
                     </div>
                     <Section title={`Inboxes (${em.inboxes.length})`}>
-                        <Table head={["Inbox", "Provider", "Connection", "Active", "Sent today", "Error", "Updated"]} empty="No inboxes connected.">
+                        <Table info={{
+                            Provider: "How the mailbox is connected: Google, Microsoft or its own mail server settings.",
+                            Connection: "Whether the app can still sign in to it.",
+                            Active: "Whether campaigns may send from it.",
+                            "Sent today": "E-mails sent today, out of its daily limit.",
+                            Error: "The last error the mailbox returned.",
+                        }} head={["Inbox", "Provider", "Connection", "Active", "Sent today", "Error", "Updated"]} empty="No inboxes connected.">
                             {em.inboxes.map((i: any) => (
                                 <Row key={i.id} cells={[<span key="n" className="text-fg">{i.email}<br /><span className="text-[11px]" style={{ color: "var(--text-3)" }}>{i.display_name ?? ""}</span></span>, i.provider.replace(/_/g, " "), <St key="c" s={i.connection_status ?? i.status} />, i.is_active ? "yes" : "no", `${i.emails_sent_today ?? 0} / ${i.daily_send_limit ?? "—"}`, <Err key="e" v={i.last_error} />, fmtDate(i.updated_at, true)]} />
                             ))}
@@ -395,7 +401,10 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
 
             {tab === "members" && (
                 <Section title={`Members (${d.members.length})`}>
-                    <Table head={["Login", "Role", "Voice guide", "Joined", ""]}>
+                    <Table info={{
+                        Role: "Owner and admin can change connections and settings. Members cannot.",
+                        "Voice guide": "How far they got in the voice setup guide.",
+                    }} head={["Login", "Role", "Voice guide", "Joined", ""]}>
                         {d.members.map((m: any) => (
                             <Row
                                 key={m.user_id}
@@ -404,7 +413,7 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
                                     m.role,
                                     m.guide ? `${m.guide.status ?? "—"}${m.guide.stepId ? ` · ${m.guide.stepId}` : ""}` : "—",
                                     fmtDate(m.created_at),
-                                    <LinkBtn key="x" onClick={() => act(`g-${m.user_id}`, { action: "reset_guide", userId: m.user_id })}>Restart voice guide</LinkBtn>,
+                                    <LinkBtn key="x" title="Shows them the voice setup guide again from the start" onClick={() => act(`g-${m.user_id}`, { action: "reset_guide", userId: m.user_id })}>Restart voice guide</LinkBtn>,
                                 ]}
                             />
                         ))}
@@ -414,7 +423,10 @@ export function WorkspaceDetail({ id, initialTab }: { id: string; initialTab?: s
 
             {tab === "activity" && (
                 <Section title="Audit log (latest 60)">
-                    <Table head={["When", "Who", "Action", "Resource"]} empty="Nothing logged yet.">
+                    <Table info={{
+                        Action: "What was done, as the app names it. Names starting admin. are developer actions.",
+                        Resource: "The kind of thing that was changed, and its id.",
+                    }} head={["When", "Who", "Action", "Resource"]} empty="Nothing logged yet.">
                         {(d.audit ?? []).map((a: any) => (
                             <Row key={a.id} cells={[fmtDate(a.created_at, true), a.actor_email ?? "—", <Badge key="a" tone={String(a.action).startsWith("admin.") ? "violet" : "slate"}>{a.action}</Badge>, <span key="r">{a.resource_type ?? ""} <Mono v={a.resource_id} /></span>]} />
                         ))}

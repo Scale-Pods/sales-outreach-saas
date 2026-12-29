@@ -36,15 +36,19 @@ export default function UsersPage() {
             <PageHeader icon={Users} accent={ACCENT} eyebrow="Developer portal" title="Logins" description="Everyone who can sign in, with their workspaces and last sign-in." actions={
                 <div className="flex flex-wrap gap-2">
                     <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={reload}>Refresh</Button>
-                    <Button variant="secondary" icon={LogOut} onClick={() => signOutEveryone(true)}>Sign out everyone else</Button>
-                    <Button variant="secondary" icon={LogOut} onClick={() => signOutEveryone(false)}>Sign out everyone</Button>
+                    <Button variant="secondary" icon={LogOut} title="Ends every session except the one on this device. Nothing is deleted." onClick={() => signOutEveryone(true)}>Sign out everyone else</Button>
+                    <Button variant="secondary" icon={LogOut} title="Ends every session, yours too. Nothing is deleted." onClick={() => signOutEveryone(false)}>Sign out everyone</Button>
                 </div>
             } />
             <div className="relative w-full sm:w-80">
                 <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
                 <Input className="!pl-8" value={q} placeholder="Search e-mail, name, workspace or id…" onChange={(e) => setQ(e.target.value)} />
             </div>
-            <Table head={["Login", "Workspaces", "Created", "Last sign-in", ""]} empty="No login matches." resetKey={needle}>
+            <Table info={{
+                Login: "An e-mail address that can sign in, with its user id.",
+                Workspaces: "Accounts this person belongs to, and their role: owner, admin or member.",
+                "Last sign-in": "When they last signed in with their password or Google. Staying signed in does not update it.",
+            }} head={["Login", "Workspaces", "Created", "Last sign-in", ""]} empty="No login matches." resetKey={needle}>
                 {list.map((u) => (
                     <Row
                         key={u.id}
@@ -65,8 +69,8 @@ export default function UsersPage() {
                             u.last_sign_in_at ? fmtDate(u.last_sign_in_at, true) : "never",
                             u.email !== data.me.email ? (
                                 <span key="x" className="flex gap-3 whitespace-nowrap">
-                                    <LinkBtn onClick={() => signOut(u)}>Sign out</LinkBtn>
-                                    <LinkBtn tone="red" onClick={() => remove(u)}>Delete login</LinkBtn>
+                                    <LinkBtn title="Ends their sessions on every device. They can sign in again." onClick={() => signOut(u)}>Sign out</LinkBtn>
+                                    <LinkBtn tone="red" title="Removes this login for good. The workspace and its data stay." onClick={() => remove(u)}>Delete login</LinkBtn>
                                 </span>
                             ) : null,
                         ]}

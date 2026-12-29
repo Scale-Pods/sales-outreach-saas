@@ -31,7 +31,7 @@ export function WorkspaceProblems({ id, d, act, busy, onEnter, onTab }: { id: st
                 <Badge tone={voice.length ? "red" : "green"}>{voice.length} voice problem{voice.length === 1 ? "" : "s"}</Badge>
                 <Badge tone={openTickets.length ? "amber" : "slate"}>{openTickets.length} open ticket{openTickets.length === 1 ? "" : "s"}</Badge>
                 <span className="ml-auto" />
-                <Button size="sm" variant="primary" icon={LogIn} onClick={onEnter}>Enter workspace to fix by hand</Button>
+                <Button size="sm" variant="primary" icon={LogIn} title="Open the app as this client and change what is wrong yourself. Changes are logged." onClick={onEnter}>Enter workspace to fix by hand</Button>
             </div>
 
             <Card title="Voice" description="Failed calls, agent errors, knowledge sources and keys." icon={Phone} accent="#8B5CF6">

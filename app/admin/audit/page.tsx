@@ -20,7 +20,12 @@ export default function AuditPage() {
             {!data ? (
                 <Loading />
             ) : (
-                <Table head={["When", "Who", "Action", "Workspace", "Resource"]} empty="Nothing logged in this period." pageSize={25} resetKey={`${query}|${onlyAdmin}`}>
+                <Table info={{
+                    Who: "The e-mail of the person who did it.",
+                    Action: "What was done, as the app names it. Names starting admin. are developer actions.",
+                    Workspace: "The client account it happened in. Click to see that account's activity.",
+                    Resource: "The kind of thing that was changed, and its id.",
+                }} head={["When", "Who", "Action", "Workspace", "Resource"]} empty="Nothing logged in this period." pageSize={25} resetKey={`${query}|${onlyAdmin}`}>
                     {data.rows.map((a) => (
                         <Row
                             key={a.id}

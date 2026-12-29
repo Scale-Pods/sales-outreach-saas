@@ -34,6 +34,7 @@ import {
   Route,
   Users,
 } from 'lucide-react';
+import { InfoDot } from '@/components/whatsapp/hint';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { AdminAiCreditsPanel } from './AdminAiCreditsPanel';
 import { AdminDiagnosePanel } from './AdminDiagnosePanel';
@@ -525,16 +526,16 @@ export function AdminWorkspaceInspector({
     setTimeout(() => setCopiedWsId(false), 1500);
   };
 
-  const tabs: Array<{ id: InspectorTab; label: string; icon: React.ComponentType<any> }> = [
-    { id: 'diagnose', label: 'Diagnose', icon: Stethoscope },
-    { id: 'trace', label: 'Trace a lead', icon: Route },
-    { id: 'errors', label: `Errors & Bugs (${openErrorEvents.length})`, icon: AlertOctagon },
-    { id: 'dispatch', label: 'Campaigns & Queue', icon: Send },
-    { id: 'inboxes', label: 'Inboxes & OAuth', icon: Inbox },
-    { id: 'billing', label: 'Billing', icon: CreditCard },
-    { id: 'credits', label: 'AI & Credits', icon: Sparkles },
-    { id: 'history', label: 'Config History', icon: History },
-    { id: 'leads', label: 'Leads (PII Masked)', icon: Users },
+  const tabs: Array<{ id: InspectorTab; label: string; icon: React.ComponentType<any>; title: string }> = [
+    { id: 'diagnose', title: "Checks what is broken, with safe fixes and a message for the customer", label: 'Diagnose', icon: Stethoscope },
+    { id: 'trace', title: "Why one lead's e-mail did or did not go out", label: 'Trace a lead', icon: Route },
+    { id: 'errors', title: "Errors the app recorded in this account", label: `Errors & Bugs (${openErrorEvents.length})`, icon: AlertOctagon },
+    { id: 'dispatch', title: "Campaigns, recent send attempts and background jobs", label: 'Campaigns & Queue', icon: Send },
+    { id: 'inboxes', title: "Their mailboxes: test, pause, turn on", label: 'Inboxes & OAuth', icon: Inbox },
+    { id: 'billing', title: "Subscription, temporary plan and Razorpay notices", label: 'Billing', icon: CreditCard },
+    { id: 'credits', title: "AI and lead credits, spend and margin", label: 'AI & Credits', icon: Sparkles },
+    { id: 'history', title: "Settings that were changed, before and after", label: 'Config History', icon: History },
+    { id: 'leads', title: "Their leads, with personal details hidden until you reveal them", label: 'Leads (PII Masked)', icon: Users },
   ];
 
   return (
@@ -596,6 +597,7 @@ export function AdminWorkspaceInspector({
               value={ticketInput}
               onChange={(e) => setTicketInput(e.target.value)}
               placeholder="Ticket ID (optional)"
+              title="Saved with each change you make here, so it can be traced to a ticket"
               className="w-36 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-fg placeholder:text-fg-3 outline-none"
             />
             <button
@@ -632,6 +634,7 @@ export function AdminWorkspaceInspector({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
+              title={t.title}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                 active
                   ? 'bg-brand-solid text-white'
@@ -680,6 +683,7 @@ export function AdminWorkspaceInspector({
                 )}
                 Requeue Failed / Stuck Jobs
               </button>
+              <InfoDot label="Requeue">Puts failed e-mail sends, and ones stuck in the queue, back to be sent again (up to 500). They go out on the next run of an active campaign. WhatsApp is not touched.</InfoDot>
             </div>
             <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
@@ -687,8 +691,8 @@ export function AdminWorkspaceInspector({
                   <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Campaign</th>
                     <th className="py-2 px-3">Status</th>
-                    <th className="py-2 px-3">Timezone & Window</th>
-                    <th className="py-2 px-3">Pause Reason</th>
+                    <th className="py-2 px-3">Timezone & Window<InfoDot label="Timezone & Window">The hours, in the campaign's timezone, when it is allowed to send.</InfoDot></th>
+                    <th className="py-2 px-3">Pause Reason<InfoDot label="Pause Reason">Why the app or a person stopped the campaign.</InfoDot></th>
                     <th className="py-2 px-3 text-right">Action</th>
                   </tr>
                 </thead>
@@ -719,6 +723,7 @@ export function AdminWorkspaceInspector({
                               type="button"
                               disabled={fixBusy === `campaign.pause:${c.id}`}
                               onClick={() => runFix('campaign.pause', c.id, `Pause campaign ${c.name}`)}
+                              title="Stops this campaign sending until it is resumed"
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-warning/10 hover:bg-warning/20 border border-warning/20 text-[11px] text-warning disabled:opacity-50"
                             >
                               {fixBusy === `campaign.pause:${c.id}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Pause className="w-3 h-3" />}
@@ -740,6 +745,7 @@ export function AdminWorkspaceInspector({
                           <button
                             type="button"
                             onClick={() => setEditingCampaignId(c.id)}
+                            title="Open its settings and steps to check or change them"
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-2 hover:bg-brand-solid border border-tint/[0.08] text-[11px] text-fg hover:text-fg transition-colors"
                           >
                             <SlidersHorizontal className="w-3 h-3" />
@@ -757,6 +763,7 @@ export function AdminWorkspaceInspector({
           <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <h2 className="text-xs font-semibold text-fg">
               Recent Send Attempts ({data.dispatch.send_attempts.length})
+              <InfoDot label="Recent send attempts">Each try at sending one e-mail, and what the mail service answered.</InfoDot>
             </h2>
             <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
@@ -764,8 +771,8 @@ export function AdminWorkspaceInspector({
                   <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Time</th>
                     <th className="py-2 px-3">Status</th>
-                    <th className="py-2 px-3">Provider Code</th>
-                    <th className="py-2 px-3">Latency</th>
+                    <th className="py-2 px-3">Provider Code<InfoDot label="Provider Code">The reply code from Google, Microsoft or the mail server.</InfoDot></th>
+                    <th className="py-2 px-3">Latency<InfoDot label="Latency">How long the mail service took to answer.</InfoDot></th>
                     <th className="py-2 px-3">Error</th>
                   </tr>
                 </thead>
@@ -803,15 +810,16 @@ export function AdminWorkspaceInspector({
           <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <h2 className="text-xs font-semibold text-fg">
               Job Events ({data.dispatch.job_events.length})
+              <InfoDot label="Job events">A log of the background tasks the app ran for this account.</InfoDot>
             </h2>
             <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-surface-2 border-b border-tint/[0.08] text-[11px] text-fg-3">
                     <th className="py-2 px-3">Time</th>
-                    <th className="py-2 px-3">Queue</th>
-                    <th className="py-2 px-3">State</th>
-                    <th className="py-2 px-3">Worker</th>
+                    <th className="py-2 px-3">Queue<InfoDot label="Queue">Which kind of background task.</InfoDot></th>
+                    <th className="py-2 px-3">State<InfoDot label="State">Where the task got to.</InfoDot></th>
+                    <th className="py-2 px-3">Worker<InfoDot label="Worker">The server process that ran it.</InfoDot></th>
                     <th className="py-2 px-3">Error</th>
                   </tr>
                 </thead>
@@ -902,6 +910,7 @@ export function AdminWorkspaceInspector({
                           <button
                             type="button"
                             onClick={() => handleTestInbox(acc.id)}
+                            title="Signs in to the mailbox to check it still works. Sends nothing."
                             disabled={testingInboxId === acc.id}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-[11px] font-medium text-white"
                           >
@@ -917,6 +926,7 @@ export function AdminWorkspaceInspector({
                               type="button"
                               disabled={fixBusy === `inbox.pause:${acc.id}`}
                               onClick={() => runFix('inbox.pause', acc.id, `Pause inbox ${acc.address}`)}
+                              title="Campaigns stop sending from this mailbox"
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-warning/10 hover:bg-warning/20 border border-warning/20 text-[11px] text-warning disabled:opacity-50"
                             >
                               {fixBusy === `inbox.pause:${acc.id}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Pause className="w-3 h-3" />}
@@ -927,6 +937,7 @@ export function AdminWorkspaceInspector({
                               type="button"
                               disabled={fixBusy === `inbox.resume:${acc.id}`}
                               onClick={() => runFix('inbox.resume', acc.id, `Turn inbox ${acc.address} back on`)}
+                              title="Lets campaigns send from this mailbox again"
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-success/10 hover:bg-success/20 border border-success/20 text-[11px] text-success disabled:opacity-50"
                             >
                               {fixBusy === `inbox.resume:${acc.id}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
@@ -938,6 +949,7 @@ export function AdminWorkspaceInspector({
                               type="button"
                               disabled={fixBusy === `inbox.clear_error:${acc.id}`}
                               onClick={() => runFix('inbox.clear_error', acc.id, `Clear error on ${acc.address}`)}
+                              title="Removes the saved error message. It does not fix the cause."
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface hover:bg-tint/[0.06] border border-tint/[0.08] text-[11px] text-fg disabled:opacity-50"
                             >
                               <RefreshCw className="w-3 h-3" />
@@ -960,19 +972,19 @@ export function AdminWorkspaceInspector({
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                         <div>
-                          <span className="text-fg-3">Token Expiry: </span>
+                          <span className="text-fg-3" title="When the current sign-in pass runs out. Google and Microsoft passes renew by themselves.">Token Expiry: </span>
                           <span className="text-fg tabular-nums">
                             {formatTs(acc.tokenExpiresAt)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-fg-3">Last Sync: </span>
+                          <span className="text-fg-3" title="When replies were last read from this mailbox">Last Sync: </span>
                           <span className="text-fg tabular-nums">
                             {formatTs(acc.lastSyncedAt)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-fg-3">DNS: </span>
+                          <span className="text-fg-3" title="SPF, DKIM and DMARC are domain records that help e-mail avoid the spam folder">DNS: </span>
                           <span className="text-fg font-mono">
                             {acc.dnsHealth
                               ? `${(acc.dnsHealth as any).spf?.valid ? 'SPF✓' : 'SPF✕'} / ${
@@ -1004,6 +1016,7 @@ export function AdminWorkspaceInspector({
           <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <h2 className="text-xs font-semibold text-fg">
               Connection Events ({data.channels.email.recent_errors.length})
+              <InfoDot label="Connection events">Problems recorded while connecting to or using a mailbox.</InfoDot>
             </h2>
             <div className="w-full max-w-full overflow-x-auto border border-tint/[0.08] rounded-lg">
               <table className="w-full text-left text-xs border-collapse">
@@ -1049,7 +1062,10 @@ export function AdminWorkspaceInspector({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold text-fg">Subscription & Force Sync</h2>
+                <h2 className="font-semibold text-fg">
+                  Subscription & Force Sync
+                  <InfoDot label="Force sync">Reads this subscription from Razorpay and updates the plan, status and invoices here to match. It charges nothing. Credit balance is money kept for them from a plan change, not AI credits.</InfoDot>
+                </h2>
                 <button
                   type="button"
                   onClick={handleBillingReconcile}
@@ -1084,7 +1100,10 @@ export function AdminWorkspaceInspector({
               onSubmit={handleGrantOverride}
               className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 text-xs min-w-0"
             >
-              <h2 className="font-semibold text-fg">Time-Boxed Entitlement Override</h2>
+              <h2 className="font-semibold text-fg">
+                Time-Boxed Entitlement Override
+                <InfoDot label="Override">Gives this account the chosen plan's limits for the number of hours you enter, at no charge. It ends by itself and billing is not changed.</InfoDot>
+              </h2>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={overridePlan}
@@ -1151,6 +1170,7 @@ export function AdminWorkspaceInspector({
           <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
             <h2 className="text-xs font-semibold text-fg">
               Razorpay Webhook Events ({data.billing.webhook_events.length})
+              <InfoDot label="Webhook events">Payment notices Razorpay sent the app about this account, such as charged, failed or cancelled.</InfoDot>
             </h2>
             <div className="space-y-2">
               {data.billing.webhook_events.length === 0 ? (
@@ -1204,6 +1224,7 @@ export function AdminWorkspaceInspector({
         <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3 min-w-0">
           <h2 className="text-xs font-semibold text-fg">
             Config History ({data.config_history.length})
+            <InfoDot label="Config history">Each saved change to settings. Open one to see the old value on the left and the new on the right.</InfoDot>
           </h2>
           {data.config_history.length === 0 ? (
             <div className="py-6 text-center text-xs text-fg-3 border border-tint/[0.08] rounded-lg">
@@ -1312,7 +1333,7 @@ export function AdminWorkspaceInspector({
                   <th className="py-2 px-3">Name</th>
                   <th className="py-2 px-3">Company</th>
                   <th className="py-2 px-3">Role / Title</th>
-                  <th className="py-2 px-3">Verification</th>
+                  <th className="py-2 px-3">Verification<InfoDot label="Verification">Result of the e-mail address check: whether mail to it is likely to arrive.</InfoDot></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-tint/[0.06]">
