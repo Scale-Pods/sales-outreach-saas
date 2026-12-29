@@ -55,19 +55,22 @@ function splitQuotedPlainText(text: string): { main: string; quoted: string | nu
 // Our own unsubscribe address is the lead's: a teammate reading the thread must not be able to use it
 const OWN_UNSUBSCRIBE_HREF = /\/api\/email\/unsubscribe/i;
 const OWN_UNSUBSCRIBE_IN_TEXT = /(\s*\(?https?:\/\/[^\s()<>"]*\/api\/email\/unsubscribe\?token=[A-Za-z0-9._%-]+\)?)/i;
-const SENT_AS_HTML = /<(a|p|br|div|span|strong|b|em|i|u|ul|ol|li|table|h[1-6]|blockquote)\b[^>]*>/i;
+const SENT_AS_HTML = /<\/?[a-z][a-z0-9]*[\s/>]/i;
 
 /** A plain email sent before the app kept its line breaks as HTML: shown as written, address hidden. */
 function plainSentText(text: string): React.ReactNode[] {
+  // the address sits in every second piece
   const parts = text.split(new RegExp(OWN_UNSUBSCRIBE_IN_TEXT, 'gi'));
   return parts.map((part, i) => {
     if (i % 2) return null;
     if (i === parts.length - 1) return part;
-    const [, before, word] = part.match(/^([\s\S]*?)\b(unsubscribe)?$/i) || [null, part, ''];
+    const [, before = part, word, colon = ''] = part.match(/^([\s\S]*?)\b(unsubscribe)(:?)$/i) || [];
     return (
       <React.Fragment key={i}>
         {before}
-        <span className="underline underline-offset-2">{word || (/\s$/.test(part) || !part ? 'unsubscribe' : ' unsubscribe')}</span>
+        {!word && before && !/\s$/.test(before) ? ' ' : ''}
+        <span className="underline underline-offset-2">{word || 'unsubscribe'}</span>
+        {colon}
       </React.Fragment>
     );
   });

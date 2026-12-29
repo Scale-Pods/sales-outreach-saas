@@ -397,7 +397,7 @@ export async function forwardUniboxMessage(params: ForwardUniboxParams) {
   await assertNotSuppressed(admin, workspaceId, [...to, ...cc, ...bcc]);
 
   // an older plain email was kept without tags: its line breaks would run together if quoted as HTML
-  let html: string | null = /<(a|p|br|div|span|table|ul|ol)\b/i.test(original.body_html || '') ? original.body_html : null;
+  let html: string | null = /<\/?[a-z][a-z0-9]*[\s/>]/i.test(original.body_html || '') ? original.body_html : null;
   const plainText: string | null = html ? original.body_text : original.body_html || original.body_text;
   const files: OutgoingAttachment[] = [...(params.attachments || [])];
   // Only mail we received is read back from the mailbox; what we sent is already stored whole.

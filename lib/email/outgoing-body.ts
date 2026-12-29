@@ -50,6 +50,8 @@ const bare = (value: string) => value.trim().replace(/^(mailto:|tel:|https?:\/\/
 export function plainEmail(html: string): { body: string; isHtml: boolean } {
   const links: { href: string; label: string }[] = [];
   let text = String(html || '')
+    // the marks used below, which a lead's imported details could carry
+    .replace(/[\u0002\u0003]/g, '')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|head|title)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<img\b[^>]*>/gi, '')

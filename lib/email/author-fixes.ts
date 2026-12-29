@@ -15,7 +15,7 @@ const PASTED_UNSUBSCRIBE =
 const SINGLE_BRACE_VARIABLE =
   /(?<!\{)\{\s*(first[ _]?name|last[ _]?name|company(?:[ _]name)?|job[ _]title|sender[ _](?:first[ _])?name|signature|website|email|phone)\s*\}(?!\})/gi;
 const WEB_HOST = /^(?:www\.[^\s/]+|(?:[a-z0-9-]+\.)+(?:com|co|io|ai|net|org|in|tech|app|dev|uk|us|au|de|fr|ca|info|biz)(?=[/?#:]|$))/i;
-const TAG = /<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:"[^"]*"|'[^']*'|[^'">“”]|“[^“”]*”|‘[^‘’]*’|[“”])*>/g;
+const TAG = /<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:"[^"]*"|'[^']*'|[^'">])*>/g;
 
 /** "www.acme.com/page" typed without https:// would otherwise lose its link. */
 export function withWebScheme(url: string): string {

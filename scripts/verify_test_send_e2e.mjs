@@ -286,7 +286,7 @@ async function main() {
   const getTestPage = await fetch(`${BASE_URL}${extractedPath}`);
   assert.equal(getTestPage.status, 200);
   const html = await getTestPage.text();
-  assert.match(html, /Test Unsubscribe Link \(Preview Only\)/);
+  assert.match(html, /This came from a test email/);
   assert.doesNotMatch(html, /Invalid or missing unsubscribe link/i);
 
   const postOneClickTest = await fetch(`${BASE_URL}${extractedPath}`, {

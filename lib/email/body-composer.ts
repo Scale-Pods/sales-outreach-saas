@@ -316,7 +316,7 @@ function writtenLinksToTags(body: string): string {
       if (!url) return tok.raw || '';
       return tok.kind === 'image'
         ? `<img src="${escapeBasicHtmlEntities(url)}" alt="${escapeBasicHtmlEntities(tok.alt)}" />`
-        : `<a href="${escapeBasicHtmlEntities(url)}">${escapeBasicHtmlEntities(tok.label)}</a>`;
+        : `<a href="${escapeBasicHtmlEntities(url)}">${tok.label.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</a>`;
     })
     .join('');
 }
