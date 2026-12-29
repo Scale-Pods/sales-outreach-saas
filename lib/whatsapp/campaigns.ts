@@ -28,6 +28,7 @@ import { sendWhatsApp } from "./send";
 import { defaultOf, type WhatsAppConnectionRow } from "./connections";
 import { describeFailure, type FailureInfo } from "./failures";
 import { dailyLimitForTier, ratingOf, roomLeft, sharedLimit, sharingLimit } from "./protection";
+import { writtenTo } from "./written-to";
 import { sendingRules, type SendingRules } from "./opt-in";
 import { isSendIf, meetsCondition, versionB, versionFor } from "./step-options";
 import { activeHolds } from "./holds";
@@ -146,22 +147,6 @@ async function lastSentAt(campaign: WhatsAppCampaign): Promise<string | null> {
 }
 
 export type CampaignPassResult = { campaigns: number; sent: number; failed: number; held: number; completed: number; skipped: string[]; retrying?: number; paused?: string[]; /** steps passed over because of their "only send if" rule */ notNeeded?: number };
-
-/** The different people a business already wrote to first in the last 24 hours, up to its limit. */
-async function writtenTo(scope: string, limit: number): Promise<Set<string>> {
-    const people = new Set<string>();
-    // without a limit there is nothing to count
-    if (limit >= 100_000) return people;
-    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-    for (let offset = 0; offset < 100_000 && people.size < limit; offset += 1000) {
-        const rows = await db.get<{ contact: string | null; id?: string }[]>(
-            `channel_messages?${scope}&channel=eq.whatsapp&direction=eq.outbound&message_type=eq.template&status=neq.failed&sent_at=gte.${encodeURIComponent(since)}&select=id,contact&order=sent_at.desc&limit=1000&offset=${offset}`,
-        );
-        for (const r of rows) people.add(r.contact ?? r.id ?? String(people.size));
-        if (rows.length < 1000) break;
-    }
-    return people;
-}
 
 /** What a person did with the campaign messages they got: read the last one, clicked any of them. */
 async function theyDid(enrolmentId: string, needClicks: boolean): Promise<{ read: boolean; clicked: boolean }> {

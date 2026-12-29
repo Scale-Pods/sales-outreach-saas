@@ -24,6 +24,9 @@ const Trigger = z.object({
     prompt: z.string().max(4000).default(""),
     delayMinutes: z.number().min(0).max(100_000).default(0),
     enabled: z.boolean(),
+    templateName: z.string().max(512).optional(),
+    templateLanguage: z.string().max(20).optional(),
+    templateParams: z.array(z.string().max(1100)).max(30).optional(),
 });
 /** the settings as they are on screen; anything else in them is dropped, and long texts are cut in the prompt */
 const Config = z

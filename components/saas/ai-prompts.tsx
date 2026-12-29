@@ -8,6 +8,8 @@ import { BUSINESS_PROFILE_KEY, COPILOT_PATH, type BusinessSharing } from "@/lib/
 import { defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, ReplyTrigger } from "@/lib/saas/channels";
 import { TestChat } from "@/components/whatsapp/test-chat";
+import { FollowUpWait, TemplateFields, useRuleTemplates, type RuleTemplateRow } from "@/components/whatsapp/rule-template-fields";
+import { TEXT_FOLLOWUP_MAX_MINUTES, ruleReady, waitWords } from "@/lib/whatsapp/rule-wait";
 import { MAX } from '@/lib/validation/limits';
 
 /**
@@ -48,14 +50,23 @@ const THEN = [
     { value: "auto_reply", label: "AI replies" },
     { value: "draft", label: "AI writes a reply for you to check" },
     { value: "book_meeting", label: "AI sends your booking link" },
+    { value: "template", label: "Send an approved template" },
+    { value: "schedule_followup", label: "Follow up later" },
     { value: "handoff", label: "Your team takes over" },
     { value: "stop", label: "Stop messaging them" },
 ];
-/** saved actions that don't do anything on WhatsApp yet: the message waits for a person */
-const LEFT_TO_TEAM = ["schedule_followup", "template"];
+
+/** What a template or follow-up rule still lacks; until then the message is left to the team. */
+function missing(t: ReplyTrigger): string {
+    if (t.action === "template" && !t.templateName) return "Choose a template. Until then nothing is sent and your team answers.";
+    if (t.action !== "schedule_followup" || ruleReady(t)) return "";
+    if (!t.delayMinutes) return "Set how long to wait. Until then nothing is sent and your team answers.";
+    if (!t.templateName && t.delayMinutes > TEXT_FOLLOWUP_MAX_MINUTES) return "Longer than 23 hours 55 minutes needs a template, because WhatsApp delivers other messages only within 24 hours of theirs.";
+    return "Wait 30 days at most. Until then nothing is sent and your team answers.";
+}
 
 const whenLabel = (t: ReplyTrigger) => WHEN.find((x) => x.value === t.intent)?.label ?? t.intent;
-const thenLabel = (action: string) => THEN.find((x) => x.value === action)?.label ?? (LEFT_TO_TEAM.includes(action) ? "Nothing; your team answers" : action);
+const thenLabel = (action: string) => THEN.find((x) => x.value === action)?.label ?? action;
 
 /** One part of the settings: what it is on the left, the fields on the right. */
 function Part({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {
@@ -85,6 +96,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
     const { draft, set, save, reset, dirty } = useDraft<AiConfig>("whatsapp.ai", shared ? { ...starting, tone: "" } : starting);
     const tones = shared || !draft.tone ? [FROM_PROFILE, ...TONES.map((t) => ({ value: t, label: t }))] : TONES;
     const updateTrigger = (id: string, p: Partial<ReplyTrigger>) => set({ triggers: draft.triggers.map((t) => (t.id === id ? { ...t, ...p } : t)) });
+    const templates = useRuleTemplates();
     const zones = TIMEZONES.includes(draft.timezone) ? TIMEZONES : [draft.timezone, ...TIMEZONES];
 
     return (
@@ -147,7 +159,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                     <div className="-my-3 divide-y divide-tint/[0.08]">
                         <ToggleRow
                             title="Check replies before they're sent"
-                            description="On: the AI writes each reply and you send it from Conversations. Off: the AI sends by itself, following the rules below."
+                            description="On: replies, templates and follow-ups wait in Conversations for you to send. Off: they go by themselves, following the rules below."
                             checked={draft.requireApprovalFirst}
                             onChange={(v) => set({ requireApprovalFirst: v })}
                         />
@@ -207,7 +219,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                 </div>
                 <div className="divide-y divide-tint/[0.08] border-t border-tint/[0.08]">
                     {draft.triggers.map((t, i) => (
-                        <RuleRow key={t.id} index={i} trigger={t} onChange={(p) => updateTrigger(t.id, p)} onRemove={() => set({ triggers: draft.triggers.filter((x) => x.id !== t.id) })} />
+                        <RuleRow key={t.id} index={i} trigger={t} templates={templates} approval={draft.requireApprovalFirst} onChange={(p) => updateTrigger(t.id, p)} onRemove={() => set({ triggers: draft.triggers.filter((x) => x.id !== t.id) })} />
                     ))}
                     {draft.triggers.length === 0 && <p className="py-4 text-[12.5px] text-fg-3">No rules, so the AI doesn&apos;t reply. Your team answers from Conversations.</p>}
                 </div>
@@ -228,9 +240,11 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
     );
 }
 
-function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrigger; index: number; onChange: (p: Partial<ReplyTrigger>) => void; onRemove: () => void }) {
+function RuleRow({ trigger: t, index, templates, approval, onChange, onRemove }: { trigger: ReplyTrigger; index: number; templates: RuleTemplateRow[] | null; approval: boolean; onChange: (p: Partial<ReplyTrigger>) => void; onRemove: () => void }) {
     const [open, setOpen] = useState(false);
-    const left = LEFT_TO_TEAM.includes(t.action) ? t.action : "schedule_followup";
+    const followUp = t.action === "schedule_followup";
+    const usesTemplate = followUp || t.action === "template";
+    const lacks = missing(t);
     return (
         <div className={cx(!t.enabled && "opacity-55")}>
             <div className="flex items-center gap-3 py-3">
@@ -238,7 +252,8 @@ function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrig
                 <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     <span className="min-w-0 flex-1 text-[13px] text-fg-3">
                         If they <span className="font-medium text-fg">{whenLabel(t).replace(/^./, (c) => c.toLowerCase())}</span>: <span className="text-fg-2">{thenLabel(t.action)}</span>
-                        {t.delayMinutes > 0 && `, after ${t.delayMinutes} min`}
+                        {t.delayMinutes > 0 && `, after ${waitWords(t.delayMinutes)}`}
+                        {lacks && <span className="text-amber-500"> (not set up: your team answers)</span>}
                     </span>
                     <ChevronDown size={15} className={cx("shrink-0 text-fg-3 transition-transform", open && "rotate-180")} />
                 </button>
@@ -250,7 +265,7 @@ function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrig
                         <Select value={t.intent} onChange={(e) => onChange({ intent: e.target.value })} options={WHEN} />
                     </Field>
                     <Field label="Then">
-                        <Select value={t.action} onChange={(e) => onChange({ action: e.target.value })} options={[...THEN, { value: left, label: "Nothing; your team answers" }]} />
+                        <Select value={t.action} onChange={(e) => onChange({ action: e.target.value })} options={THEN} />
                     </Field>
                     {t.intent === "keyword" && (
                         <Field label="Words to look for" hint="Separate with commas. Capitals don't matter." className="md:col-span-2">
@@ -260,12 +275,26 @@ function RuleRow({ trigger: t, index, onChange, onRemove }: { trigger: ReplyTrig
                     <Field label="Rule name">
                         <Input value={t.name} maxLength={MAX.name} onChange={(e) => onChange({ name: e.target.value })} />
                     </Field>
-                    <Field label="Wait before replying (minutes)">
-                        <NumberInput min={0} max={10080} value={t.delayMinutes} onChange={(v) => onChange({ delayMinutes: v })} />
-                    </Field>
-                    <Field label="Extra instruction for this case" className="md:col-span-2">
-                        <Textarea rows={3} value={t.prompt} onChange={(e) => onChange({ prompt: e.target.value })} />
-                    </Field>
+                    {followUp ? (
+                        <FollowUpWait minutes={t.delayMinutes} onChange={(v) => onChange({ delayMinutes: v })} />
+                    ) : (
+                        <Field label="Wait before replying (minutes)">
+                            <NumberInput min={0} max={10080} value={t.delayMinutes} onChange={(v) => onChange({ delayMinutes: v })} />
+                        </Field>
+                    )}
+                    {usesTemplate && <TemplateFields trigger={t} templates={templates} onChange={onChange} />}
+                    {lacks && <p className="text-[12px] text-amber-500 md:col-span-2">{lacks}</p>}
+                    {followUp && !lacks && (
+                        <p className="text-[12px] text-fg-3 md:col-span-2">
+                            Nothing is sent right away. The follow-up is dropped if they write again first.
+                            {approval ? (t.templateName ? " When it's due it waits for your OK." : " When it's due it waits for your OK, and you have until 24 hours after their message.") : ""}
+                        </p>
+                    )}
+                    {t.action !== "template" && !(followUp && t.templateName) && (
+                        <Field label="Extra instruction for this case" className="md:col-span-2">
+                            <Textarea rows={3} value={t.prompt} onChange={(e) => onChange({ prompt: e.target.value })} />
+                        </Field>
+                    )}
                     <div className="flex justify-end md:col-span-2">
                         <Button variant="danger" size="sm" icon={Trash2} onClick={onRemove}>
                             Delete rule

@@ -5,6 +5,7 @@ import { connectionByPhoneNumberId } from "@/lib/whatsapp/connections";
 import { parseInboundWhatsAppMessage } from "@/lib/whatsapp/inbound";
 import { markLeadWhatsAppStatus, sendWhatsApp } from "@/lib/whatsapp/send";
 import { maybeAutoReply } from "@/lib/whatsapp/ai-reply";
+import { expireOpenDrafts, expireRuleDrafts } from "@/lib/whatsapp/ai-drafts";
 import { describeFailure } from "@/lib/whatsapp/failures";
 import { failurePatch, updateEnrolment } from "@/lib/whatsapp/campaigns";
 import { defer } from "@/lib/whatsapp/defer";
@@ -280,11 +281,16 @@ async function handleInbound(
         if (lead) await db.update(`campaign_leads?workspace_id=${eq(workspaceId)}&${leadIds}&${ACTIVE_ENROLMENT}`, { status: "unsubscribed", updated_at: new Date().toISOString() });
         // and the same person's email campaigns and other records stop too
         await noteContactEvent(restStore, { workspaceId, channel: "whatsapp", kind: "opt_out", phone: contact, leadId: lead?.id ?? null, campaignId, at: msg.sentAt, key: msg.wamid });
+        // anything still waiting to go to them is dropped
+        await expireOpenDrafts(workspaceId, contact);
         // saying stop withdraws their agreement to messages
         await db.remove(`whatsapp_opt_ins?workspace_id=${eq(workspaceId)}&phone=${eq(contact)}`).catch(() => undefined);
         defer(async () => void (await tellCrm({ sort: null, optedOut: true })));
         return;
     }
+
+    // a template or follow-up a rule left waiting is out of date now they wrote again
+    await expireRuleDrafts(workspaceId, contact);
 
     // a reply stops the lead's sequences, as an email reply does (campaigns.stop_on_reply)
     if (lead) {

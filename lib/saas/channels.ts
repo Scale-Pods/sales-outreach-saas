@@ -78,6 +78,10 @@ export type ReplyTrigger = {
     prompt: string;
     delayMinutes: number;
     enabled: boolean;
+    /** WhatsApp "template" and "schedule_followup" rules: the approved template and one value per slot of it */
+    templateName?: string;
+    templateLanguage?: string;
+    templateParams?: string[];
 };
 
 export type AiConfig = {

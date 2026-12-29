@@ -37,7 +37,7 @@ type Message = {
     failure: { reason: string; guidance: string; category: string } | null;
     file?: ChatFile;
 };
-type Draft = { id: string; body: string; status: "pending" | "scheduled"; send_at: string | null; trigger_name: string | null; created_at: string };
+type Draft = { id: string; body: string; status: "pending" | "scheduled"; send_at: string | null; trigger_name: string | null; created_at: string; /** an approved template: sent as it is */ template?: boolean; followup?: boolean };
 type Thread = {
     contact: string;
     lead: { id: string; first_name: string | null; last_name: string | null; company: string | null; job_title: string | null; email: string | null; phone: string | null; whatsapp_status: string | null } | null;
@@ -374,7 +374,7 @@ function ThreadView({ contact, takeOver, inbox, details, onDetails, onBack, onCh
                         .map((n) => <NoteBubble key={n.id} note={n} onDeleted={changed} />)}
             </div>
 
-            {t && t.drafts.length > 0 && !t.opted_out && <DraftCard key={t.drafts[0].id} draft={t.drafts[0]} onDone={changed} />}
+            {t && t.drafts.length > 0 && !t.opted_out && <DraftCard key={t.drafts[0].id} draft={t.drafts[0]} approval={t.ai?.mode === "approval"} onDone={changed} />}
             {t && inbox.ready && <NoteBox contact={contact} onSaved={changed} />}
             {t && state && (
                 <div className="border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
@@ -519,13 +519,13 @@ function PauseDialog({ contact, aiOn, onClose, onDone }: { contact: string; aiOn
 }
 
 /** An AI reply waiting for a person: send it as is, edit it first, or dismiss it. */
-function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
+function DraftCard({ draft, approval, onDone }: { draft: Draft; approval: boolean; onDone: () => void }) {
     const [text, setText] = useState(draft.body);
     const [busy, setBusy] = useState<"send" | "dismiss" | null>(null);
     const act = async (action: "send" | "dismiss") => {
         setBusy(action);
         try {
-            await api("/api/whatsapp/drafts", { method: "POST", body: JSON.stringify({ id: draft.id, action, ...(action === "send" ? { text: text.trim() } : {}) }) });
+            await api("/api/whatsapp/drafts", { method: "POST", body: JSON.stringify({ id: draft.id, action, ...(action === "send" && !draft.template ? { text: text.trim() } : {}) }) });
             toast(action === "send" ? "Reply sent" : "Suggestion removed");
             onDone();
         } catch (e: any) {
@@ -535,13 +535,27 @@ function DraftCard({ draft, onDone }: { draft: Draft; onDone: () => void }) {
         }
     };
     const scheduled = draft.status === "scheduled";
+    const due = whenText(draft.send_at ?? draft.created_at);
+    const title = draft.followup
+        ? scheduled
+            ? `Follow-up due ${due}. ${approval ? "It will wait for your OK then." : "It goes by itself unless they write first."}`
+            : "A follow-up is ready. Check it, then send."
+        : scheduled
+          ? `${draft.template ? "This template goes" : "The AI will send this"} ${due}`
+          : draft.template
+            ? "A template from your rule, waiting for your OK."
+            : "Suggested reply from the AI. Change anything, then send.";
     return (
         <div className="border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
             <p className="mb-2 text-[12px] font-medium text-fg-2">
-                {scheduled ? `The AI will send this ${whenText(draft.send_at ?? draft.created_at)}` : "Suggested reply from the AI. Change anything, then send."}
+                {title}
                 {draft.trigger_name ? <span className="font-normal text-fg-3"> ({draft.trigger_name})</span> : null}
             </p>
-            <Textarea rows={3} className="!min-h-0" value={text} maxLength={4096} onChange={(e) => setText(e.target.value)} aria-label="Suggested reply" />
+            {draft.template ? (
+                <p className="whitespace-pre-wrap break-words rounded-lg bg-emerald-500/10 px-3 py-2 text-[13px] text-fg">{draft.body}</p>
+            ) : (
+                <Textarea rows={3} className="!min-h-0" value={text} maxLength={4096} onChange={(e) => setText(e.target.value)} aria-label="Suggested reply" />
+            )}
             <div className="mt-2 flex flex-wrap justify-end gap-2">
                 <Button size="sm" variant="ghost" loading={busy === "dismiss"} disabled={!!busy} onClick={() => act("dismiss")}>
                     {scheduled ? "Don't send" : "Remove"}
