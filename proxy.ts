@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
-import { applySecurityHeaders, emailProxy } from '@/lib/email/proxy';
+import { applySecurityHeaders, emailProxy, nonceCsp } from '@/lib/email/proxy';
 import { getJwtSecretKey } from '@/lib/auth/jwt-secret';
 import { isSignedOutToken } from '@/lib/auth/sessions';
 
@@ -64,19 +64,43 @@ async function isHeatmapPreview(request: NextRequest) {
     }
 }
 
+/** Carries on to the page with the request's headers, which hold this load's script code. */
+const pass = (request: NextRequest) => NextResponse.next({ request: { headers: request.headers } });
+
+/** Sends the browser the same policy the page was built with. */
+function withPageCode(request: NextRequest, response: NextResponse) {
+    const policy = request.headers.get('content-security-policy');
+    if (policy && response.headers.has('Content-Security-Policy')) response.headers.set('Content-Security-Policy', policy);
+    return response;
+}
+
+/**
+ * Where people sign in or see their own data. These pages are built per request, so scripts written into
+ * them can be required to carry a code made for that one load. The public information pages are prebuilt
+ * and can't be.
+ */
+const PER_REQUEST_PAGES = ['/auth', '/reset-password', '/invite', '/dashboard', '/admin'];
+const isPerRequestPage = (p: string) => p === '/' || PER_REQUEST_PAGES.some((x) => p === x || p.startsWith(`${x}/`));
+
 /** This device was signed out elsewhere: carry on as a visitor and drop its cookies. */
 async function signedOut(request: NextRequest) {
     const gone = request.cookies.getAll().map((c) => c.name).filter((n) => n === 'auth_token' || n.startsWith('sb-'));
     gone.forEach((n) => request.cookies.delete(n));
-    const response = await route(request, false);
+    const response = withPageCode(request, await route(request, false));
     gone.forEach((n) => response.cookies.delete(n));
     return response;
 }
 
 export async function proxy(request: NextRequest) {
+    // Next reads the code from the request's policy header, so one sent by the visitor must never count
+    request.headers.delete('content-security-policy');
+    request.headers.delete('content-security-policy-report-only');
+    const nonce = isPerRequestPage(request.nextUrl.pathname) ? Buffer.from(crypto.randomUUID()).toString('base64') : null;
+    if (nonce) request.headers.set('content-security-policy', nonceCsp(nonce));
+
     if (await isSignedOutToken(request.cookies.get('auth_token')?.value)) return signedOut(request);
     const preview = await isHeatmapPreview(request);
-    const response = await route(request, preview);
+    const response = withPageCode(request, await route(request, preview));
     if (preview) {
         // same site only: other sites still cannot frame anything
         response.headers.set('X-Frame-Options', 'SAMEORIGIN');
@@ -99,7 +123,7 @@ async function route(request: NextRequest, preview: boolean) {
         pathname.startsWith('/favicon.ico') ||
         pathname.includes('.')
     ) {
-        return NextResponse.next();
+        return pass(request);
     }
 
     const token = request.cookies.get('auth_token')?.value;
@@ -112,7 +136,7 @@ async function route(request: NextRequest, preview: boolean) {
 
         if (isPublicChat) {
             // Allow them through without needing a valid auth token
-            return applySecurityHeaders(NextResponse.next(), pathname);
+            return applySecurityHeaders(pass(request), pathname);
         }
 
         if (!token) {
@@ -154,7 +178,7 @@ async function route(request: NextRequest, preview: boolean) {
             );
         }
         if (isEmailPage || hasSupabaseSession(request)) return emailProxy(request); // refreshes the Supabase session cookies
-        return applySecurityHeaders(NextResponse.next(), pathname);
+        return applySecurityHeaders(pass(request), pathname);
     }
 
     // If on landing page and already logged in, honor safe ?next= / ?returnTo= (fallback /dashboard)
@@ -176,7 +200,7 @@ async function route(request: NextRequest, preview: boolean) {
         }
     }
 
-    return applySecurityHeaders(NextResponse.next(), pathname);
+    return applySecurityHeaders(pass(request), pathname);
 }
 
 export const config = {

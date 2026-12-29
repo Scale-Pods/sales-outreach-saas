@@ -24,6 +24,11 @@ export default function RootLayout({
 }>) {
     return (
         <html lang="en" className={`${inter.variable} antialiased`} suppressHydrationWarning>
+            <head>
+                {/* a file, not an inline script, so it runs on every page under the browser policy */}
+                {/* eslint-disable-next-line @next/next/no-sync-scripts */}
+                <script src="/theme-init.js" />
+            </head>
             <body>
                 {/* tooltips used across the email channel (was the email app root layout) */}
                 <AppThemeProvider>

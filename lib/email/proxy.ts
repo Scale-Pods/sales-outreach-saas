@@ -53,9 +53,9 @@ function getSupabaseOrigins(): { https: string; wss: string } {
 
 const SUPABASE_ORIGINS = getSupabaseOrigins();
 
-const BROWSER_CSP = [
+const browserCsp = (inlineScripts: string) => [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com https://connect.facebook.net`,
+  `script-src 'self' ${inlineScripts}${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com https://connect.facebook.net`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   `img-src 'self' data: blob: ${SUPABASE_ORIGINS.https} https://cdn.razorpay.com https://user-images.githubusercontent.com`,
   "font-src 'self' data: https://fonts.gstatic.com",
@@ -69,8 +69,13 @@ const BROWSER_CSP = [
   "form-action 'self'",
 ].join('; ');
 
+const BROWSER_CSP = browserCsp("'unsafe-inline'");
+
 /** The app attaches its button handlers from code, so handlers written into HTML never need to run. */
 const NO_INLINE_HANDLERS = "script-src-attr 'none'";
+
+/** For pages built per request: the only scripts written into the page that run are the ones carrying `nonce`. */
+export const nonceCsp = (nonce: string) => `${browserCsp(`'nonce-${nonce}'`)}; ${NO_INLINE_HANDLERS}`;
 
 const STRICT_API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
