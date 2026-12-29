@@ -226,7 +226,7 @@ export function OutreachDetail() {
                         </button>
                     ) : (
                         <Input
-                            className="!h-8 w-64"
+                            className="!h-8 !w-64"
                             autoFocus
                             value={naming}
                             maxLength={120}

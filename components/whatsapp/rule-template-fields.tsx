@@ -107,10 +107,10 @@ export function FollowUpWait({ minutes, onChange }: { minutes: number; onChange:
     return (
         <Field label="Follow up after">
             <div className="flex flex-wrap gap-2">
-                <NumberInput min={0} max={Math.floor((30 * 1440) / unit)} value={Math.round(minutes / unit)} onChange={(v) => onChange(v * unit)} aria-label="Follow up after" />
+                <NumberInput className="!w-[140px]" min={0} max={Math.floor((30 * 1440) / unit)} value={Math.round(minutes / unit)} onChange={(v) => onChange(v * unit)} aria-label="Follow up after" />
                 <Select
                     aria-label="Unit"
-                    className="w-[120px]"
+                    className="!w-[120px]"
                     value={String(unit)}
                     options={UNITS}
                     onChange={(e) => {

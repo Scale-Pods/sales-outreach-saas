@@ -37,7 +37,7 @@ export default function WorkspacesPage() {
                     <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-3)" }} />
                     <Input className="!pl-8" value={q} placeholder="Search name, owner e-mail or id…" onChange={(e) => setQ(e.target.value)} />
                 </div>
-                <Select className="w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} />
+                <Select className="!w-[220px]" value={filter} onChange={(e) => setFilter(e.target.value)} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} />
                 <span className="text-[12px]" style={{ color: "var(--text-3)" }}>{list.length} of {data.workspaces.length}</span>
             </div>
             <Table info={{
