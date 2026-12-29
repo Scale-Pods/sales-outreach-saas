@@ -76,7 +76,7 @@ const base = {
   const schedDb = (extraMessages) => createFakeSupabase({
     ai_reply_drafts: [{ id: 'd1', workspace_id: 'w', thread_key: 'k', campaign_lead_id: null, agent_id: null, suggested_body: 'Hi', status: 'scheduled', scheduled_send_at: new Date(Date.now() - 1000).toISOString(), created_at: new Date(Date.now() - 6 * 60_000).toISOString() }],
     messages: [{ id: 'm1', workspace_id: 'w', thread_key: 'k', direction: 'inbound', from_email: 'sam@p.com', received_at: new Date(Date.now() - 7 * 60_000).toISOString() }, ...extraMessages],
-    global_blocklist: [], campaign_leads: [], workspace_agents: [],
+    global_blocklist: [], campaign_leads: [], workspace_agents: [], workspace_ai_settings: [{ workspace_id: 'w', auto_reply_mode: 'autopilot' }],
   });
   await t('a scheduled reply goes out when nothing changed', async () => {
     sent.length = 0; db = schedDb([]);
