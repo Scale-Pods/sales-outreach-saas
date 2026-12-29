@@ -12,7 +12,6 @@ import { normalizeRecipientEmail } from './notification-recipients';
 import { createStopAlertsToken } from './notification-tokens';
 import {
   detectPromptInjectionAttempt,
-  isLowInformationReply,
   resolveAgentSignOff,
   resolveLeadGreeting,
   crmStatusesProtectedFrom,
@@ -47,7 +46,7 @@ import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
 import { selectKnowledgeBase } from './kb-retrieval';
 import { HOLDING_MODEL, getEmailReplyPolicy, holdingBody, sendHoldingReply } from './reply-policy';
-import { asksSomething, isShortAck } from '@/lib/agents/reply-policy';
+import { asksSomething, isClosingAck, isShortAck } from '@/lib/agents/reply-policy';
 import {
   buildWritingSettingsPrompt,
   businessDaySendTime,
@@ -187,7 +186,7 @@ export interface ReplyAgentExecutionResult {
   delivery?: 'send' | 'later' | 'review';
   sendAt?: string | null;
   /** why it waits or why nothing was written */
-  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed';
+  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed' | 'closing_message';
   /** an alert goes (or in a test, would go) to the agent's escalation e-mail */
   wouldAlert?: boolean;
   /** the "our team has it" email that went (or in a test, would go) while this waits for a person */
@@ -1435,7 +1434,8 @@ export async function executeReplyAgentForInbound(
   // their answer and "?" means they are waiting: those are written like any other message.
   const ourLast = (threadMsgs || []).find((m: any) => m.direction === 'outbound') as { body_text?: string | null } | undefined;
   const ourWords = input.lastOutboundTouch ? cleanMessageForPrompt(input.lastOutboundTouch.replace(/^Subject:.*\n/, ''), 4000) : cleanMessageForPrompt(ourLast?.body_text, 4000);
-  if (isLowInformationReply(input.inboundBody) && !asksSomething(input.inboundBody) && !asksSomething(ourWords)) {
+  // their own words only: our quoted email under a "thanks" must not make it look like a question
+  if (isClosingAck(cleanMessageForPrompt(input.inboundBody, 600), ourWords)) {
     const lowInfoPolicy = agent.low_info_replies || 'review';
     if (lowInfoPolicy === 'skip') {
       await markMessage('needs_review', 'low_information_reply');
@@ -1469,8 +1469,8 @@ export async function executeReplyAgentForInbound(
       };
     }
 
-    // Default 'review': stage a 1-line clarifying draft WITHOUT calendar link; never auto-send
-    const lowInfoDraftBody = `${greeting}\n\nHappy to help. Would a short intro call be useful?\n\nBest,\n${signOff}`;
+    // Default 'review': stage a 1-line draft WITHOUT calendar link; never auto-send
+    const lowInfoDraftBody = `${greeting}\n\nSounds good. Just reply here if anything else comes up.\n\nBest,\n${signOff}`;
     const savedLowInfoDraft = dry ? null : await insertAiDraftSafe({
       workspace_id: input.workspaceId,
       thread_key: input.threadKey,
@@ -1502,7 +1502,7 @@ export async function executeReplyAgentForInbound(
       classifierModel: triage.classifier_model,
       draftModel: 'low_info_guard',
       confidence: triage.confidence,
-      summary: 'Low-information reply: staged 1-line clarifying draft in review (no calendar link)',
+      summary: 'Closing message: staged a 1-line draft in review, nothing sent',
     });
     return {
       handled: true,
@@ -1511,6 +1511,7 @@ export async function executeReplyAgentForInbound(
       draftId: savedLowInfoDraft?.id,
       draftBody: lowInfoDraftBody,
       delivery: 'review',
+      heldBecause: 'closing_message',
       classifierModel: triage.classifier_model,
       draftModel: 'low_info_guard',
       confidence: triage.confidence,

@@ -246,6 +246,52 @@ async function main() {
         check(stats.sent === 0 && drafts()[0].status === "pending", `${JSON.stringify(change)}: the queued reply goes back to draft`);
     }
 
+    /* ── a whole conversation, each reply quoting our email the way mail apps do ── */
+    const OURS = "Hi Priya,\n\nDo you have staff on leave or out of office often? Would a short call help?";
+    const quoting = (words: string) => `${words}\n\nOn Tue, 29 Dec 2026 at 3:00 PM Meera <meera@acme.example> wrote:\n> ${OURS.split("\n").join("\n> ")}\n> Do not reply to this email if it isn't for you. Unsubscribe: https://acme.example/u`;
+    const converse = () => {
+        setup({ max_auto_replies_per_lead: 10 });
+        table("messages")[0].body_text = OURS;
+        fake.sorter = (text) => (/unsubscribe|remove me|stop emailing/i.test(text) ? "unsubscribe" : /not now|not interested/i.test(text) ? "not_interested" : "question");
+    };
+    /** Their turn, then ours if the agent wrote one, so the next turn sees the whole thread. */
+    async function turn(words: string) {
+        const before = scheduled().length;
+        const result = await arrives(quoting(words));
+        const wrote = scheduled().length > before;
+        if (wrote) table("messages").push({ id: crypto.randomUUID(), workspace_id: WS, thread_key: "th-1", direction: "outbound", from_email: "meera@acme.example", body_text: scheduled().at(-1)!.suggested_body, received_at: new Date().toISOString(), created_at: tick() });
+        return { result, wrote };
+    }
+    converse();
+    for (const words of ["Hi", "Can you share more details?", "What does a seat cost?", "Can we book a call on Tuesday?"]) {
+        const { wrote, result } = await turn(words);
+        check(wrote, `conversation: "${words}" is answered (${result.outcome} ${result.heldBecause ?? ""})`);
+    }
+    check(!fake.prompts.at(-1)!.body.messages[1].content.includes("> "), "conversation: the quoted copies aren't sent to the AI again");
+    for (const words of ["Thanks", "ok thanks!", "Sounds good, thank you", "Got it, thanks a lot", "Thank you so much"]) {
+        converse();
+        await turn("What does a seat cost?");
+        const asked = drafts().length;
+        const { wrote } = await turn(words);
+        check(!wrote && drafts().slice(asked).every((d) => d.status === "pending") && !holding.length, `conversation: "${words}" closes it, nothing is sent`);
+    }
+    converse();
+    fake.answer = json("Hi Priya, a seat is 900 rupees a month. Would Tuesday work for a call?");
+    await turn("What does a seat cost?");
+    for (const words of ["Sure", "Sounds good", "Thanks. Can you send the details?"]) {
+        const { wrote } = await turn(words);
+        check(wrote, `conversation: "${words}" after our question is answered`);
+    }
+    converse();
+    let step = await turn("Not now, thanks. Maybe next quarter.");
+    check(!step.wrote && !holding.length, "conversation: a 'not now' gets no sales reply");
+    converse();
+    step = await turn("Please stop emailing me.");
+    check(!step.wrote && !holding.length && table("campaign_leads")[0].status === "unsubscribed", "conversation: 'stop emailing me' unsubscribes");
+    converse();
+    step = await turn("I am out of office until Monday.");
+    check(!step.wrote && step.result.outcome === "skipped_ooo", `conversation: a real out of office is still spotted (${step.result.outcome})`);
+
     /* ── Test your agent: the same decisions, nothing changed ── */
     const cases: [string, string, Row?][] = [
         ["How much does a seat cost?", "later"],
