@@ -1274,7 +1274,8 @@ export function LeadDiscoverView() {
     if (leadsToEnrich.length === 0) return;
     setEnriching(true);
     setErrorMsg(null);
-    setBannerMsg(null);
+    const slowEmails = preference !== 'phone_only' && leadsToEnrich.some((l) => l.source_provider === 'forager');
+    setBannerMsg(slowEmails ? 'Looking up emails. Forager can take up to two minutes, so keep this page open.' : null);
     const balanceBefore = balance;
     setLastCharge(null);
 
@@ -1378,6 +1379,7 @@ export function LeadDiscoverView() {
         );
       }
     } catch (err: any) {
+      setBannerMsg(null);
       setErrorMsg(err?.message || 'Enrichment failed');
     } finally {
       void refreshCredits();

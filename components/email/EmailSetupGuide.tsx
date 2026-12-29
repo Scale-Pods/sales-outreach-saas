@@ -798,7 +798,7 @@ export function EmailSetupGuide() {
       <Dialog open={isWelcomeOpen} onOpenChange={(open) => !open && dismissWelcome()}>
         <DialogContent
           data-email-guide-welcome="true"
-          className="sp-solid bg-surface text-fg border border-tint/[0.08] shadow-2xl z-[120] max-w-lg p-6"
+          className="sp-solid bg-surface text-fg border border-tint/[0.08] shadow-2xl z-[120] max-w-lg grid-cols-[minmax(0,1fr)] p-5 sm:p-6"
         >
           <DialogHeader>
             <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand/20 border border-transparent text-brand">
@@ -823,8 +823,8 @@ export function EmailSetupGuide() {
                   {step.order}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-fg truncate">{step.title}</p>
-                  <p className="text-[11px] text-fg-3 truncate">{step.subtitle}</p>
+                  <p className="text-xs font-medium text-fg">{step.title}</p>
+                  <p className="text-[11px] leading-snug text-fg-3">{step.subtitle}</p>
                 </div>
                 <span className="text-[11px] text-fg-3 tabular-nums shrink-0">
                   {step.estimatedMinutes}m
@@ -837,7 +837,7 @@ export function EmailSetupGuide() {
             <button
               type="button"
               onClick={dismissWelcome}
-              className="text-xs font-medium text-fg-3 hover:text-fg transition-colors py-1.5"
+              className="min-w-0 text-center sm:text-left text-xs font-medium text-fg-3 hover:text-fg transition-colors py-1.5"
             >
               Skip for now — reopen anytime via Setup Guide
             </button>
@@ -847,7 +847,7 @@ export function EmailSetupGuide() {
                 setSpotlightEnabled(true);
                 startGuidedSetup();
               }}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white transition-colors"
             >
               Start Guided Setup with Spotlight
               <ArrowRight className="w-3.5 h-3.5" />

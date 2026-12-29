@@ -12,7 +12,12 @@ import {
 import { expandHunterDomainContacts, hunterLeadGenProvider } from '@/lib/lead-gen/adapters/hunter';
 import { mockLeadGenProvider } from '@/lib/lead-gen/adapters/mock';
 import { mapProspeoResultToLead, prospeoLeadGenProvider } from '@/lib/lead-gen/adapters/prospeo';
-import { foragerLeadGenProvider, revealForagerContact } from '@/lib/lead-gen/adapters/forager';
+import {
+  FORAGER_EMAIL_WAIT_MS,
+  foragerLeadGenProvider,
+  revealForagerContact,
+  type ForagerRevealResult,
+} from '@/lib/lead-gen/adapters/forager';
 import { mapPdlRecordToLead, pdlLeadGenProvider } from '@/lib/lead-gen/adapters/pdl';
 import { sanitizeIcpFilters } from '@/lib/lead-gen/filter-resolver';
 import { postFilterRejection } from '@/lib/lead-gen/post-filters';
@@ -947,6 +952,9 @@ function mergeEnrichedLead(base: NormalizedLead, incoming: NormalizedLead, enric
   };
 }
 
+/** Forager lookups running at once; it rate limits single lookups. */
+const FORAGER_LANES = 5;
+
 export async function enrichPreviewLeads(params: {
   leads: NormalizedLead[];
   preference: 'email_only' | 'phone_only' | 'email_and_phone';
@@ -1129,6 +1137,41 @@ export async function enrichPreviewLeads(params: {
     const didEnrich = (reqEmail && gotEmail) || (reqPhone && gotPhone);
     const credits = json?.free_enrichment ? 0 : gotPhone && reqPhone ? 10 : gotEmail ? 1 : 0;
     return { lead: merged, didEnrich, credits };
+  }
+
+  // A Forager email can take a minute to arrive, so these people are looked up together rather
+  // than one after another, and share one waiting time.
+  const foragerFound = new Map<NormalizedLead, ForagerRevealResult | Error>();
+  if (foragerKey && foragerAccount) {
+    const queue = leads.filter(
+      (l) =>
+        String(l.source_provider || '').toLowerCase() === 'forager' &&
+        ((needEmail && !(l.email && !l.email.startsWith('preview+'))) || (needPhone && !l.phone))
+    );
+    const deadline = Date.now() + FORAGER_EMAIL_WAIT_MS;
+    let next = 0;
+    const lane = async () => {
+      while (next < queue.length && !foragerStopped) {
+        const lead = queue[next++];
+        try {
+          const r = await revealForagerContact({
+            lead,
+            wantEmail: needEmail && !(lead.email && !lead.email.startsWith('preview+')),
+            wantPhone: needPhone && !lead.phone,
+            apiKey: foragerKey,
+            accountId: foragerAccount,
+            fetchFn,
+            pollDelayMs: params.pollDelayMs === 0 ? 0 : undefined,
+            deadline,
+          });
+          if (r.stop) foragerStopped = r.error || 'Forager stopped';
+          foragerFound.set(lead, r);
+        } catch (err: any) {
+          foragerFound.set(lead, err instanceof Error ? err : new Error('Forager lookup failed'));
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FORAGER_LANES, queue.length) }, lane));
   }
 
   for (const rawLead of leads) {
@@ -1386,43 +1429,32 @@ export async function enrichPreviewLeads(params: {
     // Forager people are looked up only at Forager: no other provider is charged for them.
     if (provider === 'forager') {
       let current = lead;
-      let error: string | undefined = foragerStopped || undefined;
+      let error: string | undefined;
+      const r = foragerFound.get(rawLead);
       if (!foragerKey) error = 'Missing FORAGER_API_KEY';
       else if (!foragerAccount) error = 'Missing FORAGER_ACCOUNT_ID';
-      else if (!foragerStopped) {
-        try {
-          const r = await revealForagerContact({
-            lead,
-            wantEmail: stillNeedsEmail,
-            wantPhone: stillNeedsPhone,
-            apiKey: foragerKey,
-            accountId: foragerAccount,
-            fetchFn,
-            pollDelayMs,
-          });
-          creditsUsed += r.credits;
-          error = r.error;
-          if (r.stop) foragerStopped = r.error || 'Forager stopped';
-          if (r.email || r.phone) {
-            enrichedCount += 1;
-            current = {
-              ...lead,
-              email: r.email || lead.email,
-              email_status: r.email ? 'verified' : lead.email_status,
-              phone: r.phone || lead.phone || null,
-              phone_status: r.phone ? 'revealed' : lead.phone_status,
-              preview_only: false,
-              is_obfuscated_contact: false,
-              enriched: true,
-              enriched_by: 'forager',
-              access_tier: 'enriched',
-              enriched_at: new Date().toISOString(),
-            };
-          } else if (!error) {
-            error = 'Forager found no contact';
-          }
-        } catch (err: any) {
-          error = err?.message || 'Forager lookup failed';
+      else if (!r) error = foragerStopped || 'Forager lookup failed';
+      else if (r instanceof Error) error = r.message || 'Forager lookup failed';
+      else {
+        creditsUsed += r.credits;
+        error = r.error;
+        if (r.email || r.phone) {
+          enrichedCount += 1;
+          current = {
+            ...lead,
+            email: r.email || lead.email,
+            email_status: r.email ? 'verified' : lead.email_status,
+            phone: r.phone || lead.phone || null,
+            phone_status: r.phone ? 'revealed' : lead.phone_status,
+            preview_only: false,
+            is_obfuscated_contact: false,
+            enriched: true,
+            enriched_by: 'forager',
+            access_tier: 'enriched',
+            enriched_at: new Date().toISOString(),
+          };
+        } else if (!error) {
+          error = 'Forager found no contact';
         }
       }
       if (error) errors.push({ lead: lead.full_name, provider: 'forager', error });

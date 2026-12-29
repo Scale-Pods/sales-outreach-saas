@@ -17,6 +17,8 @@ import { friendlyProviderError } from '@/lib/lead-gen/messages';
 import { maxRunCredits } from '@/lib/lead-gen/pricing';
 
 export const dynamic = 'force-dynamic';
+/** A Forager email can take up to two minutes to arrive. */
+export const maxDuration = 300;
 export const runtime = 'nodejs';
 
 const EnrichSchema = z.object({
