@@ -27,11 +27,13 @@ export async function GET(request: NextRequest) {
     const workspace = await getActiveWorkspace(supabase, user, request);
 
     // Fetch campaigns for this workspace
-    const { data: campaigns, error: campErr } = await supabase
+    const { data: allCampaigns, error: campErr } = await supabase
       .from('campaigns')
       .select('*')
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false });
+    // WhatsApp campaigns live on the WhatsApp pages
+    const campaigns = (allCampaigns ?? []).filter((c: any) => (c?.channel ?? 'email') === 'email');
 
     if (campErr) {
       console.error('Failed to query campaigns:', campErr);
@@ -175,7 +177,7 @@ export async function POST(request: NextRequest) {
     }
 
     const workspace = await getActiveWorkspace(supabase, user, request);
-    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { name: 'Campaign name' } } });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 
@@ -272,6 +274,10 @@ export async function POST(request: NextRequest) {
         bounce_rate_threshold: effectiveBounceRate,
         insert_unsubscribe_header: Boolean(insert_unsubscribe_header),
         append_unsubscribe_footer: Boolean(append_unsubscribe_footer),
+        // Safer for reaching the inbox: no open pixel, and a plain-text first email.
+        // Both can be changed in the campaign's settings.
+        track_opens: false,
+        text_only_first_touch: true,
         // Only sent when switched on, so creating campaigns still works before migration 064.
         ...(sendInLeadTimezone ? { send_in_lead_timezone: true } : {}),
       })

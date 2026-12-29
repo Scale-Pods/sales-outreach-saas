@@ -1,23 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { escapeLikePattern, ilikeExact } from '@/lib/email/postgrest-filter';
+import { escapeLikePattern, ilikeExact, quotePostgrestValue } from '@/lib/email/postgrest-filter';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
 import { CRM_DEAL_STAGES, type CrmDealStage, MAX_DEAL_VALUE_CENTS } from '@/lib/email/crm-pipeline';
+import { contactPerson, ownPhones, whatsappMessages, withDealFacts } from '@/lib/crm/server';
+import { CAMPAIGN_STATUS_OF_STAGE } from '@/lib/crm/shared';
 
 export const dynamic = 'force-dynamic';
-
-const DEAL_STAGE_TO_CAMPAIGN_CRM: Record<string, string> = {
-  lead: 'lead',
-  interested: 'interested',
-  meeting_booked: 'meeting_booked',
-  meeting_completed: 'meeting_completed',
-  proposal_sent: 'interested',
-  won: 'won',
-  lost: 'lost',
-};
 
 export async function GET(
   request: NextRequest,
@@ -52,7 +44,18 @@ export async function GET(
         ? deal.contact_email.split('@')[1].toLowerCase()
         : null;
 
-    const [tasksRes, activitiesRes, messagesRes, companyPeopleRes] = await Promise.all([
+    // one person, whichever record or channel: their emails and their WhatsApp messages
+    const [[facts], person] = await Promise.all([
+      withDealFacts(admin, workspace.id, [deal]),
+      contactPerson(admin, workspace.id, { leadId: deal.lead_id, email: deal.contact_email, phone: deal.contact_phone }),
+    ]);
+    const emailFilter = [
+      deal.thread_key ? `thread_key.eq.${quotePostgrestValue(deal.thread_key)}` : '',
+      person.ownLeadIds.length ? `lead_id.in.(${person.ownLeadIds.join(',')})` : '',
+      ...person.emails.flatMap((e) => [`from_email.ilike.${ilikeExact(e)}`, `to_email.ilike.${ilikeExact(e)}`]),
+    ].filter(Boolean);
+
+    const [tasksRes, activitiesRes, messagesRes, companyPeopleRes, whatsapp] = await Promise.all([
       admin
         .from('crm_tasks')
         .select('*')
@@ -68,20 +71,12 @@ export async function GET(
         .eq('deal_id', deal.id)
         .order('created_at', { ascending: false })
         .limit(50),
-      deal.thread_key
+      emailFilter.length
         ? admin
             .from('messages')
-            .select('id, direction, from_email, to_email, subject, body_text, received_at, detected_intent')
+            .select('id, direction, thread_key, from_email, to_email, subject, body_text, received_at, detected_intent')
             .eq('workspace_id', workspace.id)
-            .eq('thread_key', deal.thread_key)
-            .order('received_at', { ascending: false })
-            .limit(20)
-        : deal.contact_email
-        ? admin
-            .from('messages')
-            .select('id, direction, from_email, to_email, subject, body_text, received_at, detected_intent')
-            .eq('workspace_id', workspace.id)
-            .or(`from_email.ilike.${ilikeExact(deal.contact_email)},to_email.ilike.${ilikeExact(deal.contact_email)}`)
+            .or(emailFilter.join(','))
             .order('received_at', { ascending: false })
             .limit(20)
         : Promise.resolve({ data: [] as any[] }),
@@ -93,14 +88,19 @@ export async function GET(
             .ilike('email', `%@${escapeLikePattern(emailDomain)}`)
             .limit(12)
         : Promise.resolve({ data: [] as any[] }),
+      whatsappMessages(admin, workspace.id, person, 40),
     ]);
 
     return NextResponse.json({
       success: true,
       deal: {
-        ...deal,
+        ...facts,
         value_cents: Number(deal.value_cents || 0),
       },
+      whatsapp,
+      // the number to open the chat on: the one they last wrote from or were written to
+      whatsapp_contact: whatsapp[0]?.contact || ownPhones(person)[0] || facts.contact_phone,
+      email_thread_key: deal.thread_key || (messagesRes.data || []).find((m: any) => m.thread_key)?.thread_key || null,
       tasks: tasksRes.data || [],
       activities: activitiesRes.data || [],
       messages: messagesRes.data || [],
@@ -129,7 +129,7 @@ export async function PATCH(
     if (featureGate) return featureGate;
 
     const admin = createAdminClient();
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 
@@ -245,7 +245,7 @@ export async function PATCH(
 
     // Keep linked campaign_lead.crm_status in sync on stage changes
     if (updatePayload.stage && existing.campaign_lead_id) {
-      const mappedCrm = DEAL_STAGE_TO_CAMPAIGN_CRM[updatePayload.stage];
+      const mappedCrm = CAMPAIGN_STATUS_OF_STAGE[updatePayload.stage];
       if (mappedCrm) {
         await admin
           .from('campaign_leads')

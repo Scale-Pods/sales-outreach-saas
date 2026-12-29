@@ -83,7 +83,7 @@ export function KnowledgeBase({ channel, accent }: { channel: Channel; accent: s
     );
 }
 
-type PanelProps = { kb: KB; patch: (p: Partial<KB> | ((prev: KB) => Partial<KB>)) => void };
+export type PanelProps = { kb: KB; patch: (p: Partial<KB> | ((prev: KB) => Partial<KB>)) => void };
 
 function DocsPanel({ kb, patch, accent }: PanelProps & { accent: string }) {
     const inputRef = useRef<HTMLInputElement>(null);
@@ -233,7 +233,7 @@ function SitesPanel({ kb, patch }: PanelProps) {
     );
 }
 
-function FaqPanel({ kb, patch }: PanelProps) {
+export function FaqPanel({ kb, patch }: PanelProps) {
     const [q, setQ] = useState("");
     const [a, setA] = useState("");
     const add = () => {

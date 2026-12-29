@@ -84,7 +84,7 @@ export function VoiceStats({ detailed = false }: { detailed?: boolean }) {
                 <StatCard label="No answer" value={t.noAnswer} icon={PhoneMissed} accent="#94A3B8" />
                 <StatCard label="Voicemail" value={t.voicemail} icon={Voicemail} accent="#3B82F6" />
                 <StatCard label="Avg. connected call" value={`${t.avgDuration}s`} icon={Clock} accent="rgb(var(--success))" />
-                <StatCard label="Vapi cost" value={`$${t.cost.toFixed(2)}`} icon={DollarSign} accent="rgb(var(--warning))" />
+                <StatCard label="Call cost" value={`$${t.cost.toFixed(2)}`} icon={DollarSign} accent="rgb(var(--warning))" />
             </div>
 
             {t.calls === 0 ? (

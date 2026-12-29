@@ -24,7 +24,6 @@ const GUIDE: string[][] = [
     [
         "The defaults work for most calls, so you can continue without changing anything.",
         "If the agent talks over people, lower the interruption setting. If calls run too long, lower the maximum length.",
-        "Turn on “Offer a booking link” if the goal is an appointment.",
     ],
     ["Pick the number the agent calls from. No number listed? Connect one in Setup, then press Refresh."],
     [

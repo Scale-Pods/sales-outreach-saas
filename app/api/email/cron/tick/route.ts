@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { runDispatchPass } from '@/lib/email/supabase-dispatch';
+import { runWhatsAppTick } from '@/lib/whatsapp/tick';
 import { runSupabaseReplySync } from '@/lib/email/supabase-reply-sync';
 import { dispatchDueScheduledAutopilotReplies } from '@/lib/email/reply-agent-engine';
 import { retryDueNotificationDeliveries } from '@/lib/email/reply-notifications';
@@ -21,6 +22,8 @@ import { acquireWorkerLock, releaseWorkerLock, type WorkerLock } from '@/lib/ema
 import { runDueDeliverabilityChecks } from '@/lib/email/deliverability-schedule';
 import { runScheduledLeadCleanup } from '@/lib/email/lead-retention-runner';
 import { runDailyAttentionDigest } from '@/lib/email/admin/attention-digest-runner';
+import { runBillingCycleUpkeep } from '@/lib/email/billing/upkeep';
+import { runSecurityAlerts } from '@/lib/security/alerts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,11 +85,13 @@ async function handleCronTick(request: NextRequest) {
   let syncResult: any = null;
   let dispatchResult: any = null;
   let autopilotResult: any = null;
+  let whatsappResult: any = null;
   let notificationRetryResult: any = null;
   let webhookRetryResult: any = null;
   let credentialRekeyResult: any = null;
   let verificationResult: any = null;
   let pruned: any = null;
+  let billingResult: any = null;
   let endHeartbeatWritten = false;
 
   // Evaluate dead-man's switch before updating heartbeat (e.g., when daily Vercel cron runs after Cloudflare died)
@@ -203,6 +208,15 @@ async function handleCronTick(request: NextRequest) {
       dispatchResult = { skipped: true, reason: aborted ? 'request_aborted' : 'soft_budget_exceeded' };
     }
 
+    // 2a. WhatsApp: campaign sends, template approvals and number health (lib/whatsapp/tick.ts)
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
+      try {
+        whatsappResult = await runWhatsAppTick({ deadlineMs: Math.min(startedAt + softBudgetMs - 3_000, Date.now() + 60_000) });
+      } catch (waErr: any) {
+        whatsappResult = { error: waErr?.message || 'whatsapp_tick_error' };
+      }
+    }
+
     // 2b. Dispatch due scheduled AI Reply Agent autopilot drafts (reply_delay_minutes)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 3_000) {
       try {
@@ -261,6 +275,15 @@ async function handleCronTick(request: NextRequest) {
       }
     }
 
+    // 2e. Credits: top up non-paying workspaces on their monthly date, and catch renewals whose webhook never came
+    if (!aborted && Date.now() - startedAt < softBudgetMs - 8_000) {
+      try {
+        billingResult = await runBillingCycleUpkeep(admin, { deadlineMs: startedAt + softBudgetMs - 5_000 });
+      } catch (bErr: any) {
+        billingResult = { error: bErr?.message || 'billing_upkeep_error' };
+      }
+    }
+
     // 3. Storage pruning at most once per 24 hours (if time budget permits)
     if (!aborted && Date.now() - startedAt < softBudgetMs - 5_000) {
       try {
@@ -300,6 +323,11 @@ async function handleCronTick(request: NextRequest) {
           .then(() => undefined)
           .catch(() => undefined)
       );
+    }
+
+    // 7. Unusual activity (credit spending spikes, forged billing webhooks): e-mails the owner and ScalePods.
+    if (!aborted) {
+      after(() => runSecurityAlerts(admin).then(() => undefined).catch((e) => console.error('[alerts]', e?.message || e)));
     }
 
     const durationMs = Date.now() - startedAt;
@@ -363,11 +391,13 @@ async function handleCronTick(request: NextRequest) {
         correlation_id: correlationId,
         duration_ms: durationMs,
         dispatch: dispatchResult,
+        whatsapp: whatsappResult,
         autopilot: autopilotResult,
         notifications_retry: notificationRetryResult,
         webhook_retries: webhookRetryResult,
         credential_rekey: credentialRekeyResult,
         verification: verificationResult,
+        billing: billingResult,
         sync: syncResult,
         pruned,
       },

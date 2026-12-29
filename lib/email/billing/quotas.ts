@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { BILLING_PLANS, BillingPlanConfig, BillingPlanSlug } from './plans';
 import { formatQuotaLimit, isUnlimitedQuota } from './format';
+import { allowanceWindow, cycleRollover, type CycleSubscription } from './cycle';
 
 export type SubscriptionStatus =
   | 'free'
@@ -95,6 +96,39 @@ export function hasUnexpiredPaidPeriod(
   return false;
 }
 
+export interface SendCycleRow {
+  monthly_sends_used: number;
+  cycle_resets_at: string;
+}
+
+/**
+ * Starts the monthly send counter again when the workspace's billing period has moved on: at the plan's
+ * renewal for a paying workspace, on the account's monthly anniversary otherwise. Never on the 1st as such.
+ */
+export async function applySendCycle<T extends SendCycleRow>(
+  admin: ReturnType<typeof createAdminClient>,
+  workspaceId: string,
+  sub: CycleSubscription | null,
+  row: T,
+  now: Date = new Date()
+): Promise<T> {
+  let createdAt: string | null = null;
+  if (!allowanceWindow(sub, null, now).paid) {
+    const { data } = await admin.from('workspaces').select('created_at').eq('id', workspaceId).maybeSingle();
+    createdAt = (data as any)?.created_at ?? null;
+  }
+  const next = cycleRollover(allowanceWindow(sub, createdAt, now), row.cycle_resets_at, now);
+  if (!next) return row;
+  const patch = {
+    cycle_resets_at: next.resetsAt,
+    ...(next.reset ? { monthly_sends_used: 0 } : {}),
+    updated_at: now.toISOString(),
+  };
+  // Only if nobody else has moved it in the meantime.
+  await admin.from('workspace_quotas').update(patch).eq('workspace_id', workspaceId).eq('cycle_resets_at', row.cycle_resets_at);
+  return { ...row, ...patch };
+}
+
 export async function syncWorkspaceQuotasRow(
   workspaceId: string,
   effectiveSlug: BillingPlanSlug
@@ -150,7 +184,7 @@ export async function getWorkspaceEntitlements(
       .eq('workspace_id', workspaceId),
     admin
       .from('workspace_quotas')
-      .select('monthly_sends_used')
+      .select('monthly_sends_used, cycle_resets_at')
       .eq('workspace_id', workspaceId)
       .maybeSingle(),
     admin
@@ -197,6 +231,8 @@ export async function getWorkspaceEntitlements(
       : null;
   const effectivePlan = overridePlan || baseEffectivePlan;
 
+  const sends = quotaRes.data ? await applySendCycle(admin, workspaceId, subRes.data as CycleSubscription | null, quotaRes.data as SendCycleRow) : null;
+
   const inboxRows = (inboxRes.data || []) as Array<{ id: string; email: string }>;
   const inboxesUsed = inboxRows.length;
   const pausedAccounts =
@@ -216,7 +252,7 @@ export async function getWorkspaceEntitlements(
       inboxes_max: effectivePlan.maxInboxes,
       active_leads_used: leadRes.count || 0,
       active_leads_max: effectivePlan.maxActiveLeads,
-      monthly_emails_used: Number(quotaRes.data?.monthly_sends_used || 0),
+      monthly_emails_used: Number(sends?.monthly_sends_used || 0),
       monthly_emails_max: effectivePlan.maxMonthlyEmails,
     },
     over_limit_inboxes: {

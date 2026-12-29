@@ -7,6 +7,7 @@ import {
   hasUnsubscribeLink,
   htmlToEditableText,
   normalizeVariableResolvedUrl,
+  previewSenderVars,
   renderPlainTextEmailPreview,
   renderPreviewLines,
   renderPreviewParagraphs,
@@ -422,7 +423,18 @@ async function main() {
     'EntityXSS'
   );
 
-  console.log('verify_body_composer: ALL 25 ASSERTIONS PASSED');
+  // 26. The editor preview reads {{RANDOM | a | b}} and fallbacks as the send does, and signs with the inbox
+  const inbox = { display_name: 'Naveen R', sender_first_name: 'Naveen', sender_last_name: 'R' };
+  const greeting = '<p>{{RANDOM | Hi | Hello}} {{first_name}},</p>\n<p>{Quick|Short} note for {{company | "your team"}}. {Hi {{first_name}}|Hey}</p>\n<p>{{sender_name}}</p>';
+  assert.deepEqual(renderPreviewParagraphs(greeting, previewSenderVars(inbox)), [
+    'Hi Alex,',
+    'Quick note for Acme Corp. Hi Alex',
+    'Naveen R',
+  ]);
+  assert.deepEqual(renderPreviewParagraphs('<p>{{nickname | "there"}} {{sender_first_name}}</p>', previewSenderVars({ display_name: 'Priya Nair' })), ['there Priya']);
+  assert.deepEqual(renderPreviewParagraphs('<p>Best {{sender_name}}</p>', previewSenderVars({})), ['Best ']);
+
+  console.log('verify_body_composer: ALL 26 ASSERTIONS PASSED');
 }
 
 main().catch((err) => {

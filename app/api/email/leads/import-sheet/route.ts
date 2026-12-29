@@ -7,14 +7,16 @@ import {
   parseCsvTextToTable,
   parseGoogleSheetsExportUrl,
 } from '@/lib/email/lead-importer';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { MAX_IMPORT_FILE_BYTES } from '@/lib/email/file-validator';
 import { readTextWithLimit } from '@/lib/email/read-limited';
+import { guessMapping } from '@/lib/leads/lead-rows';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
 const ACCESS_DENIED_MESSAGE =
-  "Google denied access to this sheet. Open the sheet → click Share → change General access from 'Restricted' to 'Anyone with the link' (Viewer), then click Load Sheet again.";
+  "Google denied access to this sheet. Open the sheet → click Share → change General access from 'Restricted' to 'Anyone with the link' (Viewer), then load it again.";
 
 async function fetchGoogleSheetCsvWithSafeRedirects(initialUrl: string): Promise<
   | { ok: true; csvText: string }
@@ -100,7 +102,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'leads_import_sheet',
       limit: 10,
       windowMs: 60_000,
@@ -110,6 +112,8 @@ export async function POST(request: NextRequest) {
     if (rateLimited) return rateLimited;
 
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
     const parsed = parseGoogleSheetsExportUrl(rawUrl);
 
@@ -128,7 +132,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const table = parseCsvTextToTable(fetched.csvText);
+    let table: ReturnType<typeof parseCsvTextToTable>;
+    try {
+      table = parseCsvTextToTable(fetched.csvText);
+    } catch (e: any) {
+      // too many rows or columns: the message says which, and what to do
+      return NextResponse.json({ success: false, error: e?.message || "This sheet couldn't be read." }, { status: 422 });
+    }
     if (table.headers.length === 0 || table.rows.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Google Sheet appears to be empty or has no data rows.' },
@@ -136,17 +146,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const hasEmailColumn = table.headers.some((h) => /e-?mail/i.test(h));
-    if (!hasEmailColumn) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            'No email column header found in this sheet. Add an "email" column header in row 1 and click Load Sheet again.',
-        },
-        { status: 422 }
-      );
-    }
+    // A sheet with no email or phone header is sent back too: the person says which column it is.
+    const hasEmailColumn = Object.values(guessMapping(table.headers, table.rows)).includes('email');
 
     return NextResponse.json({
       success: true,

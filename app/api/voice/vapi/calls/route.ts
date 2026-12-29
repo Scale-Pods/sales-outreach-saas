@@ -3,14 +3,18 @@ import { db, eq } from "@/lib/supabase/admin";
 import { bucketUrlOnly } from "@/lib/voice/engine/config";
 import { vapi, resolveVapiKey } from "@/lib/voice/vapi/server";
 import { assertCanTestCall } from "@/lib/platform/plan";
+import { placeDialnexaCall, requireDialnexaKey } from "@/lib/voice/dialnexa/server";
+import { getStack } from "@/lib/voice/profile";
+import { isDialnexaAgent } from "@/lib/voice/stack";
 
-/** Recent calls from the tenant's Vapi account (transcript, recording, cost, ended reason). */
+/** Recent calls from the tenant's Vapi account (transcript, recording, cost, ended reason); Dialnexa calls come from our own log. */
 export const GET = handle(async (req) => {
     await requireSession();
     const ws = await requireRealWorkspace();
     const { searchParams } = new URL(req.url);
     const assistantId = searchParams.get("assistantId") || undefined;
     const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit") || 50)));
+    if ((await getStack(ws.workspaceId)) === "dialnexa") return { calls: await loggedCalls(ws.workspaceId, assistantId, limit) };
     const list = await vapi<any[]>((await resolveVapiKey(req)), "/call", { query: { limit, assistantId } });
     // recordings are given as our bucket link, never Vapi's
     const stored = list.length
@@ -42,7 +46,29 @@ export const GET = handle(async (req) => {
     };
 });
 
-/** Places an outbound call: assistant + Vapi phone number → customer. */
+async function loggedCalls(workspaceId: string, assistantId: string | undefined, limit: number) {
+    const rows = await db.get<any[]>(
+        `voice_calls?workspace_id=${eq(workspaceId)}${assistantId ? `&assistant_id=${eq(assistantId)}` : ""}&order=created_at.desc&limit=${limit}&select=call_id,assistant_id,phone_number_id,direction,status,customer_phone,customer_name,started_at,created_at,duration_seconds,ended_reason,cost_usd,summary,transcript,recording_url`,
+    );
+    return rows.map((c) => ({
+        id: c.call_id,
+        assistantId: c.assistant_id,
+        phoneNumberId: c.phone_number_id,
+        type: c.direction,
+        status: c.status,
+        customerNumber: c.customer_phone,
+        customerName: c.customer_name,
+        startedAt: c.started_at ?? c.created_at,
+        durationSeconds: c.duration_seconds === null ? null : Math.round(Number(c.duration_seconds)),
+        endedReason: c.ended_reason,
+        cost: c.cost_usd === null ? null : Number(c.cost_usd),
+        summary: c.summary,
+        transcript: c.transcript,
+        recordingUrl: bucketUrlOnly(c.recording_url) ?? (Number(c.duration_seconds) > 0 ? `/api/voice/recordings/${c.call_id}` : null),
+    }));
+}
+
+/** Places an outbound call: assistant + phone number → customer. */
 export const POST = handle(async (req) => {
     const s = await requireRealWorkspace();
     const { assistantId, phoneNumberId, customerNumber, customerName, variables } = await req.json().catch(() => ({}));
@@ -54,15 +80,22 @@ export const POST = handle(async (req) => {
     for (const [k, v] of Object.entries(variables && typeof variables === "object" ? variables : {})) if (typeof v === "string" && /^[a-zA-Z_]\w{0,40}$/.test(k)) vars[k] = v.slice(0, 500);
     if (customerName) vars.first_name ??= String(customerName).split(" ")[0];
     await assertCanTestCall(s.workspaceId);
-    const call = await vapi<any>((await resolveVapiKey(req)), "/call", {
-        method: "POST",
-        body: {
-            assistantId,
-            phoneNumberId,
-            customer: { number: to, ...(customerName ? { name: String(customerName).slice(0, 40) } : {}) },
-            ...(Object.keys(vars).length ? { assistantOverrides: { variableValues: vars } } : {}),
-        },
-    });
+    let call: { id: string; status?: string };
+    if (isDialnexaAgent(assistantId)) {
+        const r = await placeDialnexaCall(await requireDialnexaKey(s.workspaceId), { agentId: assistantId, phoneNumberId, to, variables: vars });
+        if (!r.ok) throw new HttpError(400, `Dialnexa: ${r.reason}`);
+        call = { id: r.callId };
+    } else {
+        call = await vapi<any>((await resolveVapiKey(req)), "/call", {
+            method: "POST",
+            body: {
+                assistantId,
+                phoneNumberId,
+                customer: { number: to, ...(customerName ? { name: String(customerName).slice(0, 40) } : {}) },
+                ...(Object.keys(vars).length ? { assistantOverrides: { variableValues: vars } } : {}),
+            },
+        });
+    }
     // logged so it counts against the plan's test calls
     await db.insert("voice_calls", { call_id: call.id, workspace_id: s.workspaceId, source: "test", assistant_id: assistantId, phone_number_id: phoneNumberId, customer_phone: to, status: call.status ?? "queued" }, { upsert: "call_id", ignoreDuplicates: true }).catch(() => undefined);
     return { id: call.id, status: call.status ?? "queued" };

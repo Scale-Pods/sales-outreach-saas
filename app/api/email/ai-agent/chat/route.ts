@@ -1,10 +1,13 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
+import { publicMessage } from '@/lib/email/public-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { AiAttachmentInput, AiStreamEvent, runAiOpsTurn } from '@/lib/email/ai-ops-agent';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -17,7 +20,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'ai_agent_chat',
       limit: 25,
       windowMs: 60_000,
@@ -28,6 +31,8 @@ export async function POST(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const body = await request.json();
+    const badInput = inputError(body, { limits: { message: 10_000 } });
+    if (badInput) return badInput;
     const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
     const attachmentIds: string[] = Array.isArray(body.attachmentIds)
       ? body.attachmentIds.filter((x: any) => typeof x === 'string' && x.trim())
@@ -102,7 +107,7 @@ export async function POST(request: NextRequest) {
         resolvedAttachments = await Promise.all(
           upRows.map(async (u: any) => {
             let signedUrl: string | null = null;
-            if (u.kind === 'image') {
+            if (u.kind === 'image' && inWorkspaceFolder(workspace.id, u.storage_path)) {
               const { data: sData } = await admin.storage
                 .from('ai-agent-uploads')
                 .createSignedUrl(u.storage_path, 900);
@@ -266,7 +271,8 @@ export async function POST(request: NextRequest) {
             .single();
 
           if (aErr) {
-            emit({ type: 'error', message: aErr.message });
+            console.error('[ai-agent] saving the answer failed:', aErr.message);
+            emit({ type: 'error', message: 'The answer could not be saved. Please try again.' });
           } else {
             emit({
               type: 'done',
@@ -288,7 +294,8 @@ export async function POST(request: NextRequest) {
           }
         } catch (err: any) {
           if (!abortController.signal.aborted) {
-            emit({ type: 'error', message: err?.message || 'AI Ops Agent failed' });
+            console.error('[ai-agent] failed:', err?.message);
+          emit({ type: 'error', message: publicMessage(err, 'The assistant could not finish. Please try again.') });
           }
         } finally {
           try {

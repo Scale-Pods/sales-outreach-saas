@@ -1,14 +1,11 @@
 'use server';
 
-import { cookies } from 'next/headers';
-import { jwtVerify } from 'jose';
-import { getAuthSecret } from '@/lib/demo-auth';
+import { currentClaims } from '@/lib/auth/current-session';
 import { readConsents, saveConsents } from '@/lib/platform/consent';
 
 async function signedInUserId() {
-    const token = (await cookies()).get('auth_token')?.value;
-    const session = token ? await jwtVerify(token, getAuthSecret()).catch(() => null) : null;
-    return typeof session?.payload.userId === 'string' ? session.payload.userId : null;
+    const claims = await currentClaims();
+    return typeof claims?.userId === 'string' ? claims.userId : null;
 }
 
 /** null when it cannot be read, so the setting is hidden rather than shown wrong. */

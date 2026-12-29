@@ -11,6 +11,7 @@ import {
 } from '@/lib/email/agent-audience';
 import { checkLegacyGuidanceLength, parseReplyAgentSettingsPatch } from '@/lib/email/reply-agent-settings';
 import { publicAgentRow } from '@/lib/email/slack-alerts';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -157,6 +158,8 @@ export async function POST(request: NextRequest) {
     }
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body, { names: { name: 'Agent name' } });
+    if (badInput) return badInput;
 
     const name = typeof body.name === 'string' && body.name.trim()
       ? body.name.trim()
@@ -246,7 +249,7 @@ export async function POST(request: NextRequest) {
       skip_auto_replies: body.skip_auto_replies !== false,
       skip_not_interested: body.skip_not_interested !== false,
       max_auto_replies_per_lead: Math.max(1, Math.min(20, Number(body.max_auto_replies_per_lead) || 2)),
-      reply_delay_minutes: Math.max(0, Math.min(120, Number(body.reply_delay_minutes) || 2)),
+      reply_delay_minutes: Math.max(0, Math.min(120, Number.isFinite(Number(body.reply_delay_minutes ?? undefined)) ? Number(body.reply_delay_minutes) : 2)),
       calendar_link: typeof body.calendar_link === 'string' ? body.calendar_link.trim() || null : null,
       tone_instructions: typeof body.tone_instructions === 'string' ? body.tone_instructions.trim() || null : null,
       custom_constraints: typeof body.custom_constraints === 'string' ? body.custom_constraints.trim() || null : null,

@@ -1,6 +1,6 @@
 import { handle, UUID } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
-import { requirePlatformAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 import { readRange, rangeFilter } from "@/lib/date-range";
 import { voiceCosts } from "@/lib/voice/costs";
 import { providerBills } from "@/lib/admin/provider-costs";
@@ -13,7 +13,7 @@ type Row = { workspace_id: string | null; key_owner: string; provider: string; m
  * ?workspace=<id> — one client: their call costs (Vapi, Twilio, AI) and what their AI use cost the platform.
  */
 export const GET = handle(async (req) => {
-    await requirePlatformAdmin();
+    await requirePortalAdmin();
     const q = new URL(req.url).searchParams;
     const range = readRange(q);
     const ws = q.get("workspace") ?? "";

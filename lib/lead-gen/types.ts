@@ -1,4 +1,4 @@
-export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl' | 'prospeo';
+export type LeadGenProviderId = 'mock' | 'apollo' | 'hunter' | 'pdl' | 'prospeo' | 'forager';
 
 export type EnrichPreference = 'preview_only' | 'email_only' | 'phone_only' | 'email_and_phone';
 export type RevealMode = 'preview' | 'email_only' | 'phone_only' | 'email_and_phone';
@@ -109,6 +109,7 @@ export type LeadAccessTier =
   | 'pdl_starter_masked'
   | 'pdl_unlocked'
   | 'prospeo_preview'
+  | 'forager_preview'
   | 'enriched';
 
 export interface LeadPhoneEntry {
@@ -207,6 +208,8 @@ export interface NormalizedLead {
   credits_used?: number | null;
   access_tier?: LeadAccessTier;
   is_obfuscated_contact?: boolean;
+  /** The revealed email is already in this workspace (saved or blocklisted), so it isn't charged. */
+  already_owned?: boolean;
   has_email_available?: boolean;
   has_phone_available?: boolean;
   last_refreshed_at?: string | null;
@@ -241,6 +244,8 @@ export interface ProviderSearchResult {
   nextCursor?: string | null;
   /** How many people the provider says match these filters (its own estimate), when it says. */
   totalAvailable?: number | null;
+  /** Result pages the provider bills for (providers with no free preview). */
+  billableSearches?: number;
 }
 
 export interface LeadGenProvider {
@@ -260,6 +265,8 @@ export interface ProviderRunTelemetry {
   adaptation_note?: string | null;
   /** The provider's own count of people matching the filters, when it gives one. */
   total_available?: number | null;
+  /** Result pages the provider bills for; the workspace pays credits for these. */
+  billable_searches?: number;
 }
 
 export interface PreviewLinksBundle {
@@ -274,6 +281,15 @@ export interface PreviewLinksBundle {
   pdl?: {
     url: string;
     sqlQuery: string;
+  };
+  prospeo?: {
+    url: string;
+    /** The filters to set on their search page, one "Field: value" per line. */
+    filterList: string;
+  };
+  forager?: {
+    url: string;
+    filterList: string;
   };
 }
 

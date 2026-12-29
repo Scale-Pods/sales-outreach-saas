@@ -8,6 +8,19 @@ import { ScalePodsTooltip, InfoTooltip } from '@/components/email/ui/Tooltip';
 import { SkeletonBlock } from '@/components/email/ui';
 import { UniboxMessageBody } from '@/components/email/UniboxMessageBody';
 import {
+  AttachButton,
+  CopyFields,
+  EMPTY_EXTRAS,
+  FileChips,
+  ForwardDialog,
+  MessageFiles,
+  loadOriginal,
+  type ComposerExtras,
+  type ForwardTarget,
+} from '@/components/email/UniboxMailExtras';
+import { ReminderButton, ReminderStrip, useReminders } from '@/components/email/UniboxReminders';
+import { isEmailAddress, parseAddressList } from '@/lib/email/mail-extras';
+import {
   Inbox,
   Search,
   RefreshCw,
@@ -25,13 +38,14 @@ import {
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  Sparkles,
   Star,
   MoreHorizontal,
   Phone,
   MessageSquare,
   CornerUpLeft,
   CornerUpRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Info,
   Check,
   Copy,
@@ -61,15 +75,16 @@ import {
   ScalePodsEmptyEmblem,
   ScalePodsNeuralPulse,
 } from '@/components/email/ui/animations';
+import { AiMark } from '@/components/platform/ai-mark';
 
 function getAvatarColor(name: string): { bg: string; text: string; border: string } {
   const colors = [
-    { bg: 'bg-warning/10', text: 'text-warning', border: 'border-orange-500/30' },
-    { bg: 'bg-brand/10', text: 'text-brand', border: 'border-brand/30' },
-    { bg: 'bg-success/10', text: 'text-success', border: 'border-success/30' },
+    { bg: 'bg-warning/10', text: 'text-warning', border: 'border-transparent' },
+    { bg: 'bg-brand/10', text: 'text-brand', border: 'border-transparent' },
+    { bg: 'bg-success/10', text: 'text-success', border: 'border-transparent' },
     { bg: 'bg-violet2/10', text: 'text-violet2', border: 'border-purple-500/30' },
-    { bg: 'bg-warning/10', text: 'text-warning', border: 'border-warning/30' },
-    { bg: 'bg-danger/10', text: 'text-danger', border: 'border-danger/30' },
+    { bg: 'bg-warning/10', text: 'text-warning', border: 'border-transparent' },
+    { bg: 'bg-danger/10', text: 'text-danger', border: 'border-transparent' },
   ];
   let hash = 0;
   for (let i = 0; i < (name || '').length; i++) {
@@ -164,14 +179,14 @@ const CRM_STATUS_CONFIG: Record<
   { label: string; color: string; bg: string; border: string; icon: React.ElementType }
 > = {
   lead: { label: 'Lead', color: 'text-fg-2', bg: 'bg-surface-3/60', border: 'border-tint/[0.08]', icon: User },
-  interested: { label: 'Interested', color: 'text-success', bg: 'bg-success/10', border: 'border-success/30', icon: ThumbsUp },
-  meeting_booked: { label: 'Meeting Booked', color: 'text-brand', bg: 'bg-brand/10', border: 'border-brand/30', icon: CalendarCheck },
-  meeting_completed: { label: 'Meeting Completed', color: 'text-brand', bg: 'bg-brand/10', border: 'border-brand/30', icon: CalendarCheck2 },
-  won: { label: 'Won', color: 'text-warning', bg: 'bg-warning/10', border: 'border-warning/30', icon: Trophy },
+  interested: { label: 'Interested', color: 'text-success', bg: 'bg-success/10', border: 'border-transparent', icon: ThumbsUp },
+  meeting_booked: { label: 'Meeting Booked', color: 'text-brand', bg: 'bg-brand/10', border: 'border-transparent', icon: CalendarCheck },
+  meeting_completed: { label: 'Meeting Completed', color: 'text-brand', bg: 'bg-brand/10', border: 'border-transparent', icon: CalendarCheck2 },
+  won: { label: 'Won', color: 'text-warning', bg: 'bg-warning/10', border: 'border-transparent', icon: Trophy },
   out_of_office: { label: 'Out of Office', color: 'text-brand', bg: 'bg-brand/10', border: 'border-sky-500/30', icon: Plane },
-  wrong_person: { label: 'Wrong Person', color: 'text-warning', bg: 'bg-warning/10', border: 'border-orange-500/30', icon: UserX },
-  not_interested: { label: 'Not Interested', color: 'text-danger', bg: 'bg-danger/10', border: 'border-danger/30', icon: ThumbsDown },
-  unsubscribe: { label: 'Unsubscribe', color: 'text-danger', bg: 'bg-danger/10', border: 'border-danger/40', icon: MailMinus },
+  wrong_person: { label: 'Wrong Person', color: 'text-warning', bg: 'bg-warning/10', border: 'border-transparent', icon: UserX },
+  not_interested: { label: 'Not Interested', color: 'text-danger', bg: 'bg-danger/10', border: 'border-transparent', icon: ThumbsDown },
+  unsubscribe: { label: 'Unsubscribe', color: 'text-danger', bg: 'bg-danger/10', border: 'border-transparent', icon: MailMinus },
   lost: { label: 'Lost', color: 'text-fg-3', bg: 'bg-surface/60', border: 'border-tint/[0.16]', icon: XCircle },
 };
 
@@ -203,7 +218,7 @@ function formatRelativeTime(dateString: string): string {
     const diffHours = Math.floor(diffMins / 60);
     const diffDays = Math.floor(diffHours / 24);
 
-    if (diffMins < 1) return 'Just now';
+    if (diffMins < 1) return 'just now';
     if (diffMins < 60) return `${diffMins}m ago`;
     if (diffHours < 24) return `${diffHours}h ago`;
     if (diffDays === 1) return 'Yesterday';
@@ -228,6 +243,46 @@ function highlightMatch(text: string, query: string): React.ReactNode {
   );
 }
 
+/** Rows in the first page (enough to fill the list) and in each page after it. */
+const FIRST_PAGE = 15;
+const NEXT_PAGE = 10;
+
+/**
+ * Lists already loaded in this visit, by filter query. Coming back to the Unibox or to a tab shows
+ * the last list at once while it refreshes. Kept in memory only, so a reload (which switching
+ * workspace or signing out does) empties it.
+ */
+type CachedList = {
+  threads: ThreadSummary[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  total: number;
+  folderCounts: Record<string, number> | null;
+  viewCounts: { needs_attention: number; replies: number; all: number; sent_no_reply: number };
+  otherConversations: number | null;
+};
+const listCache = new Map<string, CachedList>();
+
+function rememberList(key: string, value: CachedList) {
+  listCache.delete(key);
+  listCache.set(key, value);
+  if (listCache.size > 20) listCache.delete(listCache.keys().next().value as string);
+}
+
+async function requestThreadPage(key: string, limit: number, cursor: string | null, signal?: AbortSignal) {
+  const params = new URLSearchParams(key);
+  params.set('limit', String(limit));
+  if (cursor) params.set('cursor', cursor);
+  const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { signal, cache: 'no-store' });
+  return res.json();
+}
+
+/** Newest rows first, keeping the older pages already on screen. */
+function mergeThreads(fresh: ThreadSummary[], current: ThreadSummary[]): ThreadSummary[] {
+  const seen = new Set(fresh.map((t) => t.thread_key));
+  return [...fresh, ...current.filter((t) => !seen.has(t.thread_key))];
+}
+
 export function SupabaseUniboxView({
   onActiveThreadChange,
 }: {
@@ -239,6 +294,9 @@ export function SupabaseUniboxView({
   threadsRef.current = threads;
   const [isLoadingThreads, setIsLoadingThreads] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
+  const [otherConversations, setOtherConversations] = useState<number | null>(null);
   const [hasMoreThreads, setHasMoreThreads] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [totalThreadsCount, setTotalThreadsCount] = useState<number>(0);
@@ -305,6 +363,15 @@ export function SupabaseUniboxView({
     }
   });
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  // The folder column can shrink to its icons, so the mail gets the width.
+  const [slimRail, setSlimRail] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return JSON.parse(window.localStorage.getItem('scalepods:unibox:v2:prefs') || '{}').slimRail === true;
+    } catch {
+      return false;
+    }
+  });
   const [selectedThreadKeys, setSelectedThreadKeys] = useState<string[]>([]);
   const [showAllMessagesInThread, setShowAllMessagesInThread] = useState(false);
   const [confirmSuppressedSend, setConfirmSuppressedSend] = useState(false);
@@ -406,7 +473,7 @@ export function SupabaseUniboxView({
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail || {};
       if (detail.source === 'unibox') return;
-      fetchThreads(undefined, true);
+      fetchThreadsRef.current(undefined, true);
     };
     window.addEventListener('scalepods:data-mutated', handler);
     return () => window.removeEventListener('scalepods:data-mutated', handler);
@@ -431,6 +498,16 @@ export function SupabaseUniboxView({
   const [isPolishMenuOpen, setIsPolishMenuOpen] = useState(false);
   const [isSendingReply, setIsSendingReply] = useState(false);
   const replySendLockRef = useRef(false);
+
+  // CC, BCC and files being added to the reply, kept per conversation.
+  const [extrasByThread, setExtrasByThread] = useState<Record<string, ComposerExtras>>({});
+  const extras = (selectedThreadKey && extrasByThread[selectedThreadKey]) || EMPTY_EXTRAS;
+  const patchExtras = (patch: Partial<ComposerExtras>, key: string | null = selectedThreadKey) => {
+    if (!key) return;
+    setExtrasByThread((prev) => ({ ...prev, [key]: { ...(prev[key] || EMPTY_EXTRAS), ...patch } }));
+  };
+  const [forwardTarget, setForwardTarget] = useState<ForwardTarget | null>(null);
+  const [isLoadingReplyAll, setIsLoadingReplyAll] = useState(false);
 
   // Persist unsaved Unibox reply draft across navigation or expired-session re-auth
   useEffect(() => {
@@ -467,6 +544,8 @@ export function SupabaseUniboxView({
     } | null;
   } | null>(null);
 
+  const reminderState = useReminders(threadMessages.length ? threadMessages[threadMessages.length - 1].id : null);
+
   // AI Copilot State (default closed on viewports < 1600px so thread pane stays wide)
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
 
@@ -474,12 +553,12 @@ export function SupabaseUniboxView({
     try {
       window.localStorage.setItem(
         'scalepods:unibox:v2:prefs',
-        JSON.stringify({ primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth })
+        JSON.stringify({ primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth, slimRail })
       );
     } catch {
       // ignore storage errors
     }
-  }, [primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth]);
+  }, [primaryView, dateRangeChoice, scopeFilter, density, listPaneWidth, slimRail]);
 
   useEffect(() => {
     setShowAllMessagesInThread(false);
@@ -528,7 +607,7 @@ export function SupabaseUniboxView({
                   const n = Number(sd.newMessages ?? (Number(sd.repliesFound || 0) + Number(sd.bouncesFound || 0)));
                   if (n > 0) {
                     setSyncNotice(`${n} new repl${n === 1 ? 'y' : 'ies'} synced`);
-                    fetchThreads(undefined, true);
+                    fetchThreadsRef.current(undefined, true);
                   }
                 }
               })
@@ -549,6 +628,8 @@ export function SupabaseUniboxView({
       .catch(() => {});
   }, []);
   const [pendingDraft, setPendingDraft] = useState<any>(null);
+  // the conversation whose AI draft card is opened out; it starts small so the mail stays in view
+  const [openDraftFor, setOpenDraftFor] = useState<string | null>(null);
   const [isLoadingDraft, setIsLoadingDraft] = useState(false);
   const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
   const [isTriagingThread, setIsTriagingThread] = useState(false);
@@ -562,12 +643,10 @@ export function SupabaseUniboxView({
 
   const { query: dateQuery } = useDateRange();
   const buildThreadParams = useCallback(
-    (cursorVal?: string | null) => {
+    () => {
       const params = new URLSearchParams();
-      params.set('limit', '50');
       params.set('view', primaryView);
       params.set('range', dateRangeChoice);
-      if (cursorVal) params.set('cursor', cursorVal);
       if (selectedFolder === 'unread') {
         params.set('unread_only', 'true');
       } else if (selectedFolder === 'assigned_to_me') {
@@ -591,58 +670,162 @@ export function SupabaseUniboxView({
     [primaryView, dateRangeChoice, selectedFolder, scopeFilter, selectedCampaignId, selectedAccountId, espFilter, unreadOnlyToggle, hasAiDraftOnly, sortBy, searchQuery, dateQuery]
   );
 
-  // 1. Fetch thread summaries (paginated 50/page with server counts & AbortController cleanup)
+  // 1. Fetch thread summaries: a small first page, then small pages as the list is scrolled, each
+  // one already fetched before it is needed.
+  const listKey = buildThreadParams().toString();
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  // The filter query whose rows are on screen (differs from listKey while a new one loads).
+  const shownKeyRef = useRef('');
+  const nextCursorRef = useRef<string | null>(null);
+  nextCursorRef.current = nextCursor;
+  const loadingMoreRef = useRef(false);
+  const prefetchRef = useRef<{ id: string; page: Promise<any> } | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  const applyList = (key: string, list: CachedList) => {
+    shownKeyRef.current = key;
+    setThreads(list.threads);
+    setHasMoreThreads(list.hasMore);
+    setNextCursor(list.nextCursor);
+    setTotalThreadsCount(list.total);
+    if (list.folderCounts) setServerFolderCounts(list.folderCounts);
+    setViewCounts(list.viewCounts);
+    setOtherConversations(list.otherConversations);
+    // Auto-select first thread on desktop if none selected (via ref so thread clicks never re-trigger fetchThreads)
+    if (!selectedThreadKeyRef.current && list.threads.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setSelectedThreadKey(list.threads[0].thread_key);
+    }
+  };
+
   const fetchThreads = useCallback(async (signal?: AbortSignal, silent = false) => {
+    const key = buildThreadParams().toString();
+    // A refresh of the list on screen keeps as many rows as were loaded.
+    const onScreen = shownKeyRef.current === key ? threadsRef.current : [];
+    const limit = Math.min(Math.max(onScreen.length, FIRST_PAGE), 100);
     try {
-      if (!silent) setIsLoadingThreads(true);
-      const params = buildThreadParams(null);
-      const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { signal });
-      const data = await res.json();
-      if (data.success) {
-        setThreads(data.threads || []);
-        setHasMoreThreads(Boolean(data.has_more));
-        setNextCursor(data.next_cursor || null);
-        setTotalThreadsCount(Number(data.total_threads ?? (data.threads || []).length));
-        if (data.folder_counts) setServerFolderCounts(data.folder_counts);
-        if (data.view_counts) setViewCounts(data.view_counts);
-        // Auto-select first thread on desktop if none selected (via ref so thread clicks never re-trigger fetchThreads)
-        if (!selectedThreadKeyRef.current && data.threads?.length > 0 && typeof window !== 'undefined' && window.innerWidth >= 1024) {
-          setSelectedThreadKey(data.threads[0].thread_key);
+      if (!silent) {
+        setListFailed(false);
+        setLoadMoreFailed(false);
+        setPendingPolledThreads(null);
+        const cached = listCache.get(key);
+        if (cached) {
+          applyList(key, cached);
+          if (listRef.current) listRef.current.scrollTop = 0;
         }
+        setIsLoadingThreads(!cached);
       }
+      prefetchRef.current = null;
+      const data = await requestThreadPage(key, limit, null, signal);
+      if (key !== listKeyRef.current) return;
+      if (!data.success) {
+        if (shownKeyRef.current !== key) setListFailed(true);
+        return;
+      }
+      const fresh: ThreadSummary[] = data.threads || [];
+      const current = shownKeyRef.current === key ? threadsRef.current : [];
+      // Rows past the 100 one request can return stay as they are.
+      const keepTail = current.length > 100;
+      setListFailed(false);
+      applyList(key, {
+        threads: keepTail ? mergeThreads(fresh, current.slice(100)) : fresh,
+        hasMore: keepTail ? true : Boolean(data.has_more),
+        nextCursor: keepTail ? nextCursorRef.current : data.next_cursor || null,
+        total: Number(data.total_threads ?? fresh.length),
+        folderCounts: data.folder_counts || null,
+        viewCounts: data.view_counts || { needs_attention: 0, replies: 0, all: 0, sent_no_reply: 0 },
+        otherConversations: data.other_conversations ?? null,
+      });
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
         console.error('Failed to load threads:', err);
+        if (shownKeyRef.current !== key) setListFailed(true);
       }
     } finally {
-      setIsLoadingThreads(false);
+      if (!signal?.aborted && key === listKeyRef.current) setIsLoadingThreads(false);
     }
   }, [buildThreadParams]);
+  const fetchThreadsRef = useRef(fetchThreads);
+  fetchThreadsRef.current = fetchThreads;
+
+  // Keep the cache in step with what is on screen (more pages, read marks, status changes).
+  useEffect(() => {
+    if (!shownKeyRef.current) return;
+    rememberList(shownKeyRef.current, {
+      threads,
+      hasMore: hasMoreThreads,
+      nextCursor,
+      total: totalThreadsCount,
+      folderCounts: serverFolderCounts,
+      viewCounts,
+      otherConversations,
+    });
+  }, [threads, hasMoreThreads, nextCursor, totalThreadsCount, serverFolderCounts, viewCounts, otherConversations]);
+
+  // Fetch the next page ahead of the scroll.
+  useEffect(() => {
+    const key = shownKeyRef.current;
+    if (!key || key !== listKey || !hasMoreThreads || !nextCursor || isLoadingThreads) return;
+    const id = `${key}&cursor=${nextCursor}`;
+    if (prefetchRef.current?.id === id) return;
+    prefetchRef.current = { id, page: requestThreadPage(key, NEXT_PAGE, nextCursor).catch(() => null) };
+  }, [listKey, hasMoreThreads, nextCursor, isLoadingThreads, threads]);
 
   const loadMoreThreads = async () => {
-    if (isLoadingMore || !hasMoreThreads || !nextCursor) return;
+    const key = shownKeyRef.current;
+    if (loadingMoreRef.current || !hasMoreThreads || !nextCursor || key !== listKeyRef.current) return;
+    loadingMoreRef.current = true;
     try {
       setIsLoadingMore(true);
-      const params = buildThreadParams(nextCursor);
-      const res = await fetch(`/api/email/unibox/threads?${params.toString()}`);
-      const data = await res.json();
-      if (data.success) {
-        setThreads((prev) => {
-          const seen = new Set(prev.map((t) => t.thread_key));
-          const extra = (data.threads || []).filter((t: ThreadSummary) => !seen.has(t.thread_key));
-          return [...prev, ...extra];
-        });
-        setHasMoreThreads(Boolean(data.has_more));
-        setNextCursor(data.next_cursor || null);
-        setTotalThreadsCount(Number(data.total_threads ?? totalThreadsCount));
-        if (data.folder_counts) setServerFolderCounts(data.folder_counts);
+      setLoadMoreFailed(false);
+      const id = `${key}&cursor=${nextCursor}`;
+      const ahead = prefetchRef.current?.id === id ? await prefetchRef.current.page : null;
+      const data = ahead?.success ? ahead : await requestThreadPage(key, NEXT_PAGE, nextCursor);
+      if (key !== listKeyRef.current) return;
+      if (!data.success) {
+        setLoadMoreFailed(true);
+        return;
       }
+      prefetchRef.current = null;
+      setThreads((prev) => {
+        const seen = new Set(prev.map((t) => t.thread_key));
+        const extra = (data.threads || []).filter((t: ThreadSummary) => !seen.has(t.thread_key));
+        return [...prev, ...extra];
+      });
+      setHasMoreThreads(Boolean(data.has_more));
+      setNextCursor(data.next_cursor || null);
+      setTotalThreadsCount(Number(data.total_threads ?? totalThreadsCount));
     } catch (err) {
       console.error('Failed loading more threads:', err);
+      setLoadMoreFailed(true);
     } finally {
+      loadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
   };
+  const loadMoreRef = useRef(loadMoreThreads);
+  loadMoreRef.current = loadMoreThreads;
+
+  // Load more when the end of the list is close. Re-armed after each page, so a tall screen fills up.
+  useEffect(() => {
+    if (!hasMoreThreads || isLoadingThreads || isLoadingMore || loadMoreFailed || starredOnly) return;
+    // Nothing to show yet although there is more (an older database filters after paging): keep going.
+    if (threads.length === 0) {
+      loadMoreRef.current();
+      return;
+    }
+    const end = moreRef.current;
+    if (!end || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) loadMoreRef.current();
+      },
+      { root: listRef.current, rootMargin: '0px 0px 500px 0px' }
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [hasMoreThreads, nextCursor, isLoadingThreads, isLoadingMore, loadMoreFailed, starredOnly, threads.length]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -945,9 +1128,7 @@ export function SupabaseUniboxView({
       if (inFlight) return;
       inFlight = true;
       try {
-        const params = buildThreadParams(null);
-        const res = await fetch(`/api/email/unibox/threads?${params.toString()}`, { cache: 'no-store' });
-        const data = await res.json().catch(() => null);
+        const data = await requestThreadPage(buildThreadParams().toString(), FIRST_PAGE, null).catch(() => null);
         if (cancelled || !data?.success || !Array.isArray(data.threads)) return;
         const incoming: ThreadSummary[] = data.threads;
         const existingMap = new Map(threadsRef.current.map((t) => [t.thread_key, t.latest_message?.id]));
@@ -1177,11 +1358,15 @@ export function SupabaseUniboxView({
         threadMessages[threadMessages.length - 1]?.id ||
         threadContext?.latest_message_id ||
         null;
+      const sending = extrasByThread[sendKey] || EMPTY_EXTRAS;
       const res = await fetch(`/api/email/unibox/threads/${encoded}/reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bodyText: bodyToSend,
+          cc: sending.cc,
+          bcc: sending.bcc,
+          attachments: sending.files,
           expected_last_message_id: expectedLastMessageId,
           expected_message_count: threadMessages.length,
           ...(forceSend ? { force_send: true } : {}),
@@ -1211,6 +1396,8 @@ export function SupabaseUniboxView({
           setOriginalUserDraft(null);
         }
         setReplyCollision(null);
+        setExtrasByThread(({ [sendKey]: _sent, ...rest }) => rest);
+        reminderState.reload();
         setReplyNotification({ type: 'success', message: 'Reply sent successfully' });
         await fetchThreadDetail(selectedThreadKey);
         await fetchThreads(undefined, true);
@@ -1233,6 +1420,28 @@ export function SupabaseUniboxView({
     }
   };
 
+  // Puts everyone else from their latest email into CC.
+  const handleReplyAll = async () => {
+    const inbound = [...threadMessages].reverse().find((m) => m.direction === 'inbound');
+    const key = selectedThreadKey;
+    if (!inbound || !key) return;
+    setIsLoadingReplyAll(true);
+    try {
+      const info = await loadOriginal(inbound.id);
+      if (info.replyAll.length === 0) {
+        setReplyNotification({ type: 'success', message: 'Nobody else was on their email.' });
+      } else {
+        patchExtras({ cc: info.replyAll.join(', '), showCc: true }, key);
+        setReplyNotification(null);
+      }
+      composerRef.current?.focus();
+    } catch (err: any) {
+      setReplyNotification({ type: 'error', message: err?.message || "Couldn't read who was copied." });
+    } finally {
+      setIsLoadingReplyAll(false);
+    }
+  };
+
   const cancelUndoSend = useCallback(() => {
     if (undoTimerRef.current) {
       clearInterval(undoTimerRef.current);
@@ -1249,6 +1458,11 @@ export function SupabaseUniboxView({
     if (!selectedThreadKey || !bodyToSend || isSendingReply || pendingUndoSend) return;
     if (threadContext?.is_suppressed && !forceSend && !confirmSuppressedSend) {
       setConfirmSuppressedSend(true);
+      return;
+    }
+    const badAddress = [...parseAddressList(extras.cc), ...parseAddressList(extras.bcc)].find((a) => !isEmailAddress(a));
+    if (badAddress) {
+      setReplyNotification({ type: 'error', message: `"${badAddress}" is not a valid email address.` });
       return;
     }
     setConfirmSuppressedSend(false);
@@ -1581,6 +1795,8 @@ export function SupabaseUniboxView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [displayedThreads, selectedThreadKey]);
 
+  const latestInboundId = [...threadMessages].reverse().find((m) => m.direction === 'inbound')?.id || null;
+
   const clearAllFilters = () => {
     setPrimaryView('replies');
     setDateRangeChoice('30d');
@@ -1597,12 +1813,12 @@ export function SupabaseUniboxView({
   };
 
   return (
-    <div className="h-[calc(100vh-80px)] flex flex-col bg-canvas rounded-xl border border-line overflow-hidden text-fg">
+    <div data-unibox="" className="h-full min-h-[400px] flex flex-col bg-canvas overflow-hidden text-fg">
       <div className="sr-only" aria-live="polite">
         {pendingPolledThreads ? `${pendingPolledThreads.count} new replies available` : syncNotice || ''}
       </div>
       {engineDownSince !== null && (
-        <div className="px-4 py-2 bg-danger/10 border-b border-danger/30 text-xs text-danger flex items-center justify-between gap-2">
+        <div className="px-4 py-2 bg-danger/10 border-b border-transparent text-xs text-danger flex items-center justify-between gap-2">
           <span>
             Automatic reply sync hasn&apos;t run since{' '}
             {engineDownSince === 'unknown' ? 'unknown time' : new Date(engineDownSince).toLocaleString()}.
@@ -1622,24 +1838,24 @@ export function SupabaseUniboxView({
         {/* ========================================================= */}
         {/* PANE 1: LEFT STATUS & FOLDER FILTER RAIL (210px)          */}
         {/* ========================================================= */}
-        <aside className="hidden lg:flex w-[56px] xl:w-[204px] bg-surface border-r border-line flex-col shrink-0 transition-all">
+        <aside className={`hidden lg:flex w-[56px] bg-surface border-r border-line flex-col shrink-0 transition-all ${slimRail ? 'unibox-rail-slim' : 'unibox-rail xl:w-[184px]'}`}>
           {/* Top Bar: Title + Sync Action */}
           <div
             data-guide="email-unibox-ai"
             className="p-2.5 xl:p-3 border-b border-line space-y-1.5"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className={`flex items-center justify-between gap-2 ${slimRail ? 'flex-col' : ''}`}>
               <div className="flex items-center gap-2 min-w-0">
                 <Inbox className="w-4 h-4 text-brand shrink-0" />
-                <h2 className="hidden xl:block text-xs font-medium text-fg truncate">Unibox</h2>
+                <h2 className={`hidden text-xs font-medium text-fg truncate ${slimRail ? '' : 'xl:block'}`}>Unibox</h2>
               </div>
-              <div className="hidden xl:flex items-center gap-1 shrink-0">
+              <div className={`hidden items-center gap-1 shrink-0 xl:flex ${slimRail ? 'flex-col' : ''}`}>
                 <Popover>
                   <PopoverTrigger asChild>
                     <button
                       type="button"
-                      title="Per-inbox sync status"
-                      aria-label="Per-inbox sync status"
+                      title="When each inbox was last checked"
+                      aria-label="When each inbox was last checked"
                       className="p-1 rounded text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
                     >
                       <Info className="w-3.5 h-3.5" />
@@ -1681,20 +1897,19 @@ export function SupabaseUniboxView({
                     type="button"
                     onClick={handleSyncNow}
                     disabled={isSyncing}
-                    aria-label="Sync inboxes now"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-surface-2 border border-line text-fg-2 hover:text-fg transition-colors disabled:opacity-50 shrink-0"
+                    aria-label="Check for new replies now"
+                    className="inline-flex items-center justify-center p-1.5 rounded bg-surface-2 border border-line text-fg-2 hover:text-fg transition-colors disabled:opacity-50 shrink-0"
                   >
                     {isSyncing ? (
                       <ScalePodsSignalRadar size={13} fast className="text-brand" />
                     ) : (
                       <RefreshCw className="w-3 h-3" />
                     )}
-                    <span>Sync now</span>
                   </button>
                 </ScalePodsTooltip>
               </div>
             </div>
-            <div className="hidden xl:flex items-center justify-between text-[10px] text-fg-3 tabular-nums">
+            <div className={`hidden items-center justify-between text-[10px] text-fg-3 tabular-nums ${slimRail ? '' : 'xl:flex'}`}>
               <span>
                 {lastSyncedAt
                   ? `Last synced ${formatRelativeTime(lastSyncedAt)}`
@@ -1705,9 +1920,10 @@ export function SupabaseUniboxView({
           </div>
 
           {/* Folder Filter Nav */}
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <div className="unibox-folders flex-1 overflow-y-auto p-2 space-y-1">
             <button
               onClick={() => setSelectedFolder('all')}
+              title="All conversations"
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'all'
                   ? 'bg-brand/10 text-brand'
@@ -1723,6 +1939,7 @@ export function SupabaseUniboxView({
 
             <button
               onClick={() => setSelectedFolder('unread')}
+              title="Unread"
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'unread'
                   ? 'bg-brand/10 text-brand'
@@ -1738,6 +1955,7 @@ export function SupabaseUniboxView({
 
             <button
               onClick={() => setSelectedFolder('assigned_to_me')}
+              title="Assigned to me"
               className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 selectedFolder === 'assigned_to_me'
                   ? 'bg-brand/10 text-brand'
@@ -1750,7 +1968,7 @@ export function SupabaseUniboxView({
               </div>
             </button>
 
-            <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-fg-3">
+            <div className="unibox-rail-label pt-3 pb-1 px-2.5 text-[11px] font-medium text-fg-3">
               Status
             </div>
 
@@ -1763,6 +1981,7 @@ export function SupabaseUniboxView({
                 <button
                   key={statusKey}
                   onClick={() => setSelectedFolder(statusKey)}
+                  title={config.label}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                     isSelected
                       ? 'bg-brand/10 text-brand'
@@ -1782,6 +2001,16 @@ export function SupabaseUniboxView({
               );
             })}
           </div>
+          <button
+            type="button"
+            onClick={() => setSlimRail((v) => !v)}
+            aria-pressed={slimRail}
+            aria-label={slimRail ? 'Show folder names' : 'Hide folder names'}
+            title={slimRail ? 'Show folder names' : 'Hide folder names'}
+            className="hidden h-9 shrink-0 items-center justify-center border-t border-line text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg xl:flex"
+          >
+            {slimRail ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
         </aside>
 
         {/* ========================================================= */}
@@ -1825,7 +2054,7 @@ export function SupabaseUniboxView({
                     title="Filter"
                     className={`relative p-1.5 rounded-lg border transition-colors shrink-0 ${
                       filterBadgeCount > 0
-                        ? 'bg-brand/10 border-brand/40 text-brand'
+                        ? 'bg-brand/10 border-transparent text-brand'
                         : 'bg-surface-2 border-line text-fg-2 hover:text-fg'
                     }`}
                   >
@@ -2032,7 +2261,7 @@ export function SupabaseUniboxView({
                     {isBatchTriaging ? (
                       <ScalePodsMicroLoader variant="pulse" size={12} className="text-brand" />
                     ) : (
-                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      <AiMark className="w-3.5 h-3.5 text-brand" />
                     )}
                     <span>Label new replies with AI</span>
                   </button>
@@ -2107,7 +2336,7 @@ export function SupabaseUniboxView({
           )}
           {/* Bulk Actions Bar */}
           {selectedThreadKeys.length > 0 && (
-            <div className="px-3 py-2 bg-brand/10 border-b border-brand/30 flex items-center justify-between gap-2 text-[11px]">
+            <div className="px-3 py-2 bg-brand/10 border-b border-transparent flex items-center justify-between gap-2 text-[11px]">
               <span className="font-semibold text-brand tabular-nums">
                 {selectedThreadKeys.length} selected
               </span>
@@ -2145,23 +2374,27 @@ export function SupabaseUniboxView({
             </div>
           )}
 
+          {reminderState.supported && (
+            <ReminderStrip reminders={reminderState.reminders} onOpen={setSelectedThreadKey} />
+          )}
+
           {/* Thread Cards List */}
-          <div className="flex-1 overflow-y-auto divide-y divide-line/60">
+          <div ref={listRef} className="flex-1 overflow-y-auto divide-y divide-line/60">
             {pendingPolledThreads && pendingPolledThreads.count > 0 && (
               <div className="sticky top-0 z-10 p-2 bg-surface border-b border-line flex justify-center">
                 <button
                   type="button"
                   onClick={() => {
-                    setThreads(pendingPolledThreads.threads);
+                    setThreads((prev) => mergeThreads(pendingPolledThreads.threads, prev));
                     setPendingPolledThreads(null);
                   }}
-                  className="px-3 py-1 rounded-full bg-brand/20 border border-brand/40 text-[11px] font-semibold text-brand hover:bg-brand/30 transition-colors tabular-nums"
+                  className="px-3 py-1 rounded-full bg-brand/20 border border-transparent text-[11px] font-semibold text-brand hover:bg-brand/30 transition-colors tabular-nums"
                 >
                   {pendingPolledThreads.count} new repl{pendingPolledThreads.count === 1 ? 'y' : 'ies'}
                 </button>
               </div>
             )}
-            {isLoadingThreads ? (
+            {isLoadingThreads || (threads.length === 0 && hasMoreThreads && !loadMoreFailed && !starredOnly) ? (
               <div className="p-3 space-y-2">
                 {Array.from({ length: 7 }).map((_, i) => (
                   <div key={i} className="p-3 rounded-lg bg-surface-2/60 border border-tint/[0.05] space-y-2">
@@ -2173,6 +2406,17 @@ export function SupabaseUniboxView({
                     <SkeletonBlock className="h-2.5 w-full" />
                   </div>
                 ))}
+              </div>
+            ) : listFailed ? (
+              <div className="p-8 text-center space-y-3">
+                <p className="text-xs text-fg font-medium">Couldn&apos;t load your conversations</p>
+                <button
+                  type="button"
+                  onClick={() => fetchThreads()}
+                  className="px-2.5 py-1 rounded-md bg-brand/20 border border-transparent text-[11px] font-medium text-brand hover:bg-brand/30"
+                >
+                  Try again
+                </button>
               </div>
             ) : displayedThreads.length === 0 ? (
               <div className="p-8 text-center space-y-3">
@@ -2194,10 +2438,14 @@ export function SupabaseUniboxView({
                       <p className="text-xs text-fg font-medium">
                         {filterBadgeCount > 0 || searchQuery || selectedFolder !== 'all'
                           ? 'No replies match these filters'
+                          : scopeFilter === 'campaign'
+                          ? 'No campaign replies yet'
                           : 'No replies yet'}
                       </p>
                       <p className="text-[11px] text-fg-3 leading-relaxed">
-                        Replies appear here automatically.{' '}
+                        {scopeFilter === 'campaign' && otherConversations
+                          ? `Replies to your email campaigns show here. Your inboxes also hold ${otherConversations.toLocaleString()} other conversation${otherConversations === 1 ? '' : 's'}. `
+                          : 'Replies appear here automatically. '}
                         {lastSyncedAt ? `Last synced ${formatRelativeTime(lastSyncedAt)}.` : 'Not synced yet.'}
                       </p>
                     </>
@@ -2208,10 +2456,22 @@ export function SupabaseUniboxView({
                     type="button"
                     onClick={handleSyncNow}
                     disabled={isSyncing}
-                    className="px-2.5 py-1 rounded-md bg-brand/20 border border-brand/30 text-[11px] font-medium text-brand hover:bg-brand/30"
+                    className="px-2.5 py-1 rounded-md bg-brand/20 border border-transparent text-[11px] font-medium text-brand hover:bg-brand/30"
                   >
                     {isSyncing ? 'Syncing...' : 'Sync now'}
                   </button>
+                  {scopeFilter === 'campaign' && Boolean(otherConversations) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScopeFilter('all');
+                        setPrimaryView('all');
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-surface-2 border border-line text-[11px] font-medium text-fg-2 hover:text-fg"
+                    >
+                      Show all mail
+                    </button>
+                  )}
                   {(filterBadgeCount > 0 || searchQuery || selectedFolder !== 'all') && (
                     <button
                       type="button"
@@ -2329,7 +2589,7 @@ export function SupabaseUniboxView({
                             )}
                             {t.has_ai_draft && (
                               <span className="inline-flex items-center gap-1 font-medium text-brand">
-                                <Sparkles className="w-3 h-3" />
+                                <AiMark className="w-3 h-3" />
                                 AI draft ready
                               </span>
                             )}
@@ -2355,19 +2615,28 @@ export function SupabaseUniboxView({
                 );
               })
             )}
-            {hasMoreThreads && (
-              <div className="p-3 bg-surface border-t border-line text-center space-y-1.5">
+            {hasMoreThreads && !isLoadingThreads && (
+              <div ref={moreRef} className="p-3 bg-surface border-t border-line text-center space-y-2">
+                {isLoadingMore &&
+                  Array.from({ length: 2 }).map((_, i) => (
+                    <div key={i} className="p-3 rounded-lg bg-surface-2/60 border border-tint/[0.05] space-y-2">
+                      <SkeletonBlock className="h-3.5 w-32" />
+                      <SkeletonBlock className="h-3 w-48" />
+                    </div>
+                  ))}
                 <div className="text-[10px] text-fg-3 tabular-nums">
-                  Loaded {threads.length} of {totalThreadsCount.toLocaleString()} threads
+                  Loaded {threads.length.toLocaleString()} of {totalThreadsCount.toLocaleString()} conversations
                 </div>
-                <button
-                  type="button"
-                  onClick={loadMoreThreads}
-                  disabled={isLoadingMore}
-                  className="w-full py-1.5 px-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line text-xs font-medium text-brand transition-colors disabled:opacity-50"
-                >
-                  {isLoadingMore ? 'Loading more threads...' : 'Load More Threads'}
-                </button>
+                {(loadMoreFailed || starredOnly) && (
+                  <button
+                    type="button"
+                    onClick={loadMoreThreads}
+                    disabled={isLoadingMore}
+                    className="w-full py-1.5 px-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line text-xs font-medium text-brand transition-colors disabled:opacity-50"
+                  >
+                    {loadMoreFailed ? "Couldn't load more. Try again" : 'Load more'}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -2402,8 +2671,8 @@ export function SupabaseUniboxView({
           {selectedThreadKey && threadContext ? (
             <>
               {/* Conversation header: who, where from, status, actions */}
-              <header className="px-4 py-3 bg-surface border-b border-line flex items-center justify-between gap-3 shrink-0 min-w-0">
-                <div className="flex items-center gap-3 min-w-0 flex-1">
+              <header className="px-4 py-1.5 bg-surface border-b border-line flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 shrink-0 min-w-0">
+                <div className="flex items-center gap-3 min-w-0 flex-1 basis-full sm:basis-0">
                   <button
                     type="button"
                     onClick={() => setSelectedThreadKey(null)}
@@ -2416,7 +2685,7 @@ export function SupabaseUniboxView({
                     const leadDisplayName = threadContext.lead?.name || threadContext.lead?.email || 'Prospect';
                     const avatarStyle = getAvatarColor(leadDisplayName);
                     return (
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
+                      <div className={`w-7 h-7 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${avatarStyle.bg} ${avatarStyle.text}`}>
                         {leadDisplayName.charAt(0).toUpperCase()}
                       </div>
                     );
@@ -2458,6 +2727,7 @@ export function SupabaseUniboxView({
                         disabled={isSavingCrm}
                         onValueChange={(val) => handleCrmStatusChange(val)}
                         align="right"
+                        className="w-auto"
                         triggerClassName={`px-2.5 py-1 text-xs font-medium rounded-lg border border-line bg-canvas cursor-pointer disabled:opacity-50 transition-colors flex items-center gap-1.5 whitespace-nowrap ${curCfg.color}`}
                         options={Object.entries(CRM_STATUS_CONFIG).map(([k, cfg]) => ({
                           value: k,
@@ -2496,6 +2766,14 @@ export function SupabaseUniboxView({
                       />
                     </button>
                   </ScalePodsTooltip>
+
+                  {reminderState.supported && selectedThreadKey && (
+                    <ReminderButton
+                      threadKey={selectedThreadKey}
+                      current={reminderState.reminders.find((r) => r.thread_key === selectedThreadKey)}
+                      onSaved={reminderState.reload}
+                    />
+                  )}
 
                   <ScalePodsTooltip content="Notes" side="bottom">
                     <button
@@ -2582,7 +2860,7 @@ export function SupabaseUniboxView({
                         aiPanelOpen ? 'bg-brand/10 text-brand' : 'text-fg-2 hover:text-fg hover:bg-surface-2'
                       }`}
                     >
-                      <Sparkles className="w-4 h-4 text-brand shrink-0" />
+                      <AiMark className="w-4 h-4 text-brand shrink-0" />
                       <span className="hidden sm:inline">AI</span>
                     </button>
                   </ScalePodsTooltip>
@@ -2618,7 +2896,7 @@ export function SupabaseUniboxView({
                         {internalNotes.map((n) => (
                           <div
                             key={n.id}
-                            className="p-2 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning"
+                            className="p-2 rounded-lg bg-warning/10 border border-transparent text-xs text-warning"
                           >
                             <div className="text-[10px] text-warning/80 font-mono mb-0.5">
                               {n.author_email} · {new Date(n.created_at).toLocaleString()}
@@ -2634,7 +2912,7 @@ export function SupabaseUniboxView({
                         value={internalNoteInput}
                         onChange={(e) => setInternalNoteInput(e.target.value)}
                         placeholder="Leave an internal note for teammates..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-warning/30 text-xs text-fg focus:outline-none focus:border-warning"
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-line text-xs text-fg focus:outline-none focus:border-brand"
                       />
                       <button
                         type="button"
@@ -2660,7 +2938,7 @@ export function SupabaseUniboxView({
                             setIsSavingInternalNote(false);
                           }
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-medium text-white disabled:opacity-50"
+                        className="px-2.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-medium text-white disabled:opacity-50"
                       >
                         Add Note
                       </button>
@@ -2670,22 +2948,22 @@ export function SupabaseUniboxView({
               )}
 
               {/* Message Thread History */}
-              <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-8 space-y-3 min-w-0">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden min-w-0 [&>*:not([data-message-id])]:mx-4 [&>*:not([data-message-id])]:my-3 sm:[&>*:not([data-message-id])]:mx-6">
                 {threadContext.is_suppressed && (
-                  <div className="p-3 rounded-xl border border-danger/35 bg-danger/10 text-xs text-danger flex items-center justify-between gap-2">
+                  <div className="p-3 rounded-xl border border-transparent bg-danger/10 text-xs text-danger flex items-center justify-between gap-2">
                     <span>This lead unsubscribed{threadContext.suppression_reason ? ` (${threadContext.suppression_reason})` : ''}. Sending replies is blocked unless explicitly confirmed.</span>
                   </div>
                 )}
                 {!threadContext.is_suppressed &&
                   (threadContext.latest_triage?.detected_intent === 'unsubscribe' ||
                     threadContext.latest_triage?.detected_intent === 'not_interested') && (
-                    <div className="p-3 rounded-xl border border-warning/35 bg-warning/10 text-xs text-warning flex flex-wrap items-center justify-between gap-2">
+                    <div className="p-3 rounded-xl border border-transparent bg-warning/10 text-xs text-warning flex flex-wrap items-center justify-between gap-2">
                       <span>AI classified this reply as an opt-out ({threadContext.latest_triage.detected_intent}).</span>
                       <button
                         type="button"
                         disabled={suppressionBusy}
                         onClick={handleAddToSuppressionList}
-                        className="px-2.5 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/40 text-[11px] font-semibold text-warning transition-colors"
+                        className="px-2.5 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-transparent text-[11px] font-semibold text-warning transition-colors"
                       >
                         {suppressionBusy ? 'Adding...' : 'Add to suppression list'}
                       </button>
@@ -2727,12 +3005,8 @@ export function SupabaseUniboxView({
                         <div
                           key={msg.id}
                           data-message-id={msg.id}
-                          className={`w-full max-w-3xl mx-auto rounded-xl px-5 py-4 border transition-all overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
-                            isHighlighted
-                              ? 'ring-2 ring-brand/60 border-brand bg-brand/[0.05]'
-                              : isInbound
-                              ? 'bg-surface border-line'
-                              : 'bg-surface border-line border-l-[3px] border-l-brand/50'
+                          className={`w-full px-4 py-4 sm:px-6 border-b border-line transition-all overflow-hidden ${
+                            isHighlighted ? 'ring-2 ring-inset ring-brand/60 bg-brand/[0.05]' : ''
                           }`}
                         >
                           <div className="flex items-start justify-between gap-3 mb-3 min-w-0">
@@ -2771,7 +3045,7 @@ export function SupabaseUniboxView({
                           </div>
 
                           {msg.subject && (
-                            <div className="text-[13px] font-semibold text-fg mb-2">
+                            <div className="text-[15px] font-semibold leading-snug text-fg mb-2.5 break-words">
                               {msg.subject}
                             </div>
                           )}
@@ -2781,6 +3055,35 @@ export function SupabaseUniboxView({
                             bodyText={msg.body_text}
                             direction={msg.direction}
                           />
+
+                          {isInbound ? (
+                            <MessageFiles key={msg.id} messageId={msg.id} auto={msg.id === latestInboundId} />
+                          ) : (
+                            ((msg as any).cc_emails || (msg as any).attachment_names) && (
+                              <div className="mt-3 pt-2 border-t border-line text-[11px] text-fg-3 space-y-0.5 break-all">
+                                {(msg as any).cc_emails && <p>Cc: {(msg as any).cc_emails}</p>}
+                                {(msg as any).attachment_names && <p>Files sent: {(msg as any).attachment_names}</p>}
+                              </div>
+                            )
+                          )}
+                          <div className="mt-2 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                selectedThreadKey &&
+                                setForwardTarget({
+                                  threadKey: selectedThreadKey,
+                                  messageId: msg.id,
+                                  subject: msg.subject,
+                                  inbound: isInbound,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-brand"
+                            >
+                              <CornerUpRight className="w-3 h-3" />
+                              Forward
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -2789,23 +3092,23 @@ export function SupabaseUniboxView({
               </div>
 
               {/* Bottom Reply Composer */}
-              <div className="px-4 pt-3 sm:px-8 bg-canvas shrink-0 space-y-3">
+              <div className="bg-canvas shrink-0 space-y-2 border-t border-line [&>*:not(:last-child)]:mx-4 sm:[&>*:not(:last-child)]:mx-6 [&>*:first-child:not(:last-child)]:mt-2">
                 {replyCollision && (
                   <div
                     role="alert"
-                    className="p-3 rounded-xl border border-warning/40 bg-warning/10 text-warning space-y-2"
+                    className="p-3 rounded-xl border border-transparent bg-warning/10 text-warning space-y-2"
                   >
                     <div className="flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="text-xs font-semibold text-warning">
-                          Reply Collision Guard
+                          Someone else just replied
                         </div>
                         <p className="text-[11px] text-warning/90 leading-relaxed">
                           {replyCollision.message}
                         </p>
                         {replyCollision.latestMessage?.body_preview && (
-                          <p className="text-[11px] text-fg bg-canvas/70 border border-warning/20 rounded-lg px-2.5 py-1.5 truncate">
+                          <p className="text-[11px] text-fg bg-canvas/70 border border-line rounded-lg px-2.5 py-1.5 truncate">
                             <span className="font-semibold text-warning mr-1.5">
                               {replyCollision.latestMessage.sent_by_name ||
                                 replyCollision.latestMessage.from_email}:
@@ -2827,7 +3130,7 @@ export function SupabaseUniboxView({
                         type="button"
                         disabled={isSendingReply}
                         onClick={() => handleSendReply(true)}
-                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-[11px] font-semibold text-white disabled:opacity-50"
+                        className="px-2.5 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-[11px] font-semibold text-white disabled:opacity-50"
                       >
                         Send Anyway
                       </button>
@@ -2839,47 +3142,34 @@ export function SupabaseUniboxView({
                   <div
                     className={`p-2.5 rounded-lg border text-xs flex items-center justify-between ${
                       replyNotification.type === 'success'
-                        ? 'bg-success/10 border-success/30 text-success'
-                        : 'bg-danger/10 border-danger/30 text-danger'
+                        ? 'bg-success/10 border-transparent text-success'
+                        : 'bg-danger/10 border-transparent text-danger'
                     }`}
                   >
                     <span>{replyNotification.message}</span>
                   </div>
                 )}
 
-                {/* AI Draft Banner in Composer */}
+                {/* AI Draft Banner in Composer: two short lines until opened, so the mail above keeps its room */}
                 {pendingDraft && (
-                  <div className="p-3 rounded-lg border border-brand/30 bg-surface flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="p-1 rounded bg-brand/20 text-brand">
-                          <Sparkles className="w-3.5 h-3.5" />
+                  <div className="px-3 py-2 rounded-lg border border-brand/30 bg-surface">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="p-1 rounded bg-brand/20 text-brand">
+                        <AiMark className="w-3.5 h-3.5" />
+                      </span>
+                      <span className="text-xs font-semibold text-fg whitespace-nowrap">AI Copilot Draft Ready</span>
+                      {pendingDraft.detected_intent && (
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-medium capitalize bg-success/10 text-success border border-transparent">
+                          {intentLabel(pendingDraft.detected_intent)}
+                          {typeof pendingDraft.confidence_score === 'number'
+                            ? ` · ${(pendingDraft.confidence_score * 100).toFixed(0)}% confidence`
+                            : ''}
                         </span>
-                        <span className="text-xs font-semibold text-fg">AI Copilot Draft Ready</span>
-                        {pendingDraft.detected_intent && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-success/10 text-success border border-success/30">
-                            {intentLabel(pendingDraft.detected_intent)}
-                            {typeof pendingDraft.confidence_score === 'number'
-                              ? ` · ${(pendingDraft.confidence_score * 100).toFixed(0)}% confidence`
-                              : ''}
-                          </span>
-                        )}
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-brand/25">
-                          {pendingDraft.classifier_model || 'AI'}
-                        </span>
-                        {pendingDraft.draft_model && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface text-fg-2 border border-tint/[0.08]">
-                            Draft: {pendingDraft.draft_model}
-                          </span>
-                        )}
-                        <span className="text-[10px] text-fg-3 font-mono">
-                          Tone: {pendingDraft.tone || selectedTone}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
+                      )}
+                      <div className="ml-auto flex items-center gap-1.5">
                         <button
                           onClick={handleInsertDraft}
-                          className="px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white text-[11px] font-medium flex items-center gap-1 transition-colors shadow-sm"
+                          className="px-2.5 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition-colors shadow-sm"
                         >
                           <CornerDownLeft className="w-3 h-3" />
                           <span>Insert Draft</span>
@@ -2907,20 +3197,52 @@ export function SupabaseUniboxView({
                         </button>
                       </div>
                     </div>
-                    <p className="text-xs text-fg-2 font-sans line-clamp-2 italic bg-canvas p-2 rounded border border-line">
-                      "{pendingDraft.suggested_body || pendingDraft.reply_body}"
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setOpenDraftFor((k) => (k === selectedThreadKey ? null : selectedThreadKey))}
+                      aria-expanded={openDraftFor === selectedThreadKey}
+                      className="mt-1 flex w-full items-center gap-2 text-left text-xs text-fg-2 hover:text-fg"
+                    >
+                      {openDraftFor !== selectedThreadKey && (
+                        <span className="min-w-0 flex-1 truncate italic">
+                          "{pendingDraft.suggested_body || pendingDraft.reply_body}"
+                        </span>
+                      )}
+                      <span className="ml-auto shrink-0 text-[11px] font-medium text-brand">
+                        {openDraftFor === selectedThreadKey ? 'Hide draft' : 'Show full draft'}
+                      </span>
+                    </button>
+                    {openDraftFor === selectedThreadKey && (
+                      <>
+                        <p className="mt-1.5 max-h-[18vh] overflow-y-auto whitespace-pre-wrap text-xs text-fg-2 font-sans italic bg-canvas p-2 rounded border border-line">
+                          "{pendingDraft.suggested_body || pendingDraft.reply_body}"
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-transparent">
+                            {pendingDraft.classifier_model || 'AI'}
+                          </span>
+                          {pendingDraft.draft_model && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface text-fg-2 border border-tint/[0.08]">
+                              Draft: {pendingDraft.draft_model}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-fg-3 font-mono">
+                            Tone: {pendingDraft.tone || selectedTone}
+                          </span>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
                 {threadContext.account_needs_reconnect && (
-                  <div className="p-2.5 rounded-lg border border-warning/35 bg-warning/10 text-xs text-warning">
+                  <div className="p-2.5 rounded-lg border border-transparent bg-warning/10 text-xs text-warning">
                     Sending inbox {threadContext.account?.email} needs reconnect before replies can be delivered.
                   </div>
                 )}
 
                 {confirmSuppressedSend && (
-                  <div className="p-2.5 rounded-lg border border-danger/35 bg-danger/10 text-xs text-danger flex flex-wrap items-center justify-between gap-2">
+                  <div className="p-2.5 rounded-lg border border-transparent bg-danger/10 text-xs text-danger flex flex-wrap items-center justify-between gap-2">
                     <span>This lead unsubscribed. Send anyway?</span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -2933,7 +3255,7 @@ export function SupabaseUniboxView({
                       <button
                         type="button"
                         onClick={() => scheduleSendWithUndo(true)}
-                        className="px-2 py-1 rounded bg-danger/20 border border-danger/40 text-danger text-[11px] font-semibold"
+                        className="px-2 py-1 rounded bg-danger/20 border border-transparent text-danger text-[11px] font-semibold"
                       >
                         Confirm Send
                       </button>
@@ -2942,7 +3264,7 @@ export function SupabaseUniboxView({
                 )}
 
                 {pendingUndoSend && (
-                  <div className="p-2.5 rounded-lg border border-brand/35 bg-brand/10 text-xs text-fg flex items-center justify-between gap-2">
+                  <div className="p-2.5 rounded-lg border border-transparent bg-brand/10 text-xs text-fg flex items-center justify-between gap-2">
                     <span className="tabular-nums">Sending in {pendingUndoSend.secondsLeft}s...</span>
                     <button
                       type="button"
@@ -2954,9 +3276,10 @@ export function SupabaseUniboxView({
                   </div>
                 )}
 
-                <div className={`max-w-3xl mx-auto w-full ${aiPanelOpen ? 'pb-20 xl:pb-0' : 'pb-20'}`}>
-                <div className="rounded-xl border border-line bg-canvas focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/10 transition-colors">
-                <div className="flex items-center justify-between gap-2 px-3 pt-2.5 text-[11.5px] text-fg-3 min-w-0">
+                {/* below lg the floating AI button sits over this corner, so leave room for it there */}
+                <div className="w-full pb-12 lg:pb-0">
+                <div className="bg-canvas">
+                <div className="flex items-center justify-between gap-2 px-4 sm:px-6 pt-2.5 text-[11.5px] text-fg-3 min-w-0">
                   <span className="flex items-center gap-1.5 min-w-0">
                     <CornerUpLeft className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">
@@ -2964,13 +3287,36 @@ export function SupabaseUniboxView({
                       <span className="text-fg-2">{threadContext.account?.email || 'assigned inbox'}</span>
                     </span>
                   </span>
-                  <span className="hidden sm:inline text-[10.5px] text-fg-3 whitespace-nowrap">Ctrl+Enter to send</span>
+                  <span className="flex items-center gap-3 shrink-0">
+                    {latestInboundId && (
+                      <button type="button" onClick={handleReplyAll} disabled={isLoadingReplyAll} className="hover:text-brand disabled:opacity-50">
+                        {isLoadingReplyAll ? 'Checking...' : 'Reply all'}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => patchExtras({ showCc: !extras.showCc })} aria-expanded={extras.showCc} className="hover:text-brand">
+                      Cc / Bcc
+                    </button>
+                    <span className="hidden xl:inline text-[10.5px] whitespace-nowrap">Ctrl+Enter to send</span>
+                  </span>
                 </div>
 
-                <div className="relative">
+                {(extras.showCc || extras.cc || extras.bcc) && (
+                  <div className="px-4 sm:px-6 pt-2">
+                    <CopyFields extras={extras} onChange={patchExtras} />
+                  </div>
+                )}
+
+                {/* the hidden copy of the text sets the height, so the box grows as you type and then scrolls */}
+                <div className="grid max-h-[26vh] overflow-y-auto">
+                  <div
+                    aria-hidden="true"
+                    className="invisible col-start-1 row-start-1 min-w-0 min-h-[44px] whitespace-pre-wrap [overflow-wrap:anywhere] px-4 sm:px-6 py-2.5 text-[13px] leading-relaxed font-sans"
+                  >
+                    {replyBody + ' '}
+                  </div>
                   <textarea
                     ref={composerRef}
-                    rows={4}
+                    rows={1}
                     value={replyBody}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -2985,12 +3331,19 @@ export function SupabaseUniboxView({
                     }}
                     placeholder="Write your reply..."
                     aria-label="Reply"
-                    className="w-full px-3 py-2.5 text-[13px] leading-relaxed bg-transparent border-0 text-fg placeholder-fg-3 focus:outline-none resize-none font-sans"
+                    className="col-start-1 row-start-1 w-full min-w-0 overflow-hidden px-4 sm:px-6 py-2.5 text-[13px] leading-relaxed bg-transparent border-0 text-fg placeholder-fg-3 focus:outline-none resize-none font-sans"
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-2 border-t border-line">
+                {extras.files.length > 0 && (
+                  <div className="px-4 sm:px-6 pb-2">
+                    <FileChips files={extras.files} onChange={(files) => patchExtras({ files })} />
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 flex-wrap px-3 sm:px-5 py-2 lg:pr-24">
                   <div className="flex items-center gap-2 flex-wrap">
+                    <AttachButton files={extras.files} onChange={(files) => patchExtras({ files })} />
                     {/* AI Quick Draft Selector */}
                     <div className="relative shrink-0">
                       <button
@@ -3000,12 +3353,12 @@ export function SupabaseUniboxView({
                           setIsToneMenuOpen(!isToneMenuOpen);
                         }}
                         disabled={isGeneratingDraft}
-                        className="px-2.5 py-1.5 rounded-lg border border-brand/30 bg-brand/10 hover:bg-brand/20 text-brand text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
+                        className="px-2.5 py-1.5 rounded-lg border border-transparent bg-brand/10 hover:bg-brand/20 text-brand text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
                       >
                         {isGeneratingDraft ? (
                           <ScalePodsMicroLoader variant="pulse" size={14} className="text-brand shrink-0" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" />
+                          <AiMark className="w-3.5 h-3.5 text-brand shrink-0" />
                         )}
                         <span>{isGeneratingDraft ? 'Drafting...' : 'AI Draft'}</span>
                         <ChevronDown className="w-3 h-3 text-brand shrink-0" />
@@ -3080,7 +3433,7 @@ export function SupabaseUniboxView({
                         {isPolishing ? (
                           <ScalePodsMicroLoader variant="tick" size={14} className="text-success shrink-0" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 text-success shrink-0" />
+                          <AiMark className="w-3.5 h-3.5 text-success shrink-0" />
                         )}
                         <span>{isPolishing ? 'Polishing...' : 'Polish'}</span>
                         <ChevronDown className="w-3 h-3 text-fg-3 shrink-0" />
@@ -3109,7 +3462,7 @@ export function SupabaseUniboxView({
                       <button
                         type="button"
                         onClick={handleRevertToOriginal}
-                        className="px-2.5 py-1.5 rounded-lg border border-warning/30 bg-warning/10 hover:bg-warning/20 text-warning text-xs font-medium whitespace-nowrap transition-colors"
+                        className="px-2.5 py-1.5 rounded-lg border border-transparent bg-warning/10 hover:bg-warning/20 text-warning text-xs font-medium whitespace-nowrap transition-colors"
                       >
                         Revert to original
                       </button>
@@ -3120,7 +3473,7 @@ export function SupabaseUniboxView({
                     type="button"
                     onClick={() => scheduleSendWithUndo(false)}
                     disabled={isSendingReply || !replyBody.trim() || Boolean(pendingUndoSend)}
-                    className="group/send px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="group/send ml-auto px-4 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSendingReply ? (
                       <ScalePodsMicroLoader variant="orbit" size={14} className="text-fg shrink-0" />
@@ -3167,10 +3520,9 @@ export function SupabaseUniboxView({
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 text-fg-3">
               <ScalePodsEmptyEmblem size={48} icon={<Inbox className="w-5 h-5 text-fg-3" />} />
-              <h4 className="text-sm font-semibold text-fg-2">Select a thread to view</h4>
+              <h4 className="text-sm font-semibold text-fg-2">Pick a conversation to read it</h4>
               <p className="text-xs text-fg-3 max-w-sm">
-                Choose a conversation from the middle list to view message history, update CRM status,
-                or send a direct reply via the prospect's assigned inbox.
+                Choose one from the list to read the messages, mark how it&apos;s going, or reply.
               </p>
             </div>
           )}
@@ -3184,8 +3536,8 @@ export function SupabaseUniboxView({
             {/* Instantly AI Panel Header */}
             <div className="p-3.5 border-b border-line flex items-center justify-between bg-surface">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-brand/20 border border-brand/30 flex items-center justify-center text-brand">
-                  <Sparkles className="w-3.5 h-3.5" />
+                <div className="w-6 h-6 rounded-lg bg-brand/20 border border-transparent flex items-center justify-center text-brand">
+                  <AiMark className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <h3 className="text-xs font-semibold text-fg tracking-tight flex items-center gap-1.5">
@@ -3204,7 +3556,7 @@ export function SupabaseUniboxView({
             </div>
 
             {/* Scrollable Copilot Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+            <div className="flex-1 overflow-y-auto p-4 pb-16 space-y-4 text-xs">
               {/* Section 1: Lead Triage & Intelligence */}
               <div className="p-3 rounded-xl bg-surface border border-line space-y-2">
                 <div className="flex items-center justify-between">
@@ -3212,7 +3564,7 @@ export function SupabaseUniboxView({
                     Prospect Intelligence
                   </span>
                   {(threadContext.crm_status || threadContext.campaign_lead?.crm_status) && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase font-mono bg-brand/10 text-brand border border-brand/30">
+                    <span className="px-2 py-0.5 rounded text-[11px] font-medium capitalize bg-brand/10 text-brand border border-transparent">
                       {threadContext.crm_status || threadContext.campaign_lead?.crm_status}
                     </span>
                   )}
@@ -3267,12 +3619,12 @@ export function SupabaseUniboxView({
                                 ? 'Ask AI to label this reply (interested, out of office, unsubscribe and so on)'
                                 : 'Campaign-linked lead required for AI triage'
                             }
-                            className="px-2 py-0.5 rounded bg-brand/20 hover:bg-brand/30 border border-brand/30 text-brand text-[10px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                            className="px-2 py-0.5 rounded bg-brand/20 hover:bg-brand/30 border border-transparent text-brand text-[10px] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                           >
                             {isTriagingThread ? (
                               <ScalePodsMicroLoader variant="pulse" size={11} className="text-brand" />
                             ) : (
-                              <Sparkles className="w-2.5 h-2.5" />
+                              <AiMark className="w-2.5 h-2.5" />
                             )}
                             <span>{intentVal ? 'Re-analyze' : 'Analyze Now'}</span>
                           </button>
@@ -3296,7 +3648,7 @@ export function SupabaseUniboxView({
                                 className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
                                   intentVal === 'newsletter_or_system'
                                     ? 'bg-surface-3/60 text-fg-3 border-tint/[0.12]'
-                                    : 'bg-success/10 text-success border-success/25'
+                                    : 'bg-success/10 text-success border-transparent'
                                 }`}
                                 title={
                                   intentVal === 'newsletter_or_system'
@@ -3312,7 +3664,7 @@ export function SupabaseUniboxView({
                             {confVal !== null && (
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <span className="text-fg-3">Confidence:</span>
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-success/10 text-success border border-success/25">
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-success/10 text-success border border-transparent">
                                   {Math.round(confVal * 100)}% sure{modelVal ? ` · ${modelVal}` : ''}
                                 </span>
                               </div>
@@ -3350,7 +3702,7 @@ export function SupabaseUniboxView({
                   {pendingDraft?.draft_model && (
                     <div className="flex items-center justify-between gap-2 text-fg-2">
                       <span className="text-fg-3 shrink-0">Stage 2 Drafter:</span>
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-brand/25 truncate">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-transparent truncate">
                         {pendingDraft.draft_model}
                       </span>
                     </div>
@@ -3435,9 +3787,9 @@ export function SupabaseUniboxView({
                 <button
                   type="button"
                   onClick={() => handleGenerateDraft(selectedTone)}
-                  className="w-full py-2 px-3 rounded-xl bg-brand/15 hover:bg-brand/25 border border-brand/30 text-brand text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
+                  className="w-full py-2 px-3 rounded-xl bg-brand/15 hover:bg-brand/25 border border-transparent text-brand text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <AiMark className="w-3.5 h-3.5" />
                   <span>Generate AI Draft</span>
                 </button>
               )}
@@ -3489,7 +3841,7 @@ export function SupabaseUniboxView({
                         key={idx}
                         className={`p-2 rounded-lg text-[11px] leading-relaxed ${
                           item.role === 'user'
-                            ? 'bg-brand/10 border border-brand/20 text-brand'
+                            ? 'bg-brand/10 border border-transparent text-brand'
                             : 'bg-canvas border border-line text-fg-2 whitespace-pre-wrap'
                         }`}
                       >
@@ -3532,6 +3884,22 @@ export function SupabaseUniboxView({
           </aside>
         )}
       </div>
+
+      <ForwardDialog
+        target={forwardTarget}
+        onClose={() => setForwardTarget(null)}
+        onSent={() => {
+          threadDetailCacheRef.current.delete(selectedThreadKey || '');
+          if (selectedThreadKey) {
+            void fetchThreadDetail(selectedThreadKey);
+            fetch(`/api/email/unibox/threads/${encodeURIComponent(selectedThreadKey)}/notes`)
+              .then((r) => r.json())
+              .then((d) => d.success && setInternalNotes(d.notes || []))
+              .catch(() => {});
+          }
+          void fetchThreads(undefined, true);
+        }}
+      />
 
       {showShortcutsModal && (
         <div

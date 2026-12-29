@@ -3,6 +3,7 @@ import { db, eq } from "@/lib/supabase/admin";
 import { TEMPLATES, configFromAgentTemplate, configFromLegacy, defaultAnalysis, defaultConfig, normaliseConfig } from "@/lib/voice/agents/agent";
 import type { AgentRow } from "@/lib/voice/agents/agent";
 import { cleanConfig, missingTable, variablesOf } from "@/lib/voice/agents/server";
+import { getProfile } from "@/lib/voice/profile";
 import { agentCount, assertCanAddAgent, planFor } from "@/lib/platform/plan";
 
 /** Agents of the signed-in user's workspace (+ knowledge-base counts). */
@@ -34,7 +35,9 @@ export const POST = handle(async (req) => {
     const s = await requireRealWorkspace();
     const b = (await req.json().catch(() => ({}))) as { templateId?: string; legacy?: any[]; name?: string };
     const ws = (await db.get<{ name: string }[]>(`workspaces?id=${eq(s.workspaceId)}&select=name`))[0];
-    const business = (ws?.name ?? "").replace(/'s workspace$/i, "");
+    // the company the customer typed in the setup questions; the workspace name is the person's own name ("Asha's workspace"), so it is no company
+    const profile = await getProfile(s.workspaceId).catch(() => null);
+    const business = (profile?.company ?? "").trim() || ((ws?.name ?? "").match(/'s workspace$/i) ? "" : (ws?.name ?? "").trim());
 
     if (Array.isArray(b.legacy)) {
         const existing = await db.get<{ vapi_assistant_id: string | null; name: string }[]>(`voice_agents?workspace_id=${eq(s.workspaceId)}&select=vapi_assistant_id,name`).catch(missingTable);
@@ -73,6 +76,10 @@ export const POST = handle(async (req) => {
         const t = TEMPLATES.find((x) => x.id === b.templateId);
         if (!t) throw new HttpError(400, "Unknown template");
         ({ name, config, analysis } = configFromAgentTemplate(t, business));
+    }
+    // the call direction chosen in the setup questions (a ready-made inbound template keeps its own unless they chose both)
+    if (profile?.direction === "inbound" || profile?.direction === "both" || profile?.direction === "outbound") {
+        if (config.direction === "outbound" || profile.direction === "both") config = { ...config, direction: profile.direction as "outbound" | "inbound" | "both" };
     }
     const [row] = await db
         .insert<AgentRow[]>("voice_agents", {

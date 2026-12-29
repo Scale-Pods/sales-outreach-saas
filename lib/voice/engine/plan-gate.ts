@@ -5,6 +5,8 @@
  */
 import { db, eq } from "@/lib/supabase/admin";
 import { callsUsed, planFor } from "@/lib/platform/plan";
+import { linesCeiling } from "@/lib/platform/plan-limits";
+import { getStack } from "@/lib/voice/profile";
 import { logRun, reportEngineError } from "./shared";
 
 type Claimed = { attempt_id: string; workspace_id: string; call_no: number };
@@ -30,6 +32,7 @@ export async function applyPlanLimits<T extends Claimed>(due: T[]): Promise<T[]>
 
 async function gate<T extends Claimed>(workspaceId: string, calls: T[]): Promise<T[]> {
     const { limits } = await planFor(workspaceId);
+    const ceiling = linesCeiling(limits, await getStack(workspaceId));
     const ws = `workspace_id=${eq(workspaceId)}`;
     let left = limits.calls < 0 ? Infinity : limits.calls - (await callsUsed(workspaceId, limits));
     if (left !== Infinity) {
@@ -39,7 +42,7 @@ async function gate<T extends Claimed>(workspaceId: string, calls: T[]): Promise
     }
     // calls already in progress, not counting the ones just claimed
     const busy = (await db.count(`voice_call_attempts?${ws}&status=in.(dialing,ringing,in_progress)&slot_released=is.false`)) - calls.length;
-    let lines = Math.max(0, limits.linesAtOnce - Math.max(0, busy));
+    let lines = Math.max(0, ceiling - Math.max(0, busy));
 
     const go: T[] = [];
     let ranOut = false;
@@ -58,7 +61,7 @@ async function gate<T extends Claimed>(workspaceId: string, calls: T[]): Promise
         }
     }
     // keeps the database from claiming more at once than the plan has
-    await db.update(`workspace_voice_settings?${ws}&max_concurrent=gt.${limits.linesAtOnce}`, { max_concurrent: limits.linesAtOnce });
+    await db.update(`workspace_voice_settings?${ws}&max_concurrent=gt.${ceiling}`, { max_concurrent: ceiling });
     if (ranOut) {
         await db.update(`campaigns?${ws}&voice_enabled=is.true&status=eq.active`, { status: "paused" });
         await logRun({ workspace_id: workspaceId, workflow: "scheduler", event: "plan_limit", status: "error", summary: `Campaigns paused: the ${limits.name} plan's ${limits.calls} calls are used up` });

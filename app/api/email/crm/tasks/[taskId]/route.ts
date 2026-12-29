@@ -5,6 +5,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,8 @@ export async function PATCH(
 
     const admin = createAdminClient();
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const { data: existing, error: findErr } = await admin
       .from('crm_tasks')

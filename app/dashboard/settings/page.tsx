@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, Ban, Bell, Building2, Download, KeyRound, Mail, Settings, Trash2, UserCircle2, Users, Webhook } from "lucide-react";
-import { Button, Card, Field, Input, Page, PageHeader, SaveBar, Select, Tabs, ToggleRow, toast } from "@/components/saas/ui";
-import { useDraft } from "@/lib/saas/store";
+import { Button, Card, Checkbox, Field, Input, Page, PageHeader, SaveBar, Select, Tabs, ToggleRow, toast } from "@/components/saas/ui";
+import { useDraft, usePersistentState } from "@/lib/saas/store";
+import { ALL_CHANNELS, CHANNELS_KEY } from "@/lib/outreach/channels";
 import { forgotPassword } from "@/app/actions/auth";
 import { getMarketingConsent, setMarketingConsent } from "@/app/actions/consent";
 import { cachedFetchJson } from "@/lib/email/client-cache";
@@ -132,6 +133,12 @@ export default function SettingsPage() {
 type General = { name: string; slug: string; website: string; industry: string; timezone: string; currency: string; language: string; dateFormat: string };
 
 function GeneralTab() {
+    const [channels, setChannels] = usePersistentState(CHANNELS_KEY, ALL_CHANNELS);
+    const onCount = Object.values(channels).filter(Boolean).length;
+    const turn = (channel: keyof typeof ALL_CHANNELS, on: boolean) => {
+        if (!on && onCount <= 1) return toast("Keep at least one channel on", { tone: "info" });
+        setChannels({ [channel]: on });
+    };
     const { draft, set, save, reset, dirty } = useDraft<General>("workspace.general", {
         name: "My workspace",
         slug: "my-workspace",
@@ -152,6 +159,13 @@ function GeneralTab() {
                     <Field label="Industry">
                         <Select value={draft.industry} onChange={(e) => set({ industry: e.target.value })} options={["B2B SaaS", "Agency", "Real Estate", "Education", "Finance", "Healthcare", "E-commerce", "Other"]} />
                     </Field>
+                </div>
+            </Card>
+            <Card title="Channels you use" description="Turning one off hides its pages for everyone in this workspace. It doesn't stop campaigns that are already running." icon={Settings} accent="#3B82F6">
+                <div className="space-y-3">
+                    <ToggleRow title="Voice" checked={channels.voice} onChange={(v) => turn("voice", v)} />
+                    <ToggleRow title="Email" checked={channels.email} onChange={(v) => turn("email", v)} />
+                    <ToggleRow title="WhatsApp" checked={channels.whatsapp} onChange={(v) => turn("whatsapp", v)} />
                 </div>
             </Card>
             <Card title="Regional" icon={Settings} accent="#3B82F6">
@@ -260,6 +274,23 @@ function ProfileTab({ onOpenSecurity }: { onOpenSecurity: () => void }) {
 
 function DangerTab({ role, onOpenSecurity }: { role: WorkspaceRole; onOpenSecurity: () => void }) {
     const [confirm, setConfirm] = useState("");
+    const [wipe, setWipe] = useState("");
+    const [wiping, setWiping] = useState(false);
+    const [providers, setProviders] = useState(false);
+    const erase = async () => {
+        setWiping(true);
+        try {
+            const r = await fetch("/api/workspace/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: wipe, providers }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || "Could not erase the workspace");
+            const p = d.providers as { agentsRemoved: number; vapiNumbersRemoved: number; twilioNumbersReleased: number; notes: string[] } | null;
+            toast("Workspace erased", { description: p ? `Removed ${p.agentsRemoved} agent(s), ${p.vapiNumbersRemoved} Vapi number(s) and released ${p.twilioNumbersReleased} Twilio number(s).${p.notes.length ? ` ${p.notes.join(" ")}` : ""}` : "Everything was removed. You start fresh.", tone: "info" });
+            setTimeout(() => window.location.assign("/dashboard"), p?.notes.length ? 6000 : 800);
+        } catch (e) {
+            toast("Could not erase", { description: (e as Error).message, tone: "error" });
+            setWiping(false);
+        }
+    };
     const canExport = role === "owner" || role === "admin";
     return (
         <Card title="Danger zone" icon={AlertTriangle} accent="#EF4444">
@@ -306,6 +337,19 @@ function DangerTab({ role, onOpenSecurity }: { role: WorkspaceRole; onOpenSecuri
                         }}
                     >
                         Reset settings
+                    </Button>
+                </div>
+                <div className="flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-end sm:justify-between" style={{ background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.22)" }}>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-fg">Erase everything and start fresh</p>
+                        <p className="mb-3 text-[12px]" style={{ color: "var(--text-3)" }}>
+                            Permanently erases this workspace&apos;s agents, campaigns, leads, calls and recordings, knowledge base, e-mail accounts and sequences, settings and every saved API key (Vapi, Twilio, Dialnexa, Maqsam, AI keys). The voice guide starts again from the first question. Your plan, billing history and support tickets are kept. Assistants and numbers in your own provider accounts are kept unless you tick the box below. Only the workspace owner can do this. Type ERASE EVERYTHING to confirm.
+                        </p>
+                        <Checkbox className="mb-3 max-w-xl" checked={providers} onChange={setProviders} label="Also clear my provider accounts" description="Removes the agents ScalePods created and every phone number from my Vapi account, and releases the Twilio numbers connected to Vapi (their rental ends and they cannot be got back). Numbers bought in Dialnexa cannot be released from here, so they stay there." />
+                        <Input className="max-w-[260px]" value={wipe} onChange={(e) => setWipe(e.target.value)} placeholder="ERASE EVERYTHING" />
+                    </div>
+                    <Button variant="danger" size="sm" icon={Trash2} loading={wiping} disabled={wipe !== "ERASE EVERYTHING"} onClick={erase}>
+                        Erase everything
                     </Button>
                 </div>
             </div>

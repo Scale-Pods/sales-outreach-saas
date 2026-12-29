@@ -30,7 +30,7 @@ export function LegalPageShell({
         <div className="max-w-4xl mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-3">
           <Link href="/dashboard/email" className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-surface-2 border border-tint/[0.1] flex items-center justify-center shrink-0 overflow-hidden">
-              <img src="/brand/scalepods-icon.png" alt="ScalePods" className="w-5 h-5 object-contain" />
+              <img src="/brand/scalepods-icon.png" alt="ScalePods" width={20} height={20} loading="lazy" decoding="async" className="w-5 h-5 object-contain" />
             </div>
             <span className="text-xs sm:text-sm font-semibold text-fg tracking-tight truncate">
               ScalePods Sales Pod

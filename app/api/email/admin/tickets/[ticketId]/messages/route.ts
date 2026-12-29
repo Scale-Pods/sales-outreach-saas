@@ -1,3 +1,4 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
 import { NextRequest, after } from 'next/server';
 import { z } from 'zod';
 import { AdminAuthError } from '@/lib/email/admin/auth';
@@ -70,7 +71,7 @@ export async function POST(
       }
 
       const attachments = (parsed.data.attachments || []).filter((att) =>
-        att.storage_path.startsWith(`${ticket.workspace_id}/${ticketId}/`)
+        inWorkspaceFolder(String(ticket.workspace_id || ''), att.storage_path, ticketId)
       );
       const bodyText = (parsed.data.body || '').trim();
       if (!bodyText && attachments.length === 0) {

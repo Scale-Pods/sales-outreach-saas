@@ -4,7 +4,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getLeadCleanupBanner } from '@/lib/email/lead-retention';
-import { workspacePlanSlug } from '@/lib/email/lead-retention-runner';
+import { workspaceLeadStorage } from '@/lib/email/lead-retention-runner';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     }
     const workspace = await getActiveWorkspace(supabase, user, request);
     const notice = await getLeadCleanupBanner(createAdminClient(), workspace.id, {
-      getPlanSlug: workspacePlanSlug,
+      getStorage: (id, now) => workspaceLeadStorage(id, now),
     }).catch(() => null);
     return NextResponse.json({ success: true, notice });
   } catch (err) {

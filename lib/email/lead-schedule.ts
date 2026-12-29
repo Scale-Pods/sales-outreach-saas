@@ -73,7 +73,11 @@ export async function rescheduleStepOnePendingLeads(
       .eq('campaign_id', campaign.id)
       .eq('workspace_id', workspaceId)
       .eq('status', 'pending')
-      .eq('current_step_order', 1);
+      .eq('current_step_order', 1)
+      // Only leads that got nothing yet. A lead waiting for a subsequence is also "pending"
+      // on step 1; without this, resuming a campaign dropped its wait and emailed it at once.
+      .is('sent_at', null)
+      .is('subsequence_id', null);
     if (error) throw new Error(error.message);
     return { updated: -1 };
   }
@@ -82,7 +86,7 @@ export async function rescheduleStepOnePendingLeads(
     () =>
       supabase
         .from('campaign_leads')
-        .select('id, next_send_at, sent_at, leads(*)')
+        .select('id, next_send_at, sent_at, subsequence_id, leads(*)')
         .eq('campaign_id', campaign.id)
         .eq('workspace_id', workspaceId)
         .eq('status', 'pending')
@@ -92,7 +96,7 @@ export async function rescheduleStepOnePendingLeads(
 
   const byIso = new Map<string | null, string[]>();
   for (const row of rows) {
-    if (row.sent_at) continue;
+    if (row.sent_at || row.subsequence_id) continue;
     const lead = Array.isArray(row.leads) ? row.leads[0] : row.leads;
     const iso = stepOneNextSendAtForLead(step1, campaign, lead, now);
     const current = row.next_send_at ? new Date(row.next_send_at).toISOString() : null;

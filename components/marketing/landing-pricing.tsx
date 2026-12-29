@@ -66,7 +66,7 @@ export function LandingPricing() {
 
                 <h3 className="mb-4 mt-14 text-[20px] font-semibold tracking-[-0.025em] text-fg">Compare plans</h3>
                 <ChannelPlans />
-                <p className="mt-3 text-center text-[12px] text-fg-3">Call minutes are billed by your own Vapi and Twilio accounts.</p>
+                <p className="mt-3 text-center text-[12px] text-fg-3">Call minutes are billed to your own calling provider accounts.</p>
                 <p className="mt-4 text-center text-[13px]">
                     <Link href="/pricing" className="font-semibold text-brand hover:underline">
                         See full pricing and annual billing

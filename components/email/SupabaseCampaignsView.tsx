@@ -1,5 +1,6 @@
 'use client';
 
+import { AB_MIN_SENDS, AB_MIN_REPLIES } from '@/lib/email/ab-limits';
 import React, { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
@@ -11,9 +12,15 @@ import {
   hasUnsubscribeLink,
   htmlToEditableText,
   renderPreviewLines,
+  previewSenderVars,
 } from '@/lib/email/body-composer';
 import { Switch } from '@/components/ui/switch';
 import { StepEditorToolbar, BodyPopoverKind } from '@/components/email/editor/StepEditorToolbar';
+import { VisualBodyEditor, VisualEditorHandle } from '@/components/email/editor/VisualBodyEditor';
+import { TextStyleBar } from '@/components/email/editor/TextStyleBar';
+import { RichTextField } from '@/components/email/editor/RichTextField';
+import { PreviewPicture } from '@/components/email/editor/PreviewPicture';
+import { escapeCsvCell } from '@/lib/email/csv-cell';
 import { SubjectToolbar, SubjectPopoverKind } from '@/components/email/editor/SubjectToolbar';
 import {
   captureElementSelection,
@@ -42,8 +49,6 @@ import {
   Sliders,
   ChevronRight,
   Eye,
-  Dice5,
-  Sparkles,
   Info,
   Check,
   AlertTriangle,
@@ -79,8 +84,14 @@ import {
   Plane,
   XCircle,
   Ban,
-  Image as ImageIcon,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+  PenLine,
+  Smartphone,
 } from 'lucide-react';
+import { CampaignIcon } from '@/components/platform/campaign-icon';
+import { opensCampaign } from '@/components/platform/campaign-progress';
 import {
   DEFAULT_BUSINESS_DAYS,
   DEFAULT_WINDOW_END,
@@ -102,8 +113,14 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
-import { parseSpintax, renderTemplatePreview } from '@/lib/email/spintax';
 import { LeadImportModal } from './LeadImportModal';
+import { TestEmailDialog } from './TestEmailDialog';
+import { SequenceFlow, type FlowFocus } from './sequence/SequenceFlow';
+import { InboxPanel, LeadsPanel, SchedulePanel, type ScheduleDraft } from './sequence/FlowPanels';
+import { ReadyBar } from './sequence/ReadyBar';
+import { FlowViewport } from './sequence/FlowViewport';
+import { InboxLine, WritingChecks } from './sequence/WritingAids';
+import { sequenceIssues, stepDays, type IssueTarget } from './sequence/sequence-model';
 import { SupabaseEmailAccount } from '@/lib/email/types';
 import type { ActiveCampaignSummary } from '@/lib/email/ai-ops-agent';
 import {
@@ -132,6 +149,10 @@ import {
   ScalePodsCampaignIgnition,
   ScalePodsHeroReveal,
 } from '@/components/email/ui/animations';
+import { MAX } from '@/lib/validation/limits';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
+import { DateField } from '@/components/whatsapp/date-field';
+import { AiMark } from '@/components/platform/ai-mark';
 
 /**
  * Controlled integer input that strips leading zeros cleanly when typing (e.g. 0 -> 15, never 015).
@@ -201,6 +222,9 @@ export interface SupabaseStepVariant {
   subject: string;
   body: string;
   weight: number;
+  /** Set when this version won an automatic A/B test. */
+  auto_winner_at?: string;
+  auto_winner_note?: string;
 }
 
 export interface SupabaseCampaignStep {
@@ -257,6 +281,9 @@ export interface SupabaseCampaign {
   stop_on_auto_reply?: boolean;
   stop_company_on_reply?: boolean;
   daily_limit?: number | null;
+  /** Present once migration 082 has run. */
+  new_leads_per_day?: number | null;
+  ab_auto_winner?: boolean;
   start_date?: string | null;
   end_date?: string | null;
   notification_routing?: 'inherit' | 'add' | 'override';
@@ -340,6 +367,12 @@ function stripHtmlPreview(raw: string | null | undefined): string {
     .trim();
 }
 
+/** "17:00" → "5:00 PM" */
+function clockText(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
 const WEEKDAY_OPTIONS = [
   { key: 'mon', label: 'Mon' },
   { key: 'tue', label: 'Tue' },
@@ -359,12 +392,20 @@ export interface ActiveCampaignContextPayload {
   campaignSummary?: ActiveCampaignSummary | null;
 }
 
+/** A part of the sequence workspace that scrolls on its own; the space below clears the AI button. */
+const PANE = 'min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pb-16';
+
 interface SupabaseCampaignsViewProps {
   onRefreshStats?: () => void;
   onActiveCampaignChange?: (campaignId: string | null) => void;
   onActiveCampaignContextChange?: (ctx: ActiveCampaignContextPayload) => void;
   workspaceRole?: string;
   canEditCampaign?: boolean;
+  /**
+   * The editor for one campaign inside another page (an Outreach): no campaign list, leads are added
+   * to the outreach, and the outreach starts it.
+   */
+  embedded?: { campaignId: string; onExit: () => void; onAddLeads: () => void };
 }
 
 export function SupabaseCampaignsView({
@@ -373,6 +414,7 @@ export function SupabaseCampaignsView({
   onActiveCampaignContextChange,
   workspaceRole,
   canEditCampaign,
+  embedded,
 }: SupabaseCampaignsViewProps) {
   const normalizedWorkspaceRole = (workspaceRole || 'owner').toLowerCase();
   const canEditUnsubscribeSettings =
@@ -399,7 +441,7 @@ export function SupabaseCampaignsView({
   const searchParams = useSearchParams();
   // Selected campaign detail state (persisted in URL query params across refreshes)
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(() =>
-    searchParams.get('campaignId')
+    embedded ? embedded.campaignId : searchParams.get('campaignId')
   );
   const [currentCampaign, setCurrentCampaign] = useState<SupabaseCampaign | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
@@ -420,15 +462,40 @@ export function SupabaseCampaignsView({
 
   useEffect(() => {
     onActiveCampaignChange?.(selectedCampaignId);
+    if (embedded) return;
     setUrlParams({
       campaignId: selectedCampaignId,
       ctab: selectedCampaignId ? activeTab : null,
     });
   }, [selectedCampaignId, activeTab, onActiveCampaignChange]);
 
+  /** A click on a campaign shows how it is doing; a draft has nothing to show yet, so it opens to be written. */
+  const viewCampaign = (camp: SupabaseCampaign) => {
+    setActiveTab(camp.status === 'draft' ? 'editor' : 'analytics');
+    setSelectedCampaignId(camp.id);
+  };
+  const editCampaign = (id: string) => {
+    setActiveTab('editor');
+    setSelectedCampaignId(id);
+  };
+
   // Step editor & subsequence state
   const [selectedStepIndex, setSelectedStepIndex] = useState<number>(0);
   const [timingOpen, setTimingOpen] = useState(false);
+  // Which node of the sequence flow is open beside it.
+  const [flowFocus, setFlowFocus] = useState<FlowFocus>('step');
+  const [isSavingPanel, setIsSavingPanel] = useState(false);
+  const [isRearranging, setIsRearranging] = useState(false);
+  const flowPanelRef = useRef<HTMLDivElement | null>(null);
+  // The sequence workspace: what's open beside the writing, and whether the editor has the screen.
+  const [showFlow, setShowFlow] = useState(true);
+  const [showSidePreview, setShowSidePreview] = useState(true);
+  const [writeView, setWriteView] = useState<'write' | 'preview'>('write');
+  const [focused, setFocused] = useState(false);
+  const timingRef = useRef<HTMLDivElement | null>(null);
+  // Counts edits, so a save that finishes late never throws away something typed after it began.
+  const editCountRef = useRef(0);
+  const stepEditsRef = useRef(new Map<string, number>());
   const [subsequences, setSubsequences] = useState<any[]>([]);
   const [bodyEditorMode, setBodyEditorMode] = useState<'visual' | 'html'>('visual');
   const [showBodyPreview, setShowBodyPreview] = useState<boolean>(false);
@@ -459,6 +526,7 @@ export function SupabaseCampaignsView({
   );
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const visualEditorRef = useRef<VisualEditorHandle | null>(null);
 
   useEffect(() => {
     onActiveCampaignContextChange?.({
@@ -519,9 +587,6 @@ export function SupabaseCampaignsView({
   const [autoSaveStatus, setAutoSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
-  const [previewRollCounter, setPreviewRollCounter] = useState(0);
-  const [previewLeadId, setPreviewLeadId] = useState<string>('sample');
-  const [previewSenderId, setPreviewSenderId] = useState<string>('');
 
   // Settings tab state
   const [availableAccounts, setAvailableAccounts] = useState<SupabaseEmailAccount[]>([]);
@@ -530,12 +595,6 @@ export function SupabaseCampaignsView({
   const [savingUnsubKey, setSavingUnsubKey] = useState<
     'insert_unsubscribe_header' | 'append_unsubscribe_footer' | null
   >(null);
-  const [testSendEmail, setTestSendEmail] = useState('');
-  const [isSendingTest, setIsSendingTest] = useState(false);
-  const [testSendFeedback, setTestSendFeedback] = useState<{
-    kind: 'success' | 'error';
-    text: string;
-  } | null>(null);
 
   // Bounce & Deliverability Breakdown UI state
   const [bouncePanelOpen, setBouncePanelOpen] = useState(true);
@@ -603,6 +662,8 @@ export function SupabaseCampaignsView({
 
   // Add Leads Modal state (managed by shared <LeadImportModal />)
   const [isAddLeadsModalOpen, setIsAddLeadsModalOpen] = useState(false);
+  // inside an outreach, people join the outreach's list, which puts them on every channel
+  const openAddLeads = () => (embedded ? embedded.onAddLeads() : setIsAddLeadsModalOpen(true));
 
   // Edit Customer / Lead Modal state
   const [editingLead, setEditingLead] = useState<SupabaseCampaignLeadItem | null>(null);
@@ -702,7 +763,7 @@ export function SupabaseCampaignsView({
         scope === 'all'
       ) {
         fetchCampaigns();
-        if (detail.campaignId && detail.campaignId !== selectedCampaignId && scope === 'campaigns') {
+        if (!embedded && detail.campaignId && detail.campaignId !== selectedCampaignId && scope === 'campaigns') {
           setSelectedCampaignId(detail.campaignId);
         }
       }
@@ -833,6 +894,7 @@ export function SupabaseCampaignsView({
 
   useEffect(() => {
     if (selectedCampaignId) {
+      setFlowFocus('step');
       setCopyAuditMeta(null);
       fetchCampaignDetail(selectedCampaignId);
       fetchAvailableAccounts();
@@ -937,7 +999,7 @@ export function SupabaseCampaignsView({
         setIsCreateModalOpen(false);
         setNewCampaignName('');
         await fetchCampaigns();
-        setSelectedCampaignId(data.campaign.id);
+        editCampaign(data.campaign.id);
       } else {
         showToast('error', data.error || 'Failed to create campaign');
       }
@@ -1048,29 +1110,44 @@ export function SupabaseCampaignsView({
     });
   };
 
-  // Handle Add Step to Sequence
-  const handleAddStep = async () => {
+  // Handle Add Step to Sequence: a new follow-up, or a copy of an email that is already there
+  const handleAddStep = async (copyOf?: SupabaseCampaignStep) => {
     if (!currentCampaign || isAddingStep) return;
     setIsAddingStep(true);
 
     try {
+      // A copy keeps its wait, except a date (it can't be in the past) or no wait at all.
+      const keepTiming =
+        copyOf &&
+        copyOf.schedule_mode !== 'exact' &&
+        Boolean(copyOf.delay_days || copyOf.delay_hours || copyOf.delay_minutes);
       const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/steps`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          schedule_mode: 'relative',
-          delay_days: 2,
-          delay_hours: 0,
-          text_only: false,
-          variants: [
-            {
-              id: 'a',
-              name: 'Variant A',
-              subject: 'Follow up: {{company}}',
-              body: 'Hi {{first_name}},\n\nWanted to quickly bump this to the top of your inbox. Did you get a chance to review my previous note?\n\nBest,\nAlex',
-              weight: 100,
-            },
-          ],
+          schedule_mode: keepTiming ? copyOf.schedule_mode : 'relative',
+          delay_days: keepTiming ? copyOf.delay_days : 2,
+          delay_hours: keepTiming ? copyOf.delay_hours : 0,
+          ...(keepTiming
+            ? {
+                delay_minutes: copyOf.delay_minutes || 0,
+                allowed_days: copyOf.allowed_days,
+                window_start: copyOf.window_start,
+                window_end: copyOf.window_end,
+              }
+            : {}),
+          text_only: copyOf ? copyOf.text_only : false,
+          variants: copyOf
+            ? copyOf.variants.map(({ auto_winner_at: _at, auto_winner_note: _note, ...v }) => v)
+            : [
+                {
+                  id: 'a',
+                  name: 'Variant A',
+                  subject: 'Follow up: {{company}}',
+                  body: 'Hi {{first_name}},\n\nWanted to quickly bump this to the top of your inbox. Did you get a chance to review my previous note?\n\nBest,\nAlex',
+                  weight: 100,
+                },
+              ],
         }),
       });
 
@@ -1092,6 +1169,7 @@ export function SupabaseCampaignsView({
         );
         setSelectedStepIndex(updatedSteps.length - 1);
         setActiveVariantIndex(0);
+        setFlowFocus('step');
         // Reload from the server so the list always matches what is saved
         // (another tab or teammate may have added a step in the meantime).
         try {
@@ -1158,7 +1236,9 @@ export function SupabaseCampaignsView({
       step: SupabaseCampaignStep,
       stepIdx: number,
       opts: { showSuccessToast?: boolean } = {}
-    ) => {
+    ): Promise<boolean> => {
+      const editsAtStart = editCountRef.current;
+      const stepEditsAtStart = stepEditsRef.current.get(step.id);
       setIsSavingStep(true);
       setAutoSaveStatus('saving');
       try {
@@ -1182,12 +1262,12 @@ export function SupabaseCampaignsView({
 
         const data = await res.json();
         if (data.success && data.step) {
-          setIsStepDirty(false);
+          if (editCountRef.current === editsAtStart) setIsStepDirty(false);
           setAutoSaveStatus('saved');
           setCurrentCampaign((prev) => {
             if (!prev || prev.id !== campaignId || !prev.steps) return prev;
             const nextSteps = [...prev.steps];
-            if (nextSteps[stepIdx]?.id === step.id) {
+            if (nextSteps[stepIdx]?.id === step.id && stepEditsRef.current.get(step.id) === stepEditsAtStart) {
               // Preserve local edits if user kept typing while saving, else sync normalized server copy
               nextSteps[stepIdx] = data.step;
             }
@@ -1196,13 +1276,16 @@ export function SupabaseCampaignsView({
           if (opts.showSuccessToast) {
             showToast('success', `Step ${step.step_order} saved`);
           }
+          return true;
         } else {
           setAutoSaveStatus('error');
           if (opts.showSuccessToast) showToast('error', data.error || 'Failed to save step');
+          return false;
         }
       } catch (err: any) {
         setAutoSaveStatus('error');
         if (opts.showSuccessToast) showToast('error', err?.message || 'Network error saving step');
+        return false;
       } finally {
         setIsSavingStep(false);
       }
@@ -1304,6 +1387,9 @@ export function SupabaseCampaignsView({
               : null,
           start_date: currentCampaign.start_date || null,
           end_date: currentCampaign.end_date || null,
+          ...(currentCampaign.new_leads_per_day !== undefined
+            ? { new_leads_per_day: Number(currentCampaign.new_leads_per_day) > 0 ? Number(currentCampaign.new_leads_per_day) : null }
+            : {}),
           notification_routing: currentCampaign.notification_routing || 'inherit',
           account_ids: currentCampaign.assigned_account_ids || [],
         }),
@@ -1329,8 +1415,163 @@ export function SupabaseCampaignsView({
     if (!currentCampaign || !currentCampaign.steps) return;
     const steps = [...currentCampaign.steps];
     steps[selectedStepIndex] = { ...steps[selectedStepIndex], ...updates };
+    countEdit(steps[selectedStepIndex].id);
     setCurrentCampaign({ ...currentCampaign, steps });
     setIsStepDirty(true);
+  };
+
+  const countEdit = (stepId: string) => {
+    editCountRef.current += 1;
+    stepEditsRef.current.set(stepId, editCountRef.current);
+  };
+
+  // Saves what was typed in the open email, before something else is opened.
+  const flushStep = async (): Promise<boolean> => {
+    const step = currentCampaign?.steps?.[selectedStepIndex];
+    if (!currentCampaign || !step || !isStepDirty) return true;
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    return saveStepPayload(currentCampaign.id, step, selectedStepIndex);
+  };
+
+  // On a narrow screen the panel is under the flow, so bring it into view.
+  const showFlowPanel = () => {
+    if (window.matchMedia('(min-width: 1024px)').matches) return;
+    setTimeout(() => flowPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
+
+  const selectStep = (index: number, variant: number) => {
+    if (index !== selectedStepIndex) void flushStep();
+    setSelectedStepIndex(index);
+    setActiveVariantIndex(variant);
+    setFlowFocus('step');
+    showFlowPanel();
+  };
+
+  const openFlowPanel = (focus: FlowFocus) => {
+    void flushStep();
+    setFlowFocus(focus);
+    showFlowPanel();
+  };
+
+  const goToIssue = (target: IssueTarget) => {
+    if (target.kind === 'step') {
+      setWriteView('write');
+      selectStep(target.index, target.variant);
+    } else openFlowPanel(target.kind);
+  };
+
+  // The step's timing sits under the email; open it and bring it into view.
+  const openTiming = () => {
+    setWriteView('write');
+    setTimingOpen(true);
+    setTimeout(() => timingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+  };
+
+  // The wait between two emails, typed straight into the flow.
+  const updateStepWait = (index: number, wait: { delay_days?: number; delay_hours?: number }) => {
+    const step = currentCampaign?.steps?.[index];
+    if (!currentCampaign?.steps || !step) return;
+    if (index !== selectedStepIndex) {
+      void flushStep();
+      setSelectedStepIndex(index);
+      setActiveVariantIndex(0);
+    }
+    setFlowFocus('step');
+    countEdit(step.id);
+    setCurrentCampaign({
+      ...currentCampaign,
+      steps: currentCampaign.steps.map((s, i) => (i === index ? { ...s, ...wait } : s)),
+    });
+    setIsStepDirty(true);
+  };
+
+  const handleDuplicateStep = async (index: number) => {
+    const step = currentCampaign?.steps?.[index];
+    if (!step || !(await flushStep())) return;
+    await handleAddStep(step);
+  };
+
+  // Moves an email to another place; each place keeps its own wait.
+  const handleMoveStep = async (from: number, to: number) => {
+    const steps = currentCampaign?.steps;
+    if (!currentCampaign || !steps || isRearranging || from === to || to < 0 || to >= steps.length) return;
+    setIsRearranging(true);
+    try {
+      if (!(await flushStep())) {
+        showToast('error', 'Save the open email first, then move it.');
+        return;
+      }
+      const order = steps.map((s) => s.id);
+      order.splice(to, 0, ...order.splice(from, 1));
+      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/steps/reorder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        showToast('error', data.error || 'Could not move that email');
+        return;
+      }
+      await fetchCampaignDetail(currentCampaign.id, true);
+      setSelectedStepIndex(to);
+      setActiveVariantIndex(0);
+      setFlowFocus('step');
+      // the same email can now sit in the same place with other text in it
+      setVisualBodyDraft(htmlToEditableText(steps[from]?.variants?.[0]?.body || ''));
+      showToast('success', `Moved to step ${to + 1}`);
+    } catch (err: any) {
+      showToast('error', err?.message || 'Network error moving that email');
+    } finally {
+      setIsRearranging(false);
+    }
+  };
+
+  // Inbox ticks in the flow are saved at once.
+  const handleSetInboxes = async (ids: string[]) => {
+    if (!currentCampaign) return;
+    const id = currentCampaign.id;
+    const before = currentCampaign.assigned_account_ids || [];
+    setIsSavingPanel(true);
+    setCurrentCampaign((prev) => (prev?.id === id ? { ...prev, assigned_account_ids: ids } : prev));
+    try {
+      const res = await fetch(`/api/email/campaigns/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account_ids: ids }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Could not save the inboxes');
+      fetchCampaigns();
+    } catch (err: any) {
+      setCurrentCampaign((prev) => (prev?.id === id ? { ...prev, assigned_account_ids: before } : prev));
+      showToast('error', err?.message || 'Network error saving the inboxes');
+    } finally {
+      setIsSavingPanel(false);
+    }
+  };
+
+  const handleSaveSchedule = async (draft: ScheduleDraft): Promise<boolean> => {
+    if (!currentCampaign) return false;
+    const id = currentCampaign.id;
+    setIsSavingPanel(true);
+    try {
+      const res = await fetch(`/api/email/campaigns/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Could not save the schedule');
+      setCurrentCampaign((prev) => (prev?.id === id ? { ...prev, ...draft } : prev));
+      showToast('success', 'Schedule saved');
+      return true;
+    } catch (err: any) {
+      showToast('error', err?.message || 'Network error saving the schedule');
+      return false;
+    } finally {
+      setIsSavingPanel(false);
+    }
   };
 
   // Variant editing helper updates in local memory
@@ -1384,6 +1625,38 @@ export function SupabaseCampaignsView({
 
     updateCurrentStep({ variants: rebalanced });
     setActiveVariantIndex(Math.max(0, index - 1));
+  };
+
+  const handleToggleAutoWinner = async (nextValue: boolean) => {
+    if (!currentCampaign) return;
+    setCurrentCampaign((prev) => (prev ? { ...prev, ab_auto_winner: nextValue } : prev));
+    try {
+      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ab_auto_winner: nextValue }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Could not save that setting');
+      showToast('success', nextValue ? 'The winner will be picked automatically' : 'Automatic winner turned off');
+    } catch (err: any) {
+      setCurrentCampaign((prev) => (prev ? { ...prev, ab_auto_winner: !nextValue } : prev));
+      showToast('error', err?.message || 'Could not save that setting');
+    }
+  };
+
+  // Clears the picked winner and splits sends evenly again.
+  const handleRestartTest = () => {
+    const step = currentCampaign?.steps?.[selectedStepIndex];
+    if (!step) return;
+    const count = step.variants.length;
+    const even = Math.floor(100 / count);
+    updateCurrentStep({
+      variants: step.variants.map(({ auto_winner_at: _at, auto_winner_note: _note, ...v }, i) => ({
+        ...v,
+        weight: i === 0 ? 100 - even * (count - 1) : even,
+      })),
+    });
   };
 
   // Optimistic toggle for Unsubscribe & Compliance switches
@@ -1452,8 +1725,13 @@ export function SupabaseCampaignsView({
       return;
     }
     if (!activeEditorPopover || activeEditorPopover.target !== 'body') {
-      const cap = captureElementSelection(bodyTextareaRef.current);
-      setCapturedSelection({ range: cap.range, text: cap.selectedText });
+      const visual = bodyEditorMode === 'visual' ? visualEditorRef.current : null;
+      if (visual) {
+        setCapturedSelection({ range: { start: visual.selectionStart, end: visual.selectionEnd }, text: visual.selectedText });
+      } else {
+        const cap = captureElementSelection(bodyTextareaRef.current);
+        setCapturedSelection({ range: cap.range, text: cap.selectedText });
+      }
     }
     setActiveEditorPopover({ target: 'body', kind });
   };
@@ -1485,16 +1763,7 @@ export function SupabaseCampaignsView({
 
     const targetRange = explicitRange ?? capturedSelection.range;
     if (bodyEditorMode === 'visual') {
-      insertTextWithUndoFallback(
-        bodyTextareaRef.current,
-        visualBodyDraft,
-        snippet,
-        targetRange,
-        (nextVal) => {
-          setVisualBodyDraft(nextVal);
-          updateCurrentVariant({ body: editableTextToHtml(nextVal) });
-        }
-      );
+      visualEditorRef.current?.insert(snippet, targetRange);
     } else {
       insertTextWithUndoFallback(
         bodyTextareaRef.current,
@@ -1503,44 +1772,6 @@ export function SupabaseCampaignsView({
         targetRange,
         (nextVal) => updateCurrentVariant({ body: nextVal })
       );
-    }
-  };
-
-  const handleSendTestEmail = async (senderId?: string) => {
-    if (!currentCampaign || !currentVariant || !testSendEmail.trim()) return;
-    setIsSendingTest(true);
-    setTestSendFeedback(null);
-    try {
-      const res = await fetch(`/api/email/campaigns/${currentCampaign.id}/test-send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          toEmail: testSendEmail.trim(),
-          accountId: senderId || undefined,
-          stepOrder: currentStep?.step_order,
-          subject: currentVariant.subject,
-          body: currentVariant.body,
-          textOnly: false,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
-        const errMsg = data?.error || 'Failed to send test email';
-        setTestSendFeedback({ kind: 'error', text: errMsg });
-        showToast('error', errMsg);
-        return;
-      }
-      const okMsg = `Test sent to ${data.to} via ${data.from}${
-        data.listUnsubscribeAttached ? ' (List-Unsubscribe attached)' : ''
-      }`;
-      setTestSendFeedback({ kind: 'success', text: okMsg });
-      showToast('success', 'Test email sent');
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Network error sending test email';
-      setTestSendFeedback({ kind: 'error', text: errMsg });
-      showToast('error', errMsg);
-    } finally {
-      setIsSendingTest(false);
     }
   };
 
@@ -1559,7 +1790,11 @@ export function SupabaseCampaignsView({
     return paragraphs.map((segments, pIdx) => (
       <p key={pIdx} className="whitespace-pre-line break-words">
         {segments.map((seg, sIdx) =>
-          seg.kind === 'unsub_link' || seg.kind === 'link' ? (
+          seg.style ? (
+            <span key={sIdx} style={seg.style} className={seg.kind === 'text' ? undefined : 'underline underline-offset-2 cursor-default'}>
+              {seg.text}
+            </span>
+          ) : seg.kind === 'unsub_link' || seg.kind === 'link' ? (
             <span
               key={sIdx}
               className="underline decoration-brand/70 underline-offset-2 text-brand cursor-default"
@@ -1568,14 +1803,7 @@ export function SupabaseCampaignsView({
               {seg.text}
             </span>
           ) : seg.kind === 'image' ? (
-            <span
-              key={sIdx}
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 mx-0.5 rounded-md bg-surface-2 border border-line text-xs text-fg-2 align-middle"
-              title={seg.url ? `Hosted image: ${seg.url}` : 'Image placeholder'}
-            >
-              <ImageIcon className="w-3.5 h-3.5 text-brand shrink-0" />
-              <span>Image: {seg.text || 'Embedded image'}</span>
-            </span>
+            <PreviewPicture key={sIdx} url={seg.url || ''} label={seg.text || 'Picture'} />
           ) : (
             <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
           )
@@ -1729,6 +1957,10 @@ export function SupabaseCampaignsView({
   const handleCreateSubsequence = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentCampaign) return;
+    if (!newSubseqForm.body.trim()) {
+      showToast('error', 'Write the follow-up email first.');
+      return;
+    }
     setIsCreatingSubseq(true);
     const payload = {
       name: newSubseqForm.name,
@@ -2076,20 +2308,147 @@ export function SupabaseCampaignsView({
   const currentStep = currentCampaign?.steps?.[selectedStepIndex];
   const currentVariant = currentStep?.variants?.[activeVariantIndex];
 
+  const leadTotal = leadSummary?.total ?? null;
+  const reachedOut = leadSummary?.reached_out ?? 0;
+  const chosenInboxIds = currentCampaign?.assigned_account_ids || [];
+  const chosenInboxes = availableAccounts.filter((a) => chosenInboxIds.includes(a.id));
+  const inboxesKnown = !isLoadingAccounts && availableAccounts.length > 0 ? availableAccounts : null;
+  const issues = currentCampaign ? sequenceIssues(currentCampaign, inboxesKnown, leadTotal) : [];
+  const moveNote =
+    currentCampaign?.status === 'active'
+      ? 'Pause the campaign to re-order emails.'
+      : currentCampaign?.status === 'completed' || reachedOut > 0
+      ? "Emails can't be re-ordered once some have been sent."
+      : '';
+  const currentDay = currentCampaign?.steps ? stepDays(currentCampaign.steps)[selectedStepIndex] : null;
+  const sender = chosenInboxes[0] || availableAccounts[0];
+
   useEffect(() => {
     if (bodyEditorMode === 'visual') {
       setVisualBodyDraft(htmlToEditableText(currentVariant?.body || ''));
     }
     // Sync visual draft when switching campaigns, steps, variants, or editor mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCampaignId, selectedStepIndex, activeVariantIndex, currentVariant?.id, bodyEditorMode]);
+  }, [selectedCampaignId, selectedStepIndex, activeVariantIndex, currentStep?.id, currentVariant?.id, bodyEditorMode]);
+
+  // Focus view: the app's menus step aside (see email.css) until Esc or the button.
+  useEffect(() => {
+    if (!focused || activeTab !== 'editor' || !selectedCampaignId) return;
+    document.body.setAttribute('data-editor-focus', '');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if ((e.target as Element).closest?.('input, textarea, [contenteditable="true"], [role="dialog"], [role="listbox"]')) return;
+      setFocused(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.removeAttribute('data-editor-focus');
+    };
+  }, [focused, activeTab, selectedCampaignId]);
+
+  // Both views below need it: Start, Delete step and Remove lead all ask from inside a campaign.
+  const confirmDialog = (
+    <ConfirmDialog
+      open={Boolean(confirmState)}
+      onOpenChange={(open) => {
+        if (!open) setConfirmState(null);
+      }}
+      title={confirmState?.title || ''}
+      description={confirmState?.description || ''}
+      confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+      destructive={confirmState?.destructive ?? true}
+      onConfirm={async () => {
+        if (confirmState) await confirmState.onConfirm();
+      }}
+    />
+  );
 
   // =========================================================================
   // RENDER: CAMPAIGN DETAIL VIEW (Editor, Settings, Leads, Analytics Tabs)
   // =========================================================================
   if (selectedCampaignId && currentCampaign) {
+    // Hide or show the flow, and give the editor the whole screen.
+    const viewTools = (
+      <div className="hidden items-center gap-1 lg:flex">
+        <button
+          type="button"
+          onClick={() => setShowFlow((v) => !v)}
+          aria-pressed={!showFlow}
+          aria-label={showFlow ? 'Hide the flow' : 'Show the flow'}
+          title={showFlow ? 'Hide the flow' : 'Show the flow'}
+          className={`flex h-7 w-7 items-center justify-center rounded-lg border border-line transition-colors hover:text-fg ${showFlow ? 'text-fg-3' : 'bg-surface-3 text-fg'}`}
+        >
+          <PanelLeft className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setFocused((v) => !v)}
+          aria-pressed={focused}
+          aria-label={focused ? 'Leave focus view' : 'Focus view'}
+          title={focused ? 'Leave focus view (Esc)' : 'Focus view: just the editor'}
+          className={`flex h-7 w-7 items-center justify-center rounded-lg border border-line transition-colors hover:text-fg ${focused ? 'bg-surface-3 text-fg' : 'text-fg-3'}`}
+        >
+          {focused ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+    );
+    const inboxPreview = currentVariant ? (
+      <InboxLine
+        from={sender?.display_name || sender?.sender_first_name || sender?.email || 'Your inbox'}
+        sender={sender}
+        subject={currentVariant.subject}
+        body={currentVariant.body}
+        replyTo={selectedStepIndex > 0 ? currentCampaign.steps?.[0]?.variants?.[0]?.subject : undefined}
+      />
+    ) : null;
+    const renderedPreview = currentVariant ? (
+      <div className="rounded-xl border border-line bg-canvas p-3.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
+          <span className="font-medium text-fg-2">
+            Rendered Preview (sample lead: Alex Rivera, Acme Corp)
+          </span>
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-medium border tabular-nums ${
+                currentCampaign.insert_unsubscribe_header !== false
+                  ? 'bg-success/10 border-transparent text-success'
+                  : 'bg-tint/[0.04] border-line text-fg-3'
+              }`}
+            >
+              One-click header:{' '}
+              {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
+            </span>
+            <span>Spintax &amp; tags resolved</span>
+          </div>
+        </div>
+        <div className="space-y-2.5 text-sm text-fg leading-relaxed border-t border-line pt-2.5">
+          {renderNonClickablePreviewSegments(currentVariant.body, previewSenderVars(sender))}
+          {currentCampaign.insert_unsubscribe_header !== false &&
+            currentCampaign.append_unsubscribe_footer !== false &&
+            !hasUnsubscribeLink(currentVariant.body) && (
+              <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
+                {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
+                <span className="underline underline-offset-2 text-fg-2 cursor-default">
+                  {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
+                </span>
+                .
+              </div>
+            )}
+        </div>
+      </div>
+    ) : null;
     return (
-      <div key={selectedCampaignId} className="space-y-6 animate-page-enter">
+      <div
+        key={selectedCampaignId}
+        data-campaign-editor={activeTab === 'editor' ? '' : undefined}
+        className={`animate-page-enter ${
+          activeTab === 'editor'
+            ? // the sequence tab fills the screen and scrolls inside its own panes
+              `space-y-3 lg:flex lg:flex-col lg:gap-2.5 lg:space-y-0 lg:min-h-[480px] lg:[&>*]:shrink-0 ${focused ? 'lg:h-[calc(100dvh-50px)]' : embedded ? 'lg:h-[calc(100dvh-148px)]' : 'lg:h-[calc(100dvh-154px)]'}`
+            : 'space-y-6'
+        }`}
+      >
         {/* Floating Toast */}
         {toast && (
           <div
@@ -2115,25 +2474,26 @@ export function SupabaseCampaignsView({
         )}
 
         {/* Top Detail Navigation Header */}
-        <div className="pt-1 pb-2 flex flex-col md:flex-row md:items-center justify-between gap-4 min-w-0">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 min-w-0">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
             <button
               onClick={() => {
+                if (embedded) return embedded.onExit();
                 setSelectedCampaignId(null);
                 setCurrentCampaign(null);
                 fetchCampaigns();
               }}
               className="p-2 rounded-lg bg-canvas border border-line text-fg-3 hover:text-fg hover:border-line transition-colors shrink-0"
-              title="Back to Campaigns"
+              title={embedded ? 'Back to the outreach' : 'Back to Campaigns'}
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
 
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 xl:flex xl:items-center xl:gap-3">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <input
                   type="text"
-                  value={currentCampaign.name}
+                  value={currentCampaign.name} maxLength={MAX.name}
                   onChange={(e) =>
                     setCurrentCampaign({ ...currentCampaign, name: e.target.value })
                   }
@@ -2161,9 +2521,9 @@ export function SupabaseCampaignsView({
                 <span
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium r border ${
                     currentCampaign.status === 'active'
-                      ? 'bg-success/10 border-success/30 text-success'
+                      ? 'bg-success/10 border-transparent text-success'
                       : currentCampaign.status === 'paused'
-                      ? 'bg-warning/10 border-warning/30 text-warning'
+                      ? 'bg-warning/10 border-transparent text-warning'
                       : 'bg-surface border-tint/[0.16] text-fg-3'
                   }`}
                 >
@@ -2181,7 +2541,7 @@ export function SupabaseCampaignsView({
                   <span>{currentCampaign.status}</span>
                 </span>
               </div>
-              <p className="text-xs text-fg-3 mt-1 tabular-nums">
+              <p className="text-xs text-fg-3 mt-1 xl:mt-0 tabular-nums">
                 {currentCampaign.steps?.length || 0} step{(currentCampaign.steps?.length || 0) === 1 ? '' : 's'} ·{' '}
                 {(currentCampaign.assigned_account_ids || []).length} inbox{(currentCampaign.assigned_account_ids || []).length === 1 ? '' : 'es'} ·{' '}
                 {(leadSummary?.total ?? campaignLeads.length).toLocaleString()} leads · {currentCampaign.timezone}
@@ -2190,13 +2550,26 @@ export function SupabaseCampaignsView({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {activeTab === 'analytics' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('editor')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-line bg-canvas text-fg-2 hover:text-fg flex items-center gap-1.5 transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit sequence</span>
+              </button>
+            )}
+            {embedded && currentCampaign.status !== 'active' ? (
+              <span className="text-xs text-fg-3">Start it with the outreach, at the top</span>
+            ) : (
             <button
               data-guide="email-launch-campaign"
               onClick={(e) => handleToggleStatus(currentCampaign, e)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-colors ${
                 currentCampaign.status === 'active'
-                  ? 'bg-warning/10 border-warning/40 text-warning hover:bg-warning/10'
-                  : 'bg-success/10 border-success/40 text-success hover:bg-success/10'
+                  ? 'bg-warning/10 border-transparent text-warning hover:bg-warning/10'
+                  : 'bg-success/10 border-transparent text-success hover:bg-success/10'
               }`}
             >
               {currentCampaign.status === 'active' ? (
@@ -2211,12 +2584,13 @@ export function SupabaseCampaignsView({
                 </>
               )}
             </button>
+            )}
           </div>
         </div>
 
         {/* Auto-Pause High Bounce Alert Banner */}
         {currentCampaign.status === 'paused' && currentCampaign.pause_reason && (
-          <div className="p-3.5 rounded-xl bg-danger/10 border border-danger/30 text-danger flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl bg-danger/10 border border-transparent text-danger flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 text-xs">
               <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
               <div>
@@ -2236,11 +2610,12 @@ export function SupabaseCampaignsView({
           </div>
         )}
 
-        {/* Sub-Navigation Tabs */}
-        <div className="border-b border-line flex items-center gap-1 overflow-x-auto max-w-full">
+        {/* Sub-Navigation Tabs, with what still needs fixing beside them on the sequence tab */}
+        <div className="border-b border-line flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex items-center gap-1 overflow-x-auto max-w-full xl:shrink-0">
           <button
             onClick={() => setActiveTab('editor')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'editor'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2252,7 +2627,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('leads')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'leads'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2267,7 +2642,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('subsequences')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'subsequences'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2282,7 +2657,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('settings')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'settings'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2294,7 +2669,7 @@ export function SupabaseCampaignsView({
 
           <button
             onClick={() => setActiveTab('analytics')}
-            className={`px-3 sm:px-4 py-2.5 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            className={`px-3 sm:px-4 py-2 text-[13px] font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               activeTab === 'analytics'
                 ? 'border-brand text-fg'
                 : 'border-transparent text-fg-3 hover:text-fg'
@@ -2304,158 +2679,125 @@ export function SupabaseCampaignsView({
             <span>Analytics</span>
           </button>
         </div>
+          {activeTab === 'editor' && (
+            <div className="min-w-0 pb-1.5 xl:pb-1">
+              <ReadyBar compact issues={issues} status={currentCampaign.status} onGo={goToIssue} />
+            </div>
+          )}
+        </div>
 
         {/* =================================================================== */}
         {/* TAB 1: SEQUENCE EDITOR (Master-Detail 2 Columns)                     */}
         {/* =================================================================== */}
         {activeTab === 'editor' && (
-          <div
-            data-guide="email-campaign-sequence"
-            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter"
-          >
-            {/* Left Column: sequence as Instantly shows it: step cards with each variant's subject, waits between */}
-            <div className="lg:col-span-4 lg:sticky lg:top-4">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-fg">Sequence</h3>
-                <span className="text-xs text-fg-3 tabular-nums">
-                  {currentCampaign.steps?.length || 0} step{(currentCampaign.steps?.length || 0) === 1 ? '' : 's'}
-                </span>
-              </div>
-
-              {sequencePreview.some((p) => p.moved) && (
-                <p className="mb-3 rounded-lg border border-warning/40 bg-surface px-3 py-2 text-[11px] leading-snug text-fg-2">
-                  If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead. Turn on Saturday and Sunday in Settings to send on weekends.
-                </p>
-              )}
-              <div>
-                {(currentCampaign.steps || []).map((step, idx) => {
-                  const isSelected = selectedStepIndex === idx;
-                  const badgeText = formatStepScheduleBadge(step, currentCampaign.timezone);
-                  const selectStep = (variantIdx: number) => {
-                    if (idx !== selectedStepIndex && isStepDirty && currentCampaign.steps?.[selectedStepIndex]) {
-                      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-                      saveStepPayload(currentCampaign.id, currentCampaign.steps[selectedStepIndex], selectedStepIndex);
-                    }
-                    setSelectedStepIndex(idx);
-                    setActiveVariantIndex(variantIdx);
-                  };
-                  const waitLabel =
-                    step.schedule_mode === 'relative'
-                      ? (() => {
-                          const d = step.delay_days || 0;
-                          const h = step.delay_hours || 0;
-                          if (!d && !h) return 'Send right after';
-                          const parts = [d ? `${d} day${d === 1 ? '' : 's'}` : '', h ? `${h} hour${h === 1 ? '' : 's'}` : '']
-                            .filter(Boolean)
-                            .join(' ');
-                          return `Wait ${parts}, then`;
-                        })()
-                      : badgeText;
-
-                  return (
-                    <div key={step.id}>
-                      {idx > 0 && (
-                        <div className="flex items-center gap-2 pl-5 py-1.5" aria-hidden="true">
-                          <span className="w-px h-6 bg-line" />
-                          <span className="inline-flex items-center gap-1 text-[11px] text-fg-3">
-                            <Clock className="w-3 h-3" />
-                            {waitLabel}
-                          </span>
-                        </div>
-                      )}
-                      <div
-                        role="button"
-                        tabIndex={0}
-                        aria-current={isSelected ? 'step' : undefined}
-                        onClick={() => selectStep(isSelected ? activeVariantIndex : 0)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            selectStep(0);
-                          }
-                        }}
-                        className={`group rounded-xl border cursor-pointer transition-all bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-                          isSelected ? 'border-brand/60 ring-1 ring-brand/20 shadow-sm' : 'border-line hover:border-tint/[0.2]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between px-3.5 pt-3 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold ${
-                                isSelected ? 'bg-brand-solid text-white' : 'bg-surface-2 text-fg-2'
-                              }`}
-                            >
-                              {idx + 1}
-                            </span>
-                            <span className="text-xs font-semibold text-fg">Step {idx + 1}</span>
-                            {idx === 0 && <span className="text-[11px] text-fg-3">First email</span>}
-                          </div>
-                          {currentCampaign.steps && currentCampaign.steps.length > 1 && (
-                            <button
-                              onClick={(e) => handleDeleteStep(step.id, idx + 1, e)}
-                              className="p-1 rounded text-fg-3 hover:text-danger opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                              title="Delete step"
-                              aria-label={`Delete step ${idx + 1}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        {sequencePreview[idx]?.moved && sequencePreview[idx]?.note && (
-                          <p
-                            className="mx-3.5 mb-1.5 flex items-start gap-1.5 text-[11px] leading-snug text-warning"
-                            title="Estimated for a lead who starts today. The send moves to the next day this campaign sends on."
-                          >
-                            <Clock className="w-3 h-3 mt-[2px] shrink-0" />
-                            <span>{sequencePreview[idx]?.note}</span>
-                          </p>
-                        )}
-                        <div className="px-2 pb-2 space-y-0.5">
-                          {(step.variants || []).map((v, vIdx) => {
-                            const active = isSelected && activeVariantIndex === vIdx;
-                            return (
-                              <button
-                                key={v.id || vIdx}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  selectStep(vIdx);
-                                }}
-                                className={`w-full flex items-center gap-2 px-1.5 py-1 rounded-md text-left transition-colors ${
-                                  active ? 'bg-brand/[0.08]' : 'hover:bg-surface-2'
-                                }`}
-                              >
-                                {(step.variants || []).length > 1 && (
-                                  <span className="w-4 h-4 rounded text-[10px] font-semibold flex items-center justify-center bg-surface-2 text-fg-2 shrink-0">
-                                    {String.fromCharCode(65 + vIdx)}
-                                  </span>
-                                )}
-                                <span className={`text-xs truncate ${v.subject ? 'text-fg-2' : 'text-fg-3 italic'}`}>
-                                  {v.subject || (idx > 0 ? 'Same thread (no subject)' : 'No subject yet')}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <button
-                onClick={handleAddStep}
-                disabled={isAddingStep}
-                className="mt-3 w-full py-2 disabled:opacity-60 disabled:cursor-wait rounded-xl border border-dashed border-line hover:border-brand/50 text-xs font-medium text-fg-2 hover:text-fg transition-colors flex items-center justify-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5 text-brand" />
-                <span>Add step</span>
-              </button>
-            </div>
-            {/* Right Column: Active Step Configuration */}
-            {currentStep ? (
+          <div data-guide="email-campaign-sequence" className="animate-tab-enter lg:flex lg:min-h-0 lg:!shrink lg:flex-1 lg:flex-col">
+            <div
+              className={`grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] ${
+                showFlow ? 'lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]'
+              }`}
+            >
+              {/* Left: the sequence as a flow */}
               <div
-                className="lg:col-span-8 space-y-5"
+                className={`flex min-w-0 flex-col gap-2 lg:min-h-0 lg:[&>:last-child]:flex-1 ${showFlow ? '' : 'lg:hidden'}`}
+                onBlurCapture={() => void flushStep()}
+              >
+                {sequencePreview.some((p) => p.moved) && (
+                  <p className="px-1 text-[11px] leading-snug text-fg-3">
+                    If you start today, some waits end on a day this campaign doesn&apos;t send. Those emails go out on the next sending day instead.
+                  </p>
+                )}
+                <FlowViewport selected={`${flowFocus}:${selectedStepIndex}:${currentCampaign.steps?.length || 0}`}>
+                <SequenceFlow
+                  steps={currentCampaign.steps || []}
+                  timezone={currentCampaign.timezone}
+                  focus={flowFocus}
+                  stepIndex={selectedStepIndex}
+                  variantIndex={activeVariantIndex}
+                  leads={{
+                    title: leadTotal === null ? 'Leads' : `${leadTotal.toLocaleString()} lead${leadTotal === 1 ? '' : 's'}`,
+                    detail: leadTotal === null ? 'Loading…' : leadTotal === 0 ? 'Add the people to email' : `${reachedOut.toLocaleString()} emailed so far`,
+                    warn: leadTotal === 0,
+                  }}
+                  inboxes={{
+                    title: chosenInboxIds.length
+                      ? chosenInboxes.length === 1
+                        ? chosenInboxes[0].email
+                        : `${chosenInboxIds.length} inbox${chosenInboxIds.length === 1 ? '' : 'es'}`
+                      : 'No inbox chosen',
+                    detail:
+                      !chosenInboxIds.length
+                        ? 'Choose who these emails come from'
+                        : isLoadingAccounts
+                        ? 'Loading…'
+                        : issues.find((i) => i.target.kind === 'inboxes')?.text ||
+                          `About ${chosenInboxes.reduce((n, a) => n + (a.daily_send_limit || 0), 0).toLocaleString()} emails a day`,
+                    warn: issues.some((i) => i.target.kind === 'inboxes'),
+                  }}
+                  schedule={{
+                    title: `${clockText(currentCampaign.send_window_start || DEFAULT_WINDOW_START)} to ${clockText(currentCampaign.send_window_end || DEFAULT_WINDOW_END)}`,
+                    detail: `${(currentCampaign.send_days?.length ? currentCampaign.send_days : [...DEFAULT_BUSINESS_DAYS])
+                      .map((d) => d.charAt(0).toUpperCase() + d.slice(1))
+                      .join(', ')} · ${currentCampaign.send_in_lead_timezone ? "each lead's local time" : currentCampaign.timezone}`,
+                    warn: issues.some((i) => i.target.kind === 'schedule'),
+                  }}
+                  issues={issues}
+                  notes={sequencePreview.map((p) => (p.moved ? p.note : null))}
+                  end={currentCampaign.stop_on_reply ? 'Ends here, or as soon as they reply' : 'Ends here'}
+                  subsequenceCount={subsequences.length}
+                  adding={isAddingStep}
+                  busy={isRearranging}
+                  moveBlocked={moveNote || (leadSummary ? '' : 'Checking what has been sent…')}
+                  onFocus={openFlowPanel}
+                  onSelectStep={selectStep}
+                  onAddStep={() => handleAddStep()}
+                  onDuplicate={handleDuplicateStep}
+                  onDelete={(step, order, e) => handleDeleteStep(step.id, order, e)}
+                  onMove={handleMoveStep}
+                  onWait={updateStepWait}
+                  onOpenTiming={(index) => {
+                    selectStep(index, 0);
+                    openTiming();
+                  }}
+                  onSubsequences={() => setActiveTab('subsequences')}
+                />
+                </FlowViewport>
+              </div>
+              <div ref={flowPanelRef} className="flex min-w-0 scroll-mt-4 flex-col gap-2 lg:min-h-0">
+            {/* Right: whatever is open in the flow */}
+            {flowFocus !== 'step' && <div className="flex justify-end">{viewTools}</div>}
+            {flowFocus === 'leads' ? (
+              <div className={PANE}>
+              <LeadsPanel
+                total={leadTotal ?? 0}
+                reachedOut={reachedOut}
+                bounced={leadSummary?.bounced ?? 0}
+                onAdd={() => openAddLeads()}
+                onView={() => setActiveTab('leads')}
+              />
+              </div>
+            ) : flowFocus === 'inboxes' ? (
+              <div className={PANE}>
+              <InboxPanel
+                accounts={availableAccounts}
+                selected={chosenInboxIds}
+                loading={isLoadingAccounts}
+                saving={isSavingPanel}
+                onToggle={handleSetInboxes}
+                onSettings={() => setActiveTab('settings')}
+              />
+              </div>
+            ) : flowFocus === 'schedule' ? (
+              <div className={PANE}>
+              <SchedulePanel
+                campaign={currentCampaign}
+                saving={isSavingPanel}
+                onSave={handleSaveSchedule}
+                onSettings={() => setActiveTab('settings')}
+              />
+              </div>
+            ) : currentStep ? (
+              <div
+                className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:flex-1"
                 onBlurCapture={() => {
                   if (isStepDirty && currentCampaign?.steps?.[selectedStepIndex]) {
                     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -2463,13 +2805,14 @@ export function SupabaseCampaignsView({
                   }
                 }}
               >
-                <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="border-b border-line pb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <h3 className="text-sm font-semibold text-fg tabular-nums">
                         Step {selectedStepIndex + 1}
+                        {currentDay !== null && <span className="ml-1.5 font-normal text-fg-3">· Day {currentDay}</span>}
                         {(currentStep.variants || []).length > 1 && (
-                          <span className="ml-1.5 font-normal text-fg-3">
+                          <span className="ml-1.5 hidden font-normal text-fg-3 min-[1440px]:inline">
                             · Variant {String.fromCharCode(65 + activeVariantIndex)}
                           </span>
                         )}
@@ -2481,10 +2824,10 @@ export function SupabaseCampaignsView({
                           (score >= 75 ? 'Primary Ready' : score >= 50 ? 'Needs Review' : 'At Risk');
                         const badgeClass =
                           score >= 75
-                            ? 'bg-success/10 border-success/30 text-success'
+                            ? 'bg-success/10 border-transparent text-success'
                             : score >= 50
-                            ? 'bg-warning/10 border-warning/30 text-warning'
-                            : 'bg-danger/10 border-danger/30 text-danger';
+                            ? 'bg-warning/10 border-transparent text-warning'
+                            : 'bg-danger/10 border-transparent text-danger';
                         return (
                           <span className={`px-2 py-0.5 rounded text-[10px] font-mono border ${badgeClass}`}>
                             {score}/100 {tier} · AI check
@@ -2493,17 +2836,38 @@ export function SupabaseCampaignsView({
                       })()}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-0.5 rounded-lg border border-line bg-canvas p-0.5" role="tablist" aria-label="Editor view">
+                      {([
+                        { value: 'write', label: 'Write', icon: PenLine },
+                        { value: 'preview', label: 'Preview & test', icon: Smartphone },
+                      ] as const).map((t) => (
+                        <button
+                          key={t.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={writeView === t.value}
+                          onClick={() => setWriteView(t.value)}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                            writeView === t.value ? 'bg-surface-3 text-fg shadow-sm' : 'text-fg-3 hover:text-fg'
+                          }`}
+                        >
+                          <t.icon className="h-3.5 w-3.5" />
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
                       {autoSaveStatus === 'saving' && (
                         <span className="text-[11px] text-fg-3 inline-flex items-center gap-1.5">
                           <ScalePodsMicroLoader variant="orbit" size={12} className="text-brand" />
-                          Saving...
+                          <span className="sr-only min-[1440px]:not-sr-only">Saving...</span>
                         </span>
                       )}
                       {autoSaveStatus === 'saved' && !isStepDirty && (
                         <span className="text-[11px] text-success inline-flex items-center gap-1">
                           <ScalePodsCheckDraw size={13} className="text-success" />
-                          Saved
+                          <span className="sr-only min-[1440px]:not-sr-only">Saved</span>
                         </span>
                       )}
                       {autoSaveStatus === 'error' && (
@@ -2519,7 +2883,7 @@ export function SupabaseCampaignsView({
                         {isCheckingCopy ? (
                           <ScalePodsMicroLoader variant="pulse" size={13} className="text-brand" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 text-brand" />
+                          <AiMark className="w-3.5 h-3.5 text-brand" />
                         )}
                         <span>{isCheckingCopy ? 'Checking...' : 'Check copy'}</span>
                       </button>
@@ -2550,11 +2914,26 @@ export function SupabaseCampaignsView({
                         )}
                         <span>Save</span>
                       </button>
+                      {viewTools}
                     </div>
                   </div>
+                </div>
+
+                {/* The writing itself, with a live preview beside it on wide screens */}
+                <div className={PANE}>
+                  <div
+                    className={
+                      writeView !== 'write'
+                        ? 'hidden'
+                        : showSidePreview
+                        ? 'grid grid-cols-1 gap-3 min-[1440px]:grid-cols-[minmax(0,1fr)_340px]'
+                        : 'grid grid-cols-1 gap-3'
+                    }
+                  >
+                    <div className="min-w-0 space-y-3">
                   {((copyAuditMeta?.warnings && copyAuditMeta.warnings.length > 0) ||
                     (Array.isArray(currentCampaign.copy_warnings) && currentCampaign.copy_warnings.length > 0)) && (
-                    <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/25 space-y-1">
+                    <div className="p-2.5 rounded-lg bg-warning/10 border border-transparent space-y-1">
                       {(copyAuditMeta?.warnings || currentCampaign.copy_warnings || []).map((w, i) => (
                         <div key={i} className="text-[11px] text-warning flex items-start gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
@@ -2563,15 +2942,273 @@ export function SupabaseCampaignsView({
                       ))}
                     </div>
                   )}
+
+                {/* A/B Variant Email Editor */}
+                <div className="space-y-3">
+                  {currentStep.step_order === 1 && currentCampaign.text_only_first_touch && !currentStep.text_only && (
+                    <p
+                      className="text-[11px] text-fg-3"
+                      title="Images and formatting are left out of the first email. You can change this in the campaign's Settings, under Basic Deliverability."
+                    >
+                      First email sends as plain text
+                    </p>
+                  )}
+                  {/* Variant Tabs */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {(currentStep.variants || []).map((variant, vIdx) => {
+                        const isVarActive = activeVariantIndex === vIdx;
+                        return (
+                          <button
+                            key={variant.id || vIdx}
+                            type="button"
+                            onClick={() => setActiveVariantIndex(vIdx)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-2 border ${
+                              isVarActive
+                                ? 'bg-surface-2 border-brand text-fg'
+                                : 'bg-canvas border-line text-fg-3 hover:text-fg'
+                            }`}
+                          >
+                            <span>{variant.name || (variant as any).label || `Variant ${String.fromCharCode(65 + vIdx)}`}</span>
+                            <span className="text-[10px] text-fg-3 font-mono">
+                              {variant.weight}%
+                            </span>
+                            {variant.auto_winner_at && (
+                              <span className="text-[10px] text-success" title={variant.auto_winner_note}>Winner</span>
+                            )}
+                          </button>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={handleAddVariant}
+                        className="px-2.5 py-1.5 rounded-lg bg-canvas border border-dashed border-line hover:border-brand text-xs text-fg-3 hover:text-fg transition-colors flex items-center gap-1"
+                        title="Add Variant for A/B testing"
+                      >
+                        <Plus className="w-3 h-3 text-brand" />
+                        <span>Add variant</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {currentStep.variants && currentStep.variants.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveVariant(activeVariantIndex)}
+                          className="text-xs text-danger hover:text-danger flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete Variant</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={openTiming}
+                        title="When this step sends. Click to change it."
+                        className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-fg-2 transition-colors hover:border-tint/[0.16] hover:text-fg"
+                      >
+                        <Clock className="h-3.5 w-3.5 shrink-0 text-fg-3" />
+                        <span className="truncate">{formatStepScheduleBadge(currentStep, currentCampaign.timezone)}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Active Variant Fields */}
+                  {currentVariant && (
+                    <div className="space-y-4">
+                      {/* Subject Line */}
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="campaign-subject-input" className="text-xs font-medium text-fg-3">
+                            Subject Line
+                          </label>
+                          <SubjectToolbar
+                            activePopover={
+                              activeEditorPopover?.target === 'subject'
+                                ? activeEditorPopover.kind
+                                : null
+                            }
+                            onPopoverChange={handleSubjectPopoverChange}
+                            customVariableKeys={customVariableKeys}
+                            capturedSelectionText={capturedSelection.text}
+                            onInsertToken={(snippet) => handleInsertIntoSubject(snippet)}
+                            onRestoreFocus={() => {
+                              subjectInputRef.current?.focus();
+                            }}
+                          />
+                        </div>
+                        <input
+                          id="campaign-subject-input"
+                          ref={subjectInputRef}
+                          type="text"
+                          value={currentVariant.subject} maxLength={MAX.subject}
+                          onChange={(e) => updateCurrentVariant({ subject: e.target.value })}
+                          placeholder={selectedStepIndex > 0 ? 'Leave empty to reply in the same thread' : 'e.g. Quick question for {{company}}'}
+                          className="w-full bg-canvas border border-line rounded-lg px-3 py-2.5 text-[15px] font-medium text-fg focus:outline-none focus:border-brand"
+                        />
+                      </div>
+
+                      {/* Body Content */}
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <label htmlFor="campaign-body-textarea" className="text-xs font-medium text-fg-3">
+                            Email Body Content
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setShowBodyPreview((prev) => !prev)}
+                            className="inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-fg transition-colors min-[1440px]:hidden"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{showBodyPreview ? 'Hide inline preview' : 'Show inline preview'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowSidePreview((prev) => !prev)}
+                            className="hidden items-center gap-1 text-[11px] text-fg-3 hover:text-fg transition-colors min-[1440px]:inline-flex"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{showSidePreview ? 'Hide live preview' : 'Show live preview'}</span>
+                          </button>
+                        </div>
+
+                        <div className="rounded-lg">
+                          <div className="rounded-t-lg bg-canvas lg:sticky lg:top-0 lg:z-10">
+                          <StepEditorToolbar
+                            editorMode={bodyEditorMode}
+                            onModeChange={(nextMode) => {
+                              if (nextMode === 'visual' && bodyEditorMode !== 'visual') {
+                                setVisualBodyDraft(htmlToEditableText(currentVariant.body));
+                              }
+                              setBodyEditorMode(nextMode);
+                            }}
+                            editorRef={bodyEditorMode === 'visual' ? (visualEditorRef as unknown as React.RefObject<HTMLTextAreaElement | null>) : bodyTextareaRef}
+                            activePopover={
+                              activeEditorPopover?.target === 'body'
+                                ? activeEditorPopover.kind
+                                : null
+                            }
+                            onPopoverChange={handleBodyPopoverChange}
+                            capturedSelectionRange={capturedSelection.range}
+                            capturedSelectionText={capturedSelection.text}
+                            customVariableKeys={customVariableKeys}
+                            onInsertSnippet={handleInsertIntoBody}
+                            onOpenPreviewModal={() => {
+                              setActiveEditorPopover(null);
+                              setPreviewModalOpen(true);
+                            }}
+                            onRestoreFocus={() => {
+                              (bodyEditorMode === 'visual' ? visualEditorRef : bodyTextareaRef).current?.focus();
+                            }}
+                          />
+                          {bodyEditorMode === 'visual' && !(currentStep.text_only || (selectedStepIndex === 0 && currentCampaign.text_only_first_touch)) && (
+                            <TextStyleBar editorRef={visualEditorRef} onMessage={(message) => showToast('error', message)} />
+                          )}
+                          </div>
+
+                          {bodyEditorMode === 'visual' ? (
+                            <VisualBodyEditor
+                              // each step and version has its own undo history
+                              key={`${selectedCampaignId}:${selectedStepIndex}:${activeVariantIndex}`}
+                              id="campaign-body-textarea"
+                              ref={visualEditorRef}
+                              ariaLabel="Email body"
+                              value={visualBodyDraft}
+                              onChange={(next) => {
+                                setVisualBodyDraft(next);
+                                updateCurrentVariant({ body: editableTextToHtml(next) });
+                              }}
+                              className="rounded-b-lg lg:max-h-none"
+                              placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
+                            />
+                          ) : (
+                            <textarea
+                              id="campaign-body-textarea"
+                              ref={bodyTextareaRef}
+                              rows={13}
+                              value={currentVariant.body}
+                              onChange={(e) => updateCurrentVariant({ body: e.target.value })}
+                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3 text-xs text-fg focus:outline-none focus:border-brand font-mono leading-relaxed"
+                              placeholder="<p>Hi {{first_name}},</p>"
+                            />
+                          )}
+                        </div>
+
+                        <WritingChecks
+                          subject={currentVariant.subject}
+                          body={currentVariant.body}
+                          textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
+                        />
+
+                        {showBodyPreview && <div className="mt-2.5 min-[1440px]:hidden">{renderedPreview}</div>}
+                      </div>
+
+                      <div className={showSidePreview ? 'min-[1440px]:hidden' : ''}>{inboxPreview}</div>
+
+                  {(currentStep.variants || []).length > 1 && currentCampaign.ab_auto_winner !== undefined && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-fg-2">
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <Checkbox
+                          checked={!!currentCampaign.ab_auto_winner}
+                          onCheckedChange={(checked) => handleToggleAutoWinner(checked)}
+                          ariaLabel="Pick the winning version automatically"
+                        />
+                        <span>Pick the winner automatically</span>
+                        <InfoTooltip
+                          label="Automatic A/B winner"
+                          content={`Once every version has gone to ${AB_MIN_SENDS} people, the one with clearly more replies (at least ${AB_MIN_REPLIES}, and a quarter more than the next) gets all further sends. Applies to every A/B step in this campaign.`}
+                        />
+                      </label>
+                      {(currentStep.variants || []).some((v) => v.auto_winner_at) && (
+                        <button type="button" onClick={handleRestartTest} className="text-brand hover:underline">
+                          Test again
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                      {(currentStep.variants || []).length > 1 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-3">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <label className="shrink-0 text-xs font-medium text-fg-3">
+                            Variant name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Variant A"
+                            value={currentVariant.name || (currentVariant as any).label || ''} maxLength={MAX.name}
+                            onChange={(e) => updateCurrentVariant({ name: e.target.value })}
+                            className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2 [&>*:last-child]:w-20">
+                          <label className="shrink-0 text-xs font-medium text-fg-3">
+                            Share of sends %
+                          </label>
+                          <NumericField
+                            placeholder="100"
+                            min={1}
+                            max={100}
+                            value={currentVariant.weight}
+                            onCommit={(val) => updateCurrentVariant({ weight: val })}
+                            className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand tabular-nums"
+                          />
+                        </div>
+                      </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Step timing: a one-line summary; the full controls open on demand */}
-                <div className="bg-surface border border-line rounded-xl">
+                <div ref={timingRef} className="sp-panel px-4">
                   <button
                     type="button"
                     onClick={() => setTimingOpen((v) => !v)}
                     aria-expanded={timingOpen}
-                    className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left"
+                    className="w-full flex items-center justify-between gap-3 py-3 text-left"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <Clock className="w-4 h-4 text-fg-3 shrink-0" />
@@ -2586,7 +3223,7 @@ export function SupabaseCampaignsView({
                     </span>
                   </button>
                   {timingOpen && (
-                  <div className="px-4 pb-4 pt-1 space-y-4 border-t border-line">
+                  <div className="pb-4 pt-1 space-y-4 border-t border-line">
                   <div className="pt-3 text-[11px] text-fg-3">
                     {currentCampaign.send_in_lead_timezone
                       ? `Windows use each lead's local time (leads with no known location: ${currentCampaign.timezone}). Exact date and time steps use ${currentCampaign.timezone}.`
@@ -2769,7 +3406,7 @@ export function SupabaseCampaignsView({
                         const conflict = detectStepWindowConflict(currentStep, currentCampaign);
                         if (!conflict.hasConflict) return null;
                         return (
-                          <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/40 text-xs text-danger flex items-start gap-2">
+                          <div className="p-2.5 rounded-lg bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2">
                             <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                             <span>{conflict.message}</span>
                           </div>
@@ -2796,7 +3433,7 @@ export function SupabaseCampaignsView({
                             Exact Scheduled Send Date &amp; Time ({currentCampaign.timezone})
                           </label>
                           {exactInfo.isPast && (
-                            <span className="px-2 py-0.5 rounded bg-warning/10 border border-warning/40 text-warning text-[10px] font-medium">
+                            <span className="px-2 py-0.5 rounded bg-warning/10 border border-transparent text-warning text-[10px] font-medium">
                               Scheduled time has passed — update before launching
                             </span>
                           )}
@@ -2808,7 +3445,7 @@ export function SupabaseCampaignsView({
                           placeholder="Select send date & time..."
                         />
                         {exactInfo.outsideGlobalWindow && (
-                          <div className="p-2.5 rounded-lg bg-warning/10 border border-warning/35 space-y-2">
+                          <div className="p-2.5 rounded-lg bg-warning/10 border border-transparent space-y-2">
                             <div className="flex items-start gap-2 text-[11px] text-warning">
                               <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
                               <span>
@@ -2833,254 +3470,50 @@ export function SupabaseCampaignsView({
                   </div>
                   )}
                 </div>
-
-                {/* A/B Variant Email Editor */}
-                <div className="bg-surface border border-line rounded-xl p-4 space-y-4">
-                  {/* Variant Tabs */}
-                  <div className="flex items-center justify-between border-b border-line pb-3">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {(currentStep.variants || []).map((variant, vIdx) => {
-                        const isVarActive = activeVariantIndex === vIdx;
-                        return (
-                          <button
-                            key={variant.id || vIdx}
-                            type="button"
-                            onClick={() => setActiveVariantIndex(vIdx)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-2 border ${
-                              isVarActive
-                                ? 'bg-surface-2 border-brand text-fg'
-                                : 'bg-canvas border-line text-fg-3 hover:text-fg'
-                            }`}
-                          >
-                            <span>{variant.name || (variant as any).label || `Variant ${String.fromCharCode(65 + vIdx)}`}</span>
-                            <span className="text-[10px] text-fg-3 font-mono">
-                              {variant.weight}%
-                            </span>
-                          </button>
-                        );
-                      })}
-
-                      <button
-                        type="button"
-                        onClick={handleAddVariant}
-                        className="px-2.5 py-1.5 rounded-lg bg-canvas border border-dashed border-line hover:border-brand text-xs text-fg-3 hover:text-fg transition-colors flex items-center gap-1"
-                        title="Add Variant for A/B testing"
-                      >
-                        <Plus className="w-3 h-3 text-brand" />
-                        <span>Add variant</span>
-                      </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      {currentStep.variants && currentStep.variants.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveVariant(activeVariantIndex)}
-                          className="text-xs text-danger hover:text-danger flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Delete Variant</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPreviewRollCounter((c) => c + 1);
-                          setPreviewModalOpen(true);
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] text-xs text-brand hover:text-brand flex items-center gap-1.5 transition-colors"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Preview</span>
-                      </button>
-                    </div>
+                    {showSidePreview && currentVariant && (
+                      <aside aria-label="Live preview" className="hidden min-w-0 space-y-3 self-start min-[1440px]:block lg:sticky lg:top-0">
+                        {inboxPreview}
+                        {renderedPreview}
+                      </aside>
+                    )}
                   </div>
 
-                  {/* Active Variant Fields */}
-                  {currentVariant && (
-                    <div className="space-y-4">
-                      {(currentStep.variants || []).length > 1 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                        <div className="sm:col-span-3">
-                          <label className="block text-xs font-medium text-fg-3 mb-1">
-                            Variant name
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="Variant A"
-                            value={currentVariant.name || (currentVariant as any).label || ''}
-                            onChange={(e) => updateCurrentVariant({ name: e.target.value })}
-                            className="w-full bg-surface-2 border border-line rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand"
-                          />
+                  {writeView === 'preview' && currentVariant && (
+                    <div className="mx-auto max-w-2xl space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-fg">Send a test to your inbox</p>
+                          <p className="text-[11.5px] text-fg-3">Choose the inbox, values and format, check the preview, then send.</p>
                         </div>
-                        <div>
-                          <label className="block text-xs font-medium text-fg-3 mb-1">
-                            Share of sends %
-                          </label>
-                          <NumericField
-                            placeholder="100"
-                            min={1}
-                            max={100}
-                            value={currentVariant.weight}
-                            onCommit={(val) => updateCurrentVariant({ weight: val })}
-                            className="w-full bg-surface-2 border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand tabular-nums"
-                          />
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewModalOpen(true)}
+                          className="h-8 px-3 rounded-lg bg-surface-2 border border-line hover:border-tint/[0.16] text-xs font-medium text-fg inline-flex items-center gap-1.5 transition-colors shrink-0"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          Preview &amp; send test
+                        </button>
                       </div>
-                      )}
-
-                      {/* Subject Line */}
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <label htmlFor="campaign-subject-input" className="text-xs font-medium text-fg-3">
-                            Subject Line
-                          </label>
-                          <SubjectToolbar
-                            activePopover={
-                              activeEditorPopover?.target === 'subject'
-                                ? activeEditorPopover.kind
-                                : null
-                            }
-                            onPopoverChange={handleSubjectPopoverChange}
-                            customVariableKeys={customVariableKeys}
-                            capturedSelectionText={capturedSelection.text}
-                            onInsertToken={(snippet) => handleInsertIntoSubject(snippet)}
-                            onRestoreFocus={() => {
-                              subjectInputRef.current?.focus();
-                            }}
-                          />
-                        </div>
-                        <input
-                          id="campaign-subject-input"
-                          ref={subjectInputRef}
-                          type="text"
-                          value={currentVariant.subject}
-                          onChange={(e) => updateCurrentVariant({ subject: e.target.value })}
-                          placeholder="e.g. Quick question for {{company}}"
-                          className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono"
-                        />
-                      </div>
-
-                      {/* Body Content */}
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <label htmlFor="campaign-body-textarea" className="text-xs font-medium text-fg-3">
-                            Email Body Content
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setShowBodyPreview((prev) => !prev)}
-                            className="inline-flex items-center gap-1 text-[11px] text-fg-3 hover:text-fg transition-colors"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>{showBodyPreview ? 'Hide inline preview' : 'Show inline preview'}</span>
-                          </button>
-                        </div>
-
-                        <div className="rounded-lg">
-                          <StepEditorToolbar
-                            editorMode={bodyEditorMode}
-                            onModeChange={(nextMode) => {
-                              if (nextMode === 'visual' && bodyEditorMode !== 'visual') {
-                                setVisualBodyDraft(htmlToEditableText(currentVariant.body));
-                              }
-                              setBodyEditorMode(nextMode);
-                            }}
-                            editorRef={bodyTextareaRef}
-                            activePopover={
-                              activeEditorPopover?.target === 'body'
-                                ? activeEditorPopover.kind
-                                : null
-                            }
-                            onPopoverChange={handleBodyPopoverChange}
-                            capturedSelectionRange={capturedSelection.range}
-                            capturedSelectionText={capturedSelection.text}
-                            customVariableKeys={customVariableKeys}
-                            onInsertSnippet={handleInsertIntoBody}
-                            onOpenPreviewModal={() => {
-                              setActiveEditorPopover(null);
-                              setPreviewRollCounter((c) => c + 1);
-                              setPreviewModalOpen(true);
-                            }}
-                            onRestoreFocus={() => {
-                              bodyTextareaRef.current?.focus();
-                            }}
-                          />
-
-                          {bodyEditorMode === 'visual' ? (
-                            <textarea
-                              id="campaign-body-textarea"
-                              ref={bodyTextareaRef}
-                              rows={9}
-                              value={visualBodyDraft}
-                              onChange={(e) => {
-                                const next = e.target.value;
-                                setVisualBodyDraft(next);
-                                updateCurrentVariant({ body: editableTextToHtml(next) });
-                              }}
-                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3.5 text-sm text-fg focus:outline-none focus:border-brand leading-relaxed"
-                              placeholder="Write your email in plain paragraphs. Blank lines create paragraphs; use {{first_name}}, {{company}}, and {Hi|Hello|Hey} for personalization."
-                            />
-                          ) : (
-                            <textarea
-                              id="campaign-body-textarea"
-                              ref={bodyTextareaRef}
-                              rows={9}
-                              value={currentVariant.body}
-                              onChange={(e) => updateCurrentVariant({ body: e.target.value })}
-                              className="w-full bg-canvas border border-line rounded-b-lg rounded-t-none p-3 text-xs text-fg focus:outline-none focus:border-brand font-mono leading-relaxed"
-                              placeholder="<p>Hi {{first_name}},</p>"
-                            />
-                          )}
-                        </div>
-
-                        {showBodyPreview && (
-                          <div className="mt-2.5 rounded-lg border border-line bg-canvas p-3.5 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-3">
-                              <span className="font-medium text-fg-2">
-                                Rendered Preview (sample lead: Alex Rivera, Acme Corp)
-                              </span>
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium border tabular-nums ${
-                                    currentCampaign.insert_unsubscribe_header !== false
-                                      ? 'bg-success/10 border-success/25 text-success'
-                                      : 'bg-tint/[0.04] border-line text-fg-3'
-                                  }`}
-                                >
-                                  One-click header:{' '}
-                                  {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
-                                </span>
-                                <span>Spintax &amp; tags resolved</span>
-                              </div>
-                            </div>
-                            <div className="space-y-2.5 text-sm text-fg leading-relaxed border-t border-line pt-2.5">
-                              {renderNonClickablePreviewSegments(currentVariant.body)}
-                              {currentCampaign.insert_unsubscribe_header !== false &&
-                                currentCampaign.append_unsubscribe_footer !== false &&
-                                !hasUnsubscribeLink(currentVariant.body) && (
-                                  <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
-                                    {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
-                                    <span className="underline underline-offset-2 text-fg-2 cursor-default">
-                                      {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
-                                    </span>
-                                    .
-                                  </div>
-                                )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                      {inboxPreview}
+                      {renderedPreview}
+                      <WritingChecks
+                        subject={currentVariant.subject}
+                        body={currentVariant.body}
+                        textOnly={!!currentStep.text_only || (selectedStepIndex === 0 && !!currentCampaign.text_only_first_touch)}
+                      />
                     </div>
                   )}
                 </div>
               </div>
             ) : (
-              <div className="lg:col-span-8 p-12 text-center bg-surface border border-line rounded-xl text-fg-3">
-                No steps found. Click &quot;Add Next Step&quot; to begin building your sequence.
+              <div className="py-12 text-center text-fg-3">
+                No steps yet. Press &quot;Add step&quot; to write the first email.
               </div>
             )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -3090,38 +3523,38 @@ export function SupabaseCampaignsView({
         {activeTab === 'leads' && (
           <div className="space-y-4 animate-tab-enter min-w-0">
             {/* Inline Lead Analytics & Outreach Completion Progress Bar */}
-            <div className="bg-surface border border-line rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
+            <div className="sp-panel px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 overflow-hidden">
               <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs tabular-nums min-w-0">
                 <ScalePodsTooltip content="Total enrolled leads currently attached to this campaign.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <Users className="w-3.5 h-3.5 text-fg-3" />
                     <span className="font-semibold text-fg">{computedLeadStats.total}</span>
                     <span className="text-fg-3">Total</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads verified Deliverable (Safe) ready for sequence dispatch.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     <span className="font-semibold text-success">{computedLeadStats.verified_safe}</span>
                     <span className="text-fg-3">Safe</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Positive replies classified Interested, Meeting Booked, Meeting Completed, or Won.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <Zap className="w-3.5 h-3.5 text-warning" />
                     <span className="font-semibold text-warning">{computedLeadStats.interested}</span>
                     <span className="text-fg-3">Interested</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads halted due to a hard SMTP bounce in this campaign.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <AlertCircle className="w-3.5 h-3.5 text-danger" />
                     <span className="font-semibold text-danger">{computedLeadStats.bounced}</span>
                     <span className="text-fg-3">Bounced</span>
                   </div>
                 </ScalePodsTooltip>
                 <ScalePodsTooltip content="Leads that finished all steps in this campaign sequence.">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-canvas border border-line text-fg cursor-default">
+                  <div className="inline-flex items-center gap-1.5 pr-3 py-1 text-fg cursor-default">
                     <CheckCircle2 className="w-3.5 h-3.5 text-brand" />
                     <span className="font-semibold text-brand">{computedLeadStats.completed}</span>
                     <span className="text-fg-3">Completed</span>
@@ -3150,7 +3583,7 @@ export function SupabaseCampaignsView({
             </div>
 
             {/* Top Leads Control Bar */}
-            <div className="bg-surface border border-line rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto min-w-0">
                 <div className="relative w-full sm:w-64">
                   <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -3170,7 +3603,7 @@ export function SupabaseCampaignsView({
                       type="button"
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         activeLeadFilterCount > 0
-                          ? 'bg-brand/15 border-brand/40 text-brand'
+                          ? 'bg-brand/15 border-transparent text-brand'
                           : 'bg-canvas border-line hover:border-tint/[0.16] text-fg-2'
                       }`}
                     >
@@ -3531,7 +3964,7 @@ export function SupabaseCampaignsView({
 
                 <button
                   type="button"
-                  onClick={() => setIsAddLeadsModalOpen(true)}
+                  onClick={() => openAddLeads()}
                   className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -3541,7 +3974,7 @@ export function SupabaseCampaignsView({
             </div>
 
             {/* Leads Spreadsheet Table */}
-            <div className="bg-surface border border-line rounded-xl overflow-hidden">
+            <div className="sp-panel sp-table">
               {isLoadingLeads ? (
                 <div className="py-16 flex flex-col items-center justify-center">
                   <ScalePodsOrbitalLoader size="md" label="Loading enrolled campaign leads..." className="text-brand" />
@@ -3558,7 +3991,7 @@ export function SupabaseCampaignsView({
                   {!leadSearchQuery && (
                     <button
                       type="button"
-                      onClick={() => setIsAddLeadsModalOpen(true)}
+                      onClick={() => openAddLeads()}
                       className="mt-2 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -3584,14 +4017,14 @@ export function SupabaseCampaignsView({
                         <button
                           type="button"
                           onClick={handleBulkBlocklistLeads}
-                          className="px-2.5 py-1 rounded bg-warning/10 border border-warning/30 hover:bg-warning/20 text-xs text-warning"
+                          className="px-2.5 py-1 rounded bg-warning/10 border border-transparent hover:bg-warning/20 text-xs text-warning"
                         >
                           Add to Blocklist
                         </button>
                         <button
                           type="button"
                           onClick={handleBulkDeleteLeads}
-                          className="px-2.5 py-1 rounded bg-danger/10 border border-danger/30 hover:bg-danger/20 text-xs text-danger"
+                          className="px-2.5 py-1 rounded bg-danger/10 border border-transparent hover:bg-danger/20 text-xs text-danger"
                         >
                           Delete Selected
                         </button>
@@ -3600,7 +4033,7 @@ export function SupabaseCampaignsView({
                   )}
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-line bg-surface">
+                      <tr className="border-b border-line">
                         <th className="py-3 px-3 w-10">
                           <Checkbox
                             checked={
@@ -3683,7 +4116,7 @@ export function SupabaseCampaignsView({
                                       : ''
                                   }`}
                                 >
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border bg-warning/10 border-warning/30 text-warning cursor-help">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border bg-warning/10 border-transparent text-warning cursor-help">
                                     Unsubscribed
                                   </span>
                                 </ScalePodsTooltip>
@@ -3691,15 +4124,15 @@ export function SupabaseCampaignsView({
                                 <span
                                   className={`px-2 py-0.5 rounded text-[11px] font-medium r border ${
                                     lead.status === 'sent'
-                                      ? 'bg-success/10 border-success/30 text-success'
+                                      ? 'bg-success/10 border-transparent text-success'
                                       : lead.status === 'queued'
-                                      ? 'bg-warning/10 border-warning/30 text-warning'
+                                      ? 'bg-warning/10 border-transparent text-warning'
                                       : lead.status === 'replied'
-                                      ? 'bg-brand/10 border-brand/30 text-brand'
+                                      ? 'bg-brand/10 border-transparent text-brand'
                                       : lead.status === 'bounced'
-                                      ? 'bg-danger/10 border-danger/30 text-danger'
+                                      ? 'bg-danger/10 border-transparent text-danger'
                                       : lead.status === 'failed'
-                                      ? 'bg-danger/10 border-danger/30 text-danger'
+                                      ? 'bg-danger/10 border-transparent text-danger'
                                       : 'bg-surface border-tint/[0.16] text-fg-3'
                                   }`}
                                 >
@@ -3711,11 +4144,11 @@ export function SupabaseCampaignsView({
                             {/* ESP */}
                             <td className="py-3 px-4">
                               {lead.esp_type === 'google' ? (
-                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-transparent">
                                   Google
                                 </span>
                               ) : lead.esp_type === 'microsoft' ? (
-                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-brand/20">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-brand/10 text-brand border border-transparent">
                                   Microsoft
                                 </span>
                               ) : lead.esp_type === 'other' ? (
@@ -3732,13 +4165,13 @@ export function SupabaseCampaignsView({
                               <span
                                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-medium capitalize ${
                                   lead.verification_status === 'safe' || lead.verification_status === 'valid'
-                                    ? 'bg-success/15 text-success border-success/30'
+                                    ? 'bg-success/15 text-success border-transparent'
                                     : ['invalid', 'spamtrap', 'disabled'].includes(String(lead.verification_status))
-                                    ? 'bg-danger/15 text-danger border-danger/30'
+                                    ? 'bg-danger/15 text-danger border-transparent'
                                     : ['catch_all', 'disposable', 'inbox_full'].includes(String(lead.verification_status))
-                                    ? 'bg-warning/15 text-warning border-warning/30'
+                                    ? 'bg-warning/15 text-warning border-transparent'
                                     : ['role_account', 'pending'].includes(String(lead.verification_status))
-                                    ? 'bg-brand/15 text-brand border-brand/30'
+                                    ? 'bg-brand/15 text-brand border-transparent'
                                     : 'bg-surface-3 text-fg-3 border-tint/[0.08]'
                                 }`}
                               >
@@ -3798,7 +4231,7 @@ export function SupabaseCampaignsView({
                     </tbody>
                   </table>
                   {leadPagination.total > 0 && (
-                    <div className="px-4 pr-24 py-2.5 border-t border-line bg-surface flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
+                    <div className="pr-24 py-2.5 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs text-fg-3">
                       <div className="tabular-nums">
                         Showing{' '}
                         <strong className="text-fg">
@@ -3811,7 +4244,7 @@ export function SupabaseCampaignsView({
                         of <strong className="text-fg">{leadPagination.total.toLocaleString()}</strong> leads
                       </div>
                       <div className="flex items-center gap-2">
-                        <select
+                        <FieldSelect
                           aria-label="Campaign leads per page"
                           value={leadPageSize}
                           onChange={(e) => setLeadPageSize(Number(e.target.value) || 50)}
@@ -3820,7 +4253,7 @@ export function SupabaseCampaignsView({
                           <option value={25}>25 / page</option>
                           <option value={50}>50 / page</option>
                           <option value={100}>100 / page</option>
-                        </select>
+                        </FieldSelect>
                         <button
                           type="button"
                           disabled={leadPage <= 1 || isLoadingLeads}
@@ -3853,13 +4286,13 @@ export function SupabaseCampaignsView({
         {/* TAB: SUBSEQUENCES & OOO AUTO-RESUME                                 */}
         {/* =================================================================== */}
         {activeTab === 'subsequences' && (
-          <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter">
+          <div className="max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-tab-enter">
             {/* Left: Create Subsequence Form */}
             <form
               onSubmit={handleCreateSubsequence}
-              className="lg:col-span-5 bg-surface border border-line rounded-xl p-5 space-y-4"
+              className="sp-block lg:col-span-5 space-y-4"
             >
-              <div className="border-b border-line pb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
                     <Zap className="w-4 h-4 text-warning" />
@@ -3885,7 +4318,7 @@ export function SupabaseCampaignsView({
                 <input
                   type="text"
                   required
-                  value={newSubseqForm.name}
+                  value={newSubseqForm.name} maxLength={MAX.name}
                   onChange={(e) => setNewSubseqForm({ ...newSubseqForm, name: e.target.value })}
                   placeholder="e.g. Interested Follow-up or OOO Resume"
                   className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
@@ -3983,7 +4416,7 @@ export function SupabaseCampaignsView({
                 </label>
                 <input
                   type="text"
-                  value={newSubseqForm.subject}
+                  value={newSubseqForm.subject} maxLength={MAX.subject}
                   onChange={(e) => setNewSubseqForm({ ...newSubseqForm, subject: e.target.value })}
                   placeholder="Optional custom subject"
                   className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg focus:outline-none focus:border-brand"
@@ -3992,13 +4425,13 @@ export function SupabaseCampaignsView({
 
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-medium text-fg-3">Follow-up Body</label>
-                <textarea
-                  rows={4}
-                  required
+                <RichTextField
+                  kind="body"
+                  recordKey={editingSubseqId || 'new'}
+                  ariaLabel="Follow-up body"
                   value={newSubseqForm.body}
-                  onChange={(e) => setNewSubseqForm({ ...newSubseqForm, body: e.target.value })}
-                  placeholder={`Hi {{first_name}}, following up as requested...\n\n{{signature}}`}
-                  className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-line text-xs text-fg font-mono focus:outline-none focus:border-brand"
+                  onChange={(body) => setNewSubseqForm((form) => ({ ...form, body }))}
+                  placeholder="Hi {{first_name}}, following up as requested..."
                 />
               </div>
 
@@ -4018,8 +4451,8 @@ export function SupabaseCampaignsView({
             </form>
 
             {/* Right: Active Subsequences List */}
-            <div className="lg:col-span-7 bg-surface border border-line rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-line pb-3">
+            <div className="sp-block lg:col-span-7 space-y-4">
+              <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-fg">Configured Subsequences ({subsequences.length})</h3>
                 <button
                   type="button"
@@ -4032,29 +4465,29 @@ export function SupabaseCampaignsView({
               </div>
 
               {subsequences.length === 0 ? (
-                <div className="py-12 text-center text-xs text-fg-3">
+                <div className="py-10 text-center text-xs text-fg-3">
                   No subsequences configured yet. Create a CRM status, keyword, or OOO auto-resume rule on the left.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="-mt-2 divide-y divide-line">
                   {subsequences.map((sub) => (
                     <div
                       key={sub.id}
-                      className="p-4 rounded-xl bg-surface-2 border border-line flex items-start justify-between gap-4"
+                      className="py-3.5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2"
                     >
                       <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-semibold text-fg">{sub.name}</span>
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase ${
+                            className={`px-2 py-0.5 rounded text-[11px] font-medium capitalize ${
                               sub.status === 'active'
-                                ? 'bg-success/10 text-success border border-success/30'
+                                ? 'bg-success/10 text-success border border-transparent'
                                 : 'bg-surface-3 text-fg-3 border border-tint/[0.16]'
                             }`}
                           >
                             {sub.status}
                           </span>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-brand/20">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-brand/10 text-brand border border-transparent">
                             {sub.trigger_type}
                           </span>
                         </div>
@@ -4122,14 +4555,14 @@ export function SupabaseCampaignsView({
           const daysCount = (currentCampaign.send_days || []).length;
 
           return (
-            <div className="max-w-4xl mx-auto space-y-3 animate-tab-enter">
+            <div className="max-w-4xl mx-auto space-y-4 animate-tab-enter">
               {/* 1. Accounts To Use (Default Open) */}
               <details
                 open
                 data-guide="email-campaign-inboxes"
-                className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden"
+                className="sp-accordion sp-panel"
               >
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Mail className="w-4 h-4 text-brand shrink-0" />
@@ -4137,19 +4570,19 @@ export function SupabaseCampaignsView({
                       Accounts To Use
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono text-brand px-2.5 py-0.5 rounded-md bg-brand/10 border border-brand/20 whitespace-nowrap shrink-0 tabular-nums">
+                  <span className="text-[11px] font-mono text-brand px-2.5 py-0.5 rounded-md bg-brand/10 border border-transparent whitespace-nowrap shrink-0 tabular-nums">
                     {selectedAccountCount} selected · ~{totalDailyCap}/day
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-tint/[0.06] space-y-2.5">
+                <div className="pb-5 pt-1 space-y-2.5">
                   {isLoadingAccounts ? (
                     <div className="py-6 flex items-center justify-center gap-2 text-xs text-fg-3">
                       <ScalePodsMicroLoader variant="orbit" size={16} className="text-brand" />
                       <span>Loading connected inboxes...</span>
                     </div>
                   ) : availableAccounts.length === 0 ? (
-                    <div className="p-4 rounded-lg bg-canvas border border-line text-xs text-fg-3">
+                    <div className="py-4 text-xs text-fg-3">
                       No email accounts connected in this workspace yet. Connect Google OAuth, App Password,
                       or Custom IMAP/SMTP accounts in the Email Accounts tab first.
                     </div>
@@ -4190,7 +4623,7 @@ export function SupabaseCampaignsView({
                                   <span className="text-xs font-medium text-fg font-mono truncate max-w-full">
                                     {account.email}
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-surface-2 border border-line text-fg-3 whitespace-nowrap shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded text-[11px] font-medium capitalize bg-surface-2 border border-line text-fg-3 whitespace-nowrap shrink-0">
                                     {account.provider}
                                   </span>
                                   {account.display_name && (
@@ -4206,7 +4639,7 @@ export function SupabaseCampaignsView({
                                         'Mailbox authentication expired or revoked. Reconnect under Email Accounts.'
                                       }
                                     >
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning/10 border border-warning/30 text-warning">
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning/10 border border-transparent text-warning">
                                         Needs Reconnect
                                       </span>
                                     </ScalePodsTooltip>
@@ -4216,7 +4649,7 @@ export function SupabaseCampaignsView({
                                     !account.is_active &&
                                     account.pause_reason && (
                                       <ScalePodsTooltip content={account.pause_reason}>
-                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/10 border border-danger/30 text-danger">
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/10 border border-transparent text-danger">
                                           Auto-Paused
                                         </span>
                                       </ScalePodsTooltip>
@@ -4262,9 +4695,9 @@ export function SupabaseCampaignsView({
               <details
                 open
                 data-guide="email-campaign-schedule"
-                className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden"
+                className="sp-accordion sp-panel"
               >
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Clock className="w-4 h-4 text-brand shrink-0" />
@@ -4330,7 +4763,7 @@ export function SupabaseCampaignsView({
                     </div>
                   </div>
 
-                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                  <div className="flex items-start justify-between gap-4 py-2">
                     <div className="min-w-0 space-y-1">
                       <label
                         htmlFor="campaign-lead-timezone-switch"
@@ -4462,7 +4895,33 @@ export function SupabaseCampaignsView({
                   </div>
 
                   {/* Campaign Daily Limit & Active Date Bounds */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                  <div className={`grid grid-cols-1 gap-3 pt-1 ${currentCampaign.new_leads_per_day !== undefined ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
+                    {currentCampaign.new_leads_per_day !== undefined && (
+                      <div className="min-w-0">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-fg-3 mb-1">
+                          <span>New leads per day</span>
+                          <InfoTooltip
+                            label="New leads per day"
+                            content="How many new people get the first email each day. Follow-ups still go out after this number is reached."
+                          />
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000000}
+                          placeholder="Unlimited"
+                          value={currentCampaign.new_leads_per_day ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            setCurrentCampaign({
+                              ...currentCampaign,
+                              new_leads_per_day: raw ? Math.max(1, parseInt(raw, 10) || 1) : null,
+                            });
+                          }}
+                          className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand font-mono tabular-nums"
+                        />
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-fg-3 mb-1">
                         <span>Campaign Daily Limit</span>
@@ -4496,16 +4955,13 @@ export function SupabaseCampaignsView({
                           content="The campaign won't send anything before this date (in the campaign's time zone)."
                         />
                       </label>
-                      <input
-                        type="date"
-                        value={currentCampaign.start_date ? String(currentCampaign.start_date).slice(0, 10) : ''}
-                        onChange={(e) =>
-                          setCurrentCampaign({
-                            ...currentCampaign,
-                            start_date: e.target.value || null,
-                          })
-                        }
-                        className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono tabular-nums"
+                      <DateField
+                        label="Campaign start date"
+                        placeholder="Pick a date"
+                        value={currentCampaign.start_date ? String(currentCampaign.start_date).slice(0, 10) : null}
+                        onChange={(date) => setCurrentCampaign({ ...currentCampaign, start_date: date })}
+                        onClear={() => setCurrentCampaign({ ...currentCampaign, start_date: null })}
+                        className="w-full h-9 text-xs"
                       />
                     </div>
 
@@ -4517,16 +4973,13 @@ export function SupabaseCampaignsView({
                           content="The campaign stops sending after this date (in the campaign's time zone)."
                         />
                       </label>
-                      <input
-                        type="date"
-                        value={currentCampaign.end_date ? String(currentCampaign.end_date).slice(0, 10) : ''}
-                        onChange={(e) =>
-                          setCurrentCampaign({
-                            ...currentCampaign,
-                            end_date: e.target.value || null,
-                          })
-                        }
-                        className="w-full bg-canvas border border-tint/[0.08] rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand font-mono tabular-nums"
+                      <DateField
+                        label="Campaign end date"
+                        placeholder="Pick a date"
+                        value={currentCampaign.end_date ? String(currentCampaign.end_date).slice(0, 10) : null}
+                        onChange={(date) => setCurrentCampaign({ ...currentCampaign, end_date: date })}
+                        onClear={() => setCurrentCampaign({ ...currentCampaign, end_date: null })}
+                        className="w-full h-9 text-xs"
                       />
                     </div>
                   </div>
@@ -4548,7 +5001,7 @@ export function SupabaseCampaignsView({
                     return (
                       <div className="space-y-2.5 pt-1">
                         {!settingsCheck.valid && (
-                          <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/40 text-xs text-danger flex items-start gap-2">
+                          <div className="p-2.5 rounded-lg bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2">
                             <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                             <span>{settingsCheck.error}</span>
                           </div>
@@ -4557,7 +5010,7 @@ export function SupabaseCampaignsView({
                         {settingsCheck.complianceWarnings.map((warn, i) => (
                           <div
                             key={i}
-                            className="p-2.5 rounded-lg bg-warning/10 border border-warning/35 text-xs text-warning flex items-start gap-2"
+                            className="p-2.5 rounded-lg bg-warning/10 border border-transparent text-xs text-warning flex items-start gap-2"
                           >
                             <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                             <span>{warn}</span>
@@ -4598,15 +5051,15 @@ export function SupabaseCampaignsView({
               </details>
 
               {/* 3. Auto-Suppression & Reply Rules (AI reply sorting) (Collapsed) */}
-              <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+              <details className="sp-accordion sp-panel">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Ban className="w-4 h-4 text-success shrink-0" />
                     <span className="text-xs font-medium text-fg r truncate">
                       Auto-Suppression &amp; Reply Rules
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-success/10 border border-success/25 text-success hidden sm:inline">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-success/10 border border-transparent text-success hidden sm:inline">
                       AI sorted
                     </span>
                   </div>
@@ -4616,8 +5069,8 @@ export function SupabaseCampaignsView({
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-tint/[0.06] space-y-3">
-                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-2.5">
+                <div className="pb-5 pt-1 space-y-3">
+                  <div className="py-1 space-y-2.5">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-medium text-fg">
                         CRM Outcomes That Auto-Suppress Future Replies
@@ -4664,7 +5117,7 @@ export function SupabaseCampaignsView({
                         auto_blocklist_on_suppress: !(currentCampaign.auto_blocklist_on_suppress !== false),
                       })
                     }
-                    className="flex items-center justify-between gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center justify-between gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Checkbox
@@ -4694,7 +5147,7 @@ export function SupabaseCampaignsView({
                         stop_on_auto_reply: !currentCampaign.stop_on_auto_reply,
                       })
                     }
-                    className="flex items-center justify-between gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center justify-between gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Checkbox
@@ -4724,7 +5177,7 @@ export function SupabaseCampaignsView({
                         stop_company_on_reply: !currentCampaign.stop_company_on_reply,
                       })
                     }
-                    className="flex items-center justify-between gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center justify-between gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Checkbox
@@ -4750,7 +5203,7 @@ export function SupabaseCampaignsView({
               </details>
 
               {/* 3.5 Unsubscribe & Compliance */}
-              <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 sm:p-5 space-y-3.5">
+              <div className="sp-block space-y-3.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ShieldCheck className="w-4 h-4 text-brand shrink-0" />
@@ -4771,7 +5224,7 @@ export function SupabaseCampaignsView({
                 </div>
 
                 <div className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                  <div className="flex items-start justify-between gap-4 py-2">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <label
@@ -4780,7 +5233,7 @@ export function SupabaseCampaignsView({
                         >
                           Include RFC 8058 one-click unsubscribe header
                         </label>
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-brand/25">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-transparent">
                           Recommended
                         </span>
                       </div>
@@ -4807,7 +5260,7 @@ export function SupabaseCampaignsView({
                     />
                   </div>
 
-                  <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+                  <div className="flex items-start justify-between gap-4 py-2">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <label
@@ -4816,7 +5269,7 @@ export function SupabaseCampaignsView({
                         >
                           Append fallback unsubscribe link when body has none
                         </label>
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-brand/25">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand/15 text-brand border border-transparent">
                           Recommended
                         </span>
                       </div>
@@ -4846,14 +5299,14 @@ export function SupabaseCampaignsView({
 
                 {currentCampaign.insert_unsubscribe_header === false &&
                 currentCampaign.append_unsubscribe_footer === false ? (
-                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-warning/35 bg-warning/10 text-[11px] text-warning leading-relaxed">
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-transparent bg-warning/10 text-[11px] text-warning leading-relaxed">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       Both one-click header and fallback footer are OFF. Make sure every sequence step includes an inline {'{{unsubscribe_url}}'} link, or bulk sends risk spam complaints and provider blocks.
                     </span>
                   </div>
                 ) : currentCampaign.insert_unsubscribe_header === false ? (
-                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-warning/30 bg-warning/10 text-[11px] text-warning leading-relaxed">
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg border border-transparent bg-warning/10 text-[11px] text-warning leading-relaxed">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       RFC 8058 one-click unsubscribe header is OFF. Major inbox providers require this header for bulk outreach; disabling it may reduce deliverability.
@@ -4875,8 +5328,8 @@ export function SupabaseCampaignsView({
               />
 
               {/* 4. Basic Deliverability (Collapsed) */}
-              <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+              <details className="sp-accordion sp-panel">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Shield className="w-4 h-4 text-success shrink-0" />
@@ -4891,7 +5344,7 @@ export function SupabaseCampaignsView({
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-tint/[0.06] space-y-2.5">
+                <div className="pb-5 pt-1 space-y-2.5">
                   <div
                     onClick={() =>
                       setCurrentCampaign({
@@ -4899,7 +5352,7 @@ export function SupabaseCampaignsView({
                         stop_on_reply: !currentCampaign.stop_on_reply,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.stop_on_reply}
@@ -4927,7 +5380,7 @@ export function SupabaseCampaignsView({
                         include_physical_address: !currentCampaign.include_physical_address,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.include_physical_address}
@@ -4955,7 +5408,7 @@ export function SupabaseCampaignsView({
                         track_opens: !(currentCampaign.track_opens !== false),
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={currentCampaign.track_opens !== false}
@@ -4968,11 +5421,11 @@ export function SupabaseCampaignsView({
                       ariaLabel="Track Email Opens"
                     />
                     <span className="text-xs font-medium text-fg">
-                      Track Email Opens (1x1 Transparent Pixel)
+                      Track who opens (off is better for reaching the inbox)
                     </span>
                     <InfoTooltip
                       label="Open tracking"
-                      content="Adds a tiny invisible image so you can see who opened. It can slightly hurt inbox placement, and open counts are only a rough guide."
+                      content="Adds a tiny invisible image so you can see who opened. Spam filters notice it, and open counts are only a rough guide. New campaigns start with it off."
                     />
                   </div>
 
@@ -4983,7 +5436,7 @@ export function SupabaseCampaignsView({
                         track_clicks: !currentCampaign.track_clicks,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.track_clicks}
@@ -5011,7 +5464,7 @@ export function SupabaseCampaignsView({
                         text_only_first_touch: !currentCampaign.text_only_first_touch,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.text_only_first_touch}
@@ -5024,15 +5477,15 @@ export function SupabaseCampaignsView({
                       ariaLabel="Plaintext Only on First Touch"
                     />
                     <span className="text-xs font-medium text-fg">
-                      Plaintext Only on First Touch (text/plain MIME)
+                      Send the first email as plain text (recommended)
                     </span>
                     <InfoTooltip
-                      label="First touch plaintext"
-                      content="Sends your first email as plain text with no tracking, so it looks like a normal one-to-one email and is more likely to reach the main inbox."
+                      label="Plain-text first email"
+                      content="Your first email goes without images, formatting or tracking, so it looks like a normal one-to-one email. Links still work. Follow-ups are not changed."
                     />
                   </div>
 
-                  <div className="p-3.5 rounded-lg bg-canvas border border-line space-y-3">
+                  <div className="py-1 space-y-3">
                     <div
                       onClick={() =>
                         setCurrentCampaign({
@@ -5113,8 +5566,8 @@ export function SupabaseCampaignsView({
               </details>
 
               {/* 5. Sending Rules & Provider Matching (Collapsed) */}
-              <details className="sp-accordion rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
-                <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
+              <details className="sp-accordion sp-panel">
+                <summary className="py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 sm:gap-3 hover:bg-surface-2 transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <ChevronRight className="w-4 h-4 text-fg-3 sp-accordion-chevron shrink-0" />
                     <Sliders className="w-4 h-4 text-brand shrink-0" />
@@ -5129,7 +5582,7 @@ export function SupabaseCampaignsView({
                   </span>
                 </summary>
 
-                <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-tint/[0.06] space-y-2.5">
+                <div className="pb-5 pt-1 space-y-2.5">
                   <div
                     onClick={() =>
                       setCurrentCampaign({
@@ -5137,7 +5590,7 @@ export function SupabaseCampaignsView({
                         enable_esp_matching: !currentCampaign.enable_esp_matching,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.enable_esp_matching}
@@ -5165,7 +5618,7 @@ export function SupabaseCampaignsView({
                         skip_invalid_leads: !(currentCampaign.skip_invalid_leads !== false),
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={currentCampaign.skip_invalid_leads !== false}
@@ -5193,7 +5646,7 @@ export function SupabaseCampaignsView({
                         skip_if_in_other_campaign: !currentCampaign.skip_if_in_other_campaign,
                       })
                     }
-                    className="flex items-center gap-3 cursor-pointer p-3 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] transition-colors"
+                    className="flex items-center gap-3 cursor-pointer py-2 hover:bg-tint/[0.02] transition-colors"
                   >
                     <Checkbox
                       checked={!!currentCampaign.skip_if_in_other_campaign}
@@ -5250,7 +5703,12 @@ export function SupabaseCampaignsView({
                   const tiles: Array<{ label: string; value: string; sub?: string; tone?: string; help: string }> = [
                     { label: 'Sequence started', value: n(m.total_enrolled), help: 'Leads who received the first email' },
                     { label: 'Sent', value: n(m.total_sent), help: 'Emails sent across all steps' },
-                    { label: 'Open rate', value: m.open_rate || '0.0%', sub: n(m.total_opened), help: 'Unique opens divided by sent' },
+                    {
+                      label: 'Open rate',
+                      value: currentCampaign.track_opens === false && !Number(m.total_opened) ? 'Off' : m.open_rate || '0.0%',
+                      sub: currentCampaign.track_opens === false && !Number(m.total_opened) ? undefined : n(m.total_opened),
+                      help: currentCampaign.track_opens === false && !Number(m.total_opened) ? 'Open tracking is turned off' : 'Unique opens divided by sent',
+                    },
                     {
                       label: 'Click rate',
                       value: currentCampaign.track_clicks ? m.click_rate || '0.0%' : 'Off',
@@ -5269,10 +5727,10 @@ export function SupabaseCampaignsView({
                     },
                   ];
                   return (
-                    <div className="border border-line rounded-xl overflow-hidden grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-px bg-line">
+                    <div className="sp-panel grid grid-cols-2 gap-y-1 px-1 py-1 sm:grid-cols-4 xl:grid-cols-8">
                       {tiles.map((tile) => (
                         <ScalePodsTooltip key={tile.label} content={tile.help} side="bottom">
-                          <div className="bg-surface px-4 py-3.5 min-w-0">
+                          <div className="px-3 py-3 min-w-0">
                             <div className="text-[11.5px] text-fg-3 truncate">{tile.label}</div>
                             <div className="mt-1 flex items-baseline gap-1.5 min-w-0">
                               <span className={`text-xl font-semibold tabular-nums ${tile.tone || 'text-fg'}`}>{tile.value}</span>
@@ -5288,7 +5746,7 @@ export function SupabaseCampaignsView({
                 })()}
 
                 {/* Performance over the last 14 days: one chart, four series */}
-                <div className="bg-surface border border-line rounded-xl p-4 space-y-3">
+                <div className="sp-block space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-fg">Last 14 days</span>
                     <div className="flex items-center gap-3 text-[11px] text-fg-3">
@@ -5332,8 +5790,8 @@ export function SupabaseCampaignsView({
                 </div>
 
                 {/* Step analytics */}
-                <div className="bg-surface border border-line rounded-xl overflow-hidden">
-                  <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+                <div className="sp-panel">
+                  <div className="sp-panel-head flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-fg">Step analytics</h3>
                     <button
                       onClick={() => currentCampaign && fetchAnalytics(currentCampaign.id)}
@@ -5470,9 +5928,9 @@ export function SupabaseCampaignsView({
                       ev.bounce_type,
                       ev.bounce_reason,
                       ev.smtp_code || '',
-                      (ev.detail || '').replace(/"/g, '""'),
+                      ev.detail || '',
                     ]);
-                    const csv = [header, ...rows].map((r) => r.map((c) => `"${c}"`).join(',')).join('\n');
+                    const csv = [header, ...rows].map((r) => r.map(escapeCsvCell).join(',')).join('\n');
                     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
@@ -5483,11 +5941,11 @@ export function SupabaseCampaignsView({
                   };
 
                   return (
-                    <div className="bg-surface border border-line rounded-xl overflow-hidden min-w-0">
+                    <div className="sp-panel px-4 sm:px-5">
                       <button
                         type="button"
                         onClick={() => setBouncePanelOpen((v) => !v)}
-                        className="w-full p-4 border-b border-line flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors"
+                        className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-sm font-semibold text-fg truncate">Bounces</span>
@@ -5503,28 +5961,28 @@ export function SupabaseCampaignsView({
                       </button>
 
                       {bouncePanelOpen && (
-                        <div className="p-4 space-y-4 min-w-0">
+                        <div className="border-t border-line py-4 space-y-4 min-w-0">
                           {/* Hard / Soft / Unknown Summary Strip */}
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Total</div>
                               <div className="text-lg font-semibold text-fg tabular-nums mt-0.5">
                                 {allBounceEvents.length || analyticsData?.metrics?.total_bounced || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Hard</div>
                               <div className="text-lg font-semibold text-danger tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.hard_bounces || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Soft</div>
                               <div className="text-lg font-semibold text-warning tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.soft_bounces || 0}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-canvas border border-line p-3 min-w-0">
+                            <div className="min-w-0">
                               <div className="text-[11.5px] text-fg-3">Unknown</div>
                               <div className="text-lg font-semibold text-fg-2 tabular-nums mt-0.5">
                                 {analyticsData?.metrics?.unknown_bounces || 0}
@@ -5537,7 +5995,7 @@ export function SupabaseCampaignsView({
                             {bounceReasonsList.map((r) => (
                               <div
                                 key={r.reason}
-                                className="rounded-lg bg-canvas border border-line p-2.5 min-w-0"
+                                className="min-w-0"
                               >
                                 <div className="text-[10px] text-fg-3 truncate">
                                   {reasonLabels[r.reason] || r.reason}
@@ -5563,7 +6021,7 @@ export function SupabaseCampaignsView({
                                   className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-canvas border border-line text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
                                 />
                               </div>
-                              <select
+                              <FieldSelect
                                 value={bounceTypeFilter}
                                 onChange={(e) => setBounceTypeFilter(e.target.value as any)}
                                 aria-label="Filter bounce type"
@@ -5573,7 +6031,7 @@ export function SupabaseCampaignsView({
                                 <option value="hard">Hard only</option>
                                 <option value="soft">Soft only</option>
                                 <option value="unknown">Unknown</option>
-                              </select>
+                              </FieldSelect>
                             </div>
                             <button
                               type="button"
@@ -5587,7 +6045,7 @@ export function SupabaseCampaignsView({
                           </div>
 
                           {/* Bounce Event Table */}
-                          <div className="w-full max-w-full overflow-x-auto rounded-lg border border-line bg-canvas">
+                          <div className="w-full max-w-full overflow-x-auto border-t border-line">
                             <table className="w-full text-left text-xs">
                               <thead className="bg-surface-2 text-fg-3 text-[11.5px] r border-b border-line">
                                 <tr>
@@ -5619,11 +6077,11 @@ export function SupabaseCampaignsView({
                                       <td className="p-2.5 font-mono text-fg-2 tabular-nums">S{ev.step_order || 1}</td>
                                       <td className="p-2.5 whitespace-nowrap">
                                         <span
-                                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase ${
+                                          className={`px-1.5 py-0.5 rounded text-[11px] font-medium capitalize ${
                                             ev.bounce_type === 'hard'
-                                              ? 'bg-danger/10 text-danger border border-danger/30'
+                                              ? 'bg-danger/10 text-danger border border-transparent'
                                               : ev.bounce_type === 'soft'
-                                              ? 'bg-warning/10 text-warning border border-warning/30'
+                                              ? 'bg-warning/10 text-warning border border-transparent'
                                               : 'bg-surface-3 text-fg-2 border border-line'
                                           }`}
                                         >
@@ -5655,237 +6113,18 @@ export function SupabaseCampaignsView({
           </div>
         )}
 
-        {/* =================================================================== */}
-        {/* SPINTAX & PERSONALIZATION PREVIEW MODAL                             */}
-        {/* =================================================================== */}
-        {previewModalOpen && currentVariant && (() => {
-          const selectedPreviewLead =
-            previewLeadId === 'sample'
-              ? {
-                  first_name: 'Alex',
-                  last_name: 'Rider',
-                  company: 'Acme Global',
-                  email: 'alex@acmeglobal.com',
-                  custom_variables: { icebreaker: 'Loved your recent SaaS launch!' },
-                }
-              : campaignLeads.find((l) => l.id === previewLeadId) || {
-                  first_name: 'Alex',
-                  last_name: 'Rider',
-                  company: 'Acme Global',
-                  email: 'alex@acmeglobal.com',
-                };
-          const selectedPreviewSender =
-            availableAccounts.find((a) => a.id === previewSenderId) || availableAccounts[0];
-
-          const previewLeadForRender = {
-            ...selectedPreviewLead,
-            custom_variables: {
-              ...('custom_variables' in selectedPreviewLead && selectedPreviewLead.custom_variables
-                ? selectedPreviewLead.custom_variables
-                : {}),
-              unsubscribe_url: '__SP_UNSUB_VAR__',
-            },
-          };
-          const renderedSubject = renderTemplatePreview(
-            currentVariant.subject,
-            previewLeadForRender,
-            selectedPreviewSender
-          );
-          const renderedBodyWithToken = renderTemplatePreview(
-            currentVariant.body,
-            previewLeadForRender,
-            selectedPreviewSender
-          ).replace(/__SP_UNSUB_VAR__/g, '{{unsubscribe_url}}');
-
-          return (
-          <div className="fixed inset-0 z-50 overflow-y-auto flex items-start sm:items-center justify-center p-4 sm:p-6 bg-scrim">
-            <div className="bg-surface border border-tint/[0.12] rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 shadow-2xl space-y-4 animate-modal-enter min-w-0">
-              <div className="flex items-center justify-between gap-3 pb-3 border-b border-tint/[0.08]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Eye className="w-4 h-4 text-brand shrink-0" />
-                  <h3 className="text-sm font-semibold text-fg truncate">
-                    Email Render Preview
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewRollCounter((c) => c + 1)}
-                    className="px-2.5 py-1 rounded-lg bg-surface-2 border border-tint/[0.08] hover:border-tint/[0.16] text-fg hover:text-fg text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
-                  >
-                    <Dice5 className="w-3.5 h-3.5 text-brand" />
-                    <span>Re-roll Spintax</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewModalOpen(false)}
-                    className="p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-tint/[0.06] transition-colors"
-                    aria-label="Close preview"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1 min-w-0">
-                  <label className="text-[11px] text-fg-3 block">Preview Lead</label>
-                  <Select
-                    value={previewLeadId}
-                    onValueChange={setPreviewLeadId}
-                    className="w-full"
-                    options={[
-                      { value: 'sample', label: 'Alex Rider · Acme Global' },
-                      ...campaignLeads.slice(0, 50).map((l) => ({
-                        value: l.id,
-                        label: `${l.first_name || l.email} (${l.email})`,
-                      })),
-                    ]}
-                  />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <label className="text-[11px] text-fg-3 block">Sending Account</label>
-                  <Select
-                    value={selectedPreviewSender?.id || ''}
-                    onValueChange={setPreviewSenderId}
-                    className="w-full"
-                    options={
-                      availableAccounts.length > 0
-                        ? availableAccounts.map((a) => ({
-                            value: a.id,
-                            label: `${a.display_name ? `${a.display_name} · ` : ''}${a.email}`,
-                          }))
-                        : [{ value: '', label: 'No connected accounts' }]
-                    }
-                  />
-                </div>
-              </div>
-
-              {/* Realistic Email Client Preview Card */}
-              <div className="rounded-xl bg-canvas border border-tint/[0.08] overflow-hidden">
-                {/* Envelope Header */}
-                <div className="px-4 py-3 bg-surface-2/70 border-b border-tint/[0.08] space-y-1.5 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-fg-3 w-14 shrink-0">From</span>
-                    <span className="text-fg truncate font-medium">
-                      {selectedPreviewSender
-                        ? `${selectedPreviewSender.sender_first_name || selectedPreviewSender.display_name || 'Sender'} <${selectedPreviewSender.email}>`
-                        : 'Default Sender <outreach@domain.com>'}
-                    </span>
-                    <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] bg-tint/[0.05] border border-tint/[0.08] text-fg-3 shrink-0">
-                      {selectedPreviewSender?.signature_html ? 'Signature active' : 'Auto fallback'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-fg-3 w-14 shrink-0">To</span>
-                    <span className="text-fg-2 truncate">
-                      {selectedPreviewLead.first_name || 'Alex'} &lt;{selectedPreviewLead.email || 'alex@acme.com'}&gt;
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 min-w-0 pt-1 border-t border-tint/[0.06]">
-                    <span className="text-fg-3 w-14 shrink-0">Subject</span>
-                    <span className="text-fg font-semibold truncate">
-                      {renderedSubject || '(No subject)'}
-                    </span>
-                    <span
-                      className={`ml-auto px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 tabular-nums ${
-                        currentCampaign.insert_unsubscribe_header !== false
-                          ? 'bg-success/10 border-success/25 text-success'
-                          : 'bg-tint/[0.04] border-line text-fg-3'
-                      }`}
-                    >
-                      One-click header:{' '}
-                      {currentCampaign.insert_unsubscribe_header !== false ? 'On' : 'Off'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Proportional Message Body */}
-                <div className="p-5 bg-surface text-[13px] text-fg font-sans leading-relaxed min-h-[160px] max-h-[300px] overflow-y-auto space-y-2.5">
-                  {renderNonClickablePreviewSegments(renderedBodyWithToken, {
-                    first_name: selectedPreviewLead.first_name || 'Alex',
-                    last_name: selectedPreviewLead.last_name || 'Rider',
-                    company: selectedPreviewLead.company || 'Acme Global',
-                    email: selectedPreviewLead.email || 'alex@acmeglobal.com',
-                    sender_first_name:
-                      selectedPreviewSender?.sender_first_name ||
-                      selectedPreviewSender?.display_name ||
-                      'Sam',
-                    sender_name: selectedPreviewSender?.display_name || 'Sam Taylor',
-                  })}
-                  {currentCampaign.insert_unsubscribe_header !== false &&
-                    currentCampaign.append_unsubscribe_footer !== false &&
-                    !hasUnsubscribeLink(currentVariant.body) && (
-                      <div className="mt-3 pt-2.5 border-t border-line text-[11px] text-fg-3">
-                        {FALLBACK_UNSUBSCRIBE_FOOTER_PREFIX}
-                        <span className="underline underline-offset-2 text-fg-2 cursor-default">
-                          {FALLBACK_UNSUBSCRIBE_FOOTER_LINK_TEXT}
-                        </span>
-                        .
-                      </div>
-                    )}
-                </div>
-              </div>
-
-              {/* Send Test Email Bar */}
-              <div className="rounded-xl border border-line bg-canvas p-3 space-y-2">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <input
-                    type="email"
-                    value={testSendEmail}
-                    disabled={!canEditUnsubscribeSettings}
-                    onChange={(e) => {
-                      setTestSendEmail(e.target.value);
-                      if (testSendFeedback) setTestSendFeedback(null);
-                    }}
-                    placeholder="you@yourdomain.com"
-                    aria-label="Test email recipient address"
-                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-surface border border-line text-xs text-fg placeholder:text-fg-4 focus:outline-none focus:border-brand disabled:opacity-50"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleSendTestEmail(selectedPreviewSender?.id)}
-                    disabled={!canEditUnsubscribeSettings || isSendingTest || !testSendEmail.trim()}
-                    className="h-8 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
-                  >
-                    {isSendingTest ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Send className="w-3.5 h-3.5" />
-                    )}
-                    <span>{isSendingTest ? 'Sending...' : 'Send Test Email'}</span>
-                  </button>
-                </div>
-                <p className="text-[11px] text-fg-3">
-                  Note: Test emails can only be sent to your account email or verified workspace members (max 15/min, 50/day), and won&apos;t trigger real lead suppression.
-                </p>
-                {testSendFeedback && (
-                  <p
-                    className={`text-[11px] ${
-                      testSendFeedback.kind === 'success' ? 'text-success' : 'text-danger'
-                    }`}
-                  >
-                    {testSendFeedback.text}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewModalOpen(false);
-                    setTestSendFeedback(null);
-                  }}
-                  className="px-4 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-fg text-xs font-medium hover:bg-tint/[0.06] transition-colors"
-                >
-                  Close Preview
-                </button>
-              </div>
-            </div>
-          </div>
-          );
-        })()}
+        <TestEmailDialog
+          open={previewModalOpen && Boolean(currentVariant)}
+          onOpenChange={setPreviewModalOpen}
+          campaign={currentCampaign}
+          accounts={availableAccounts}
+          leads={campaignLeads}
+          initialStepIndex={selectedStepIndex}
+          initialVariantIndex={activeVariantIndex}
+          initialAccountId={currentCampaign.assigned_account_ids?.[0]}
+          canSend={canEditUnsubscribeSettings}
+          onSent={(message) => showToast('success', message)}
+        />
 
         {/* =================================================================== */}
         {/* Shared Drag & Drop Add Leads Modal (CSV/TSV/TXT/XLSX/XLS/ODS/JSON/Sheets/Manual) */}
@@ -5948,7 +6187,7 @@ export function SupabaseCampaignsView({
                     </label>
                     <input
                       type="text"
-                      value={editLeadForm.first_name}
+                      value={editLeadForm.first_name} maxLength={MAX.personName}
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, first_name: e.target.value })
                       }
@@ -5962,7 +6201,7 @@ export function SupabaseCampaignsView({
                     </label>
                     <input
                       type="text"
-                      value={editLeadForm.last_name}
+                      value={editLeadForm.last_name} maxLength={MAX.personName}
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, last_name: e.target.value })
                       }
@@ -6008,7 +6247,7 @@ export function SupabaseCampaignsView({
                     </label>
                     <input
                       type="text"
-                      value={editLeadForm.job_title}
+                      value={editLeadForm.job_title} maxLength={MAX.title}
                       onChange={(e) =>
                         setEditLeadForm({ ...editLeadForm, job_title: e.target.value })
                       }
@@ -6136,6 +6375,16 @@ export function SupabaseCampaignsView({
             </div>
           </div>
         )}
+        {confirmDialog}
+      </div>
+    );
+  }
+
+  // inside an outreach there is no list to fall back to while the campaign loads
+  if (embedded) {
+    return (
+      <div className="py-24 text-center text-sm text-fg-3">
+        {isLoadingDetail || !toast ? 'Opening the email editor…' : toast.message}
       </div>
     );
   }
@@ -6193,13 +6442,13 @@ export function SupabaseCampaignsView({
             className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Create Campaign</span>
+            <span>Create campaign</span>
           </button>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-xl bg-surface border border-line">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto min-w-0">
           <div className="relative w-full sm:w-64">
             <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -6208,7 +6457,7 @@ export function SupabaseCampaignsView({
               placeholder="Search campaigns..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-canvas border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
+              className="w-full bg-surface border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg placeholder-fg-3 focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -6219,8 +6468,8 @@ export function SupabaseCampaignsView({
                 type="button"
                 className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   statusFilter !== 'all'
-                    ? 'bg-brand/15 border-brand/40 text-brand'
-                    : 'bg-canvas border-line hover:border-tint/[0.16] text-fg-2'
+                    ? 'bg-brand/15 border-transparent text-brand'
+                    : 'bg-surface border-line hover:border-tint/[0.16] text-fg-2'
                 }`}
               >
                 <ListFilter className="w-3.5 h-3.5" />
@@ -6269,7 +6518,7 @@ export function SupabaseCampaignsView({
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="px-3 py-1.5 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] text-xs font-medium text-fg-2 inline-flex items-center gap-1.5 transition-colors"
+                className="px-3 py-1.5 rounded-lg bg-surface border border-line hover:border-tint/[0.16] text-xs font-medium text-fg-2 inline-flex items-center gap-1.5 transition-colors"
               >
                 <ArrowUpDown className="w-3.5 h-3.5 text-fg-3" />
                 <span>
@@ -6280,8 +6529,8 @@ export function SupabaseCampaignsView({
                     : campaignSort === 'name_asc'
                     ? 'Name A → Z'
                     : campaignSort === 'highest_sent'
-                    ? 'Highest Sent'
-                    : 'Highest Reply Rate'}
+                    ? 'Most sent'
+                    : 'Most replies'}
                 </span>
                 <ChevronDown className="w-3 h-3 text-fg-3" />
               </button>
@@ -6291,8 +6540,8 @@ export function SupabaseCampaignsView({
                 { value: 'newest', label: 'Newest first' },
                 { value: 'oldest', label: 'Oldest first' },
                 { value: 'name_asc', label: 'Name (A → Z)' },
-                { value: 'highest_sent', label: 'Highest Sent' },
-                { value: 'highest_reply', label: 'Highest Reply Rate' },
+                { value: 'highest_sent', label: 'Most sent' },
+                { value: 'highest_reply', label: 'Most replies' },
               ].map((opt) => {
                 const active = campaignSort === opt.value;
                 return (
@@ -6337,7 +6586,7 @@ export function SupabaseCampaignsView({
       </div>
 
       {/* Campaigns Table */}
-      <div className="bg-surface border border-line rounded-xl overflow-hidden">
+      <div className="sp-panel sp-table">
         {isLoading ? (
           <div className="py-16 flex flex-col items-center justify-center">
             <ScalePodsOrbitalLoader size="md" label="Loading campaigns..." className="text-brand" />
@@ -6354,8 +6603,8 @@ export function SupabaseCampaignsView({
             <h3 className="text-sm font-medium text-fg">No campaigns found</h3>
             <p className="text-xs text-fg-3 max-w-sm mx-auto">
               {searchQuery || statusFilter !== 'all'
-                ? 'No campaigns match your active filter criteria.'
-                : 'Get started by creating your first automated outreach campaign.'}
+                ? 'Nothing matches your search or filter.'
+                : 'Create your first campaign to start sending.'}
             </p>
             {!searchQuery && statusFilter === 'all' && (
               <button
@@ -6363,7 +6612,7 @@ export function SupabaseCampaignsView({
                 className="mt-2 px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Create Campaign</span>
+                <span>Create campaign</span>
               </button>
             )}
           </div>
@@ -6371,35 +6620,35 @@ export function SupabaseCampaignsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-line bg-surface">
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                <tr className="border-b border-line">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Name
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Status
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 min-w-[140px]">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap min-w-[140px]">
                     Progress
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Sent
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Open Rate
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    Opened
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Click Rate
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    Clicked
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Reply Rate
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    Replied
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
-                    Opportunities
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                    In pipeline
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Inboxes
                   </th>
-                  <th className="py-3 px-4 text-xs font-medium r text-fg-3 text-right">
+                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Actions
                   </th>
                 </tr>
@@ -6412,32 +6661,25 @@ export function SupabaseCampaignsView({
                   return (
                   <tr
                     key={camp.id}
-                    onClick={() => setSelectedCampaignId(camp.id)}
+                    onClick={(e) => opensCampaign(e) && viewCampaign(camp)}
                     className="hover:bg-surface-2 cursor-pointer transition-colors group"
                   >
-                    <td className="py-3.5 px-4 max-w-[260px]">
-                      <div className="font-medium text-xs text-fg group-hover:text-brand transition-colors truncate">
-                        {camp.name}
-                      </div>
-                      <div className="text-[11px] text-fg-3 font-mono mt-0.5 truncate">
-                        {camp.steps_count || 1} touches · {new Date(camp.created_at).toLocaleDateString()}
+                    <td className="py-3.5 px-4 max-w-[300px]">
+                      <div className="flex items-center gap-2.5">
+                        <CampaignIcon seed={camp.id} size={32} />
+                        <div className="min-w-0">
+                          <button type="button" onClick={() => viewCampaign(camp)} className="block max-w-full text-left font-medium text-xs text-fg group-hover:text-brand transition-colors truncate">
+                            {camp.name}
+                          </button>
+                          <div className="text-[11px] text-fg-3 mt-0.5 truncate">
+                            {camp.steps_count || 1} email step{(camp.steps_count || 1) === 1 ? '' : 's'} · {new Date(camp.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </div>
+                        </div>
                       </div>
                     </td>
 
                     <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium r border ${
-                          camp.pause_reason
-                            ? 'bg-danger/10 border-danger/30 text-danger'
-                            : camp.status === 'active'
-                            ? 'bg-success/10 border-success/30 text-success'
-                            : camp.status === 'paused'
-                            ? 'bg-warning/10 border-warning/30 text-warning'
-                            : camp.status === 'completed'
-                            ? 'bg-brand/10 border-brand/30 text-brand'
-                            : 'bg-surface border-tint/[0.16] text-fg-3'
-                        }`}
-                      >
+                      <span className="inline-flex items-center gap-1.5 text-xs text-fg-2">
                         <ScalePodsStatusBeacon
                           active={camp.status === 'active' && !camp.pause_reason}
                           color={
@@ -6452,79 +6694,88 @@ export function SupabaseCampaignsView({
                               : 'zinc'
                           }
                         />
-                        <span>{camp.pause_reason ? 'error' : camp.status}</span>
+                        <span className={`capitalize ${camp.pause_reason ? 'text-danger' : ''}`} title={camp.pause_reason || undefined}>{camp.pause_reason ? 'Stopped' : camp.status}</span>
                       </span>
                     </td>
 
                     <td className="py-3.5 px-4 min-w-[140px]">
                       <div className="flex items-center gap-2 tabular-nums">
-                        <span className="text-xs font-mono text-fg w-9 shrink-0">
+                        <span className="text-xs text-fg w-9 shrink-0">
                           {pct}%
                         </span>
                         <div className="flex-1 h-1.5 rounded-full bg-surface-3 overflow-hidden min-w-[64px]">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${
-                              pct >= 100 ? 'bg-emerald-500' : 'bg-brand'
+                              pct >= 100 ? 'bg-success' : 'bg-brand'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
                         </div>
                       </div>
-                      <div className="text-[10px] text-fg-3 font-mono mt-0.5 tabular-nums">
-                        {completedLeads} / {totalLeads} leads
+                      <div className="text-[11px] text-fg-3 mt-0.5 tabular-nums">
+                        {completedLeads} of {totalLeads} leads reached
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-fg">
+                    <td className="py-3.5 px-4 text-right tabular-nums text-xs text-fg">
                       {(camp.sent_count || 0).toLocaleString()}
                     </td>
 
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-fg-2">
-                      {camp.sent_count ? `${(camp.open_rate || 0).toFixed(1)}%` : '0.0%'}
-                    </td>
+                    {([
+                      [camp.open_rate, camp.open_count, camp.track_opens === false && !camp.open_count],
+                      [camp.click_rate, camp.click_count, camp.track_clicks === false && !camp.click_count],
+                      [camp.reply_rate, camp.reply_count, false],
+                    ] as const).map(([rate, count, off], i) => (
+                      <td key={i} className="py-3.5 px-4 text-right tabular-nums text-xs">
+                        {off ? (
+                          <span className="text-fg-3" title="Tracking is turned off for this campaign">Off</span>
+                        ) : camp.sent_count ? (
+                          <>
+                            <span className="block text-fg">{(rate || 0).toFixed(1)}%</span>
+                            <span className="block text-[11px] text-fg-3">{(count || 0).toLocaleString()}</span>
+                          </>
+                        ) : (
+                          <span className="text-fg-3">—</span>
+                        )}
+                      </td>
+                    ))}
 
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-fg-2">
-                      {camp.sent_count ? `${(camp.click_rate || 0).toFixed(1)}%` : '0.0%'}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-success">
-                      {camp.sent_count ? `${(camp.reply_rate || 0).toFixed(1)}%` : '0.0%'}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right tabular-nums text-xs font-mono text-warning">
+                    <td className="py-3.5 px-4 text-right tabular-nums text-xs text-fg-2">
                       {camp.opportunities_count || 0}
                     </td>
 
-                    <td className="py-3.5 px-4">
-                      <span className="text-xs font-mono text-brand tabular-nums whitespace-nowrap">
-                        {camp.assigned_inboxes_count || 0} inboxes
-                      </span>
+                    <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+                      {camp.assigned_inboxes_count ? (
+                        <span className="text-fg-2">{camp.assigned_inboxes_count} inbox{camp.assigned_inboxes_count === 1 ? '' : 'es'}</span>
+                      ) : (
+                        <span className="text-warning" title="Open the campaign and pick an inbox to send from.">None picked</span>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={(e) => handleToggleStatus(camp, e)}
-                          className="shrink-0 p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-fg transition-colors"
+                          className="shrink-0 p-1.5 rounded-lg text-fg-3 hover:text-fg hover:bg-tint/[0.07] transition-colors"
                           title={camp.status === 'active' ? 'Pause' : 'Start'}
                         >
                           {camp.status === 'active' ? (
-                            <Pause className="w-3.5 h-3.5 text-warning" />
+                            <Pause className="w-3.5 h-3.5" />
                           ) : (
-                            <Play className="w-3.5 h-3.5 text-success fill-success" />
+                            <Play className="w-3.5 h-3.5" />
                           )}
                         </button>
 
                         <button
-                          onClick={() => setSelectedCampaignId(camp.id)}
-                          className="px-2.5 py-1 rounded-lg bg-canvas border border-line hover:border-tint/[0.16] text-xs text-fg-3 hover:text-fg transition-colors"
+                          onClick={() => editCampaign(camp.id)}
+                          className="px-2 py-1 rounded-lg text-xs text-fg-2 hover:text-fg hover:bg-tint/[0.07] transition-colors"
                         >
                           Edit
                         </button>
 
                         <button
                           onClick={(e) => handleDeleteCampaign(camp.id, camp.name, e)}
-                          className="shrink-0 p-1.5 rounded-lg bg-canvas border border-line text-fg-3 hover:text-danger transition-colors"
+                          className="shrink-0 p-1.5 rounded-lg text-fg-3 hover:text-danger hover:bg-tint/[0.07] transition-colors"
                           title="Delete campaign"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -6547,8 +6798,8 @@ export function SupabaseCampaignsView({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim">
           <div className="bg-surface border border-line rounded-xl w-full max-w-md p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-line">
-              <h3 className="text-xs font-medium text-fg r">
-                Create New Outreach Campaign
+              <h3 className="text-sm font-semibold text-fg">
+                New campaign
               </h3>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
@@ -6561,13 +6812,13 @@ export function SupabaseCampaignsView({
             <form onSubmit={handleCreateCampaign} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-fg-3 mb-1.5">
-                  Campaign Name
+                  Name
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Q4 SaaS Founders Outreach"
-                  value={newCampaignName}
+                  placeholder="For example: Founders, January"
+                  value={newCampaignName} maxLength={MAX.name}
                   onChange={(e) => setNewCampaignName(e.target.value)}
                   className="w-full bg-canvas border border-line rounded-lg px-3 py-2 text-xs text-fg focus:outline-none focus:border-brand"
                 />
@@ -6575,19 +6826,19 @@ export function SupabaseCampaignsView({
 
               <div>
                 <label className="block text-xs font-medium text-fg-3 mb-1.5">
-                  Primary Delivery Timezone
+                  Time zone
                 </label>
                 <TimezonePicker
                   value={newCampaignTimezone}
                   onValueChange={(val) => setNewCampaignTimezone(val)}
-                  ariaLabel="Primary Delivery Timezone"
+                  ariaLabel="Time zone"
                 />
                 <p className="text-[11px] text-fg-3 mt-1.5">
-                  Defaults to Mon–Fri, 09:00 AM – 05:00 PM in the selected timezone. Starts from your Default Timezone in Settings.
+                  Sends Monday to Friday, 9 AM to 5 PM in this time zone. You can change that next.
                 </p>
               </div>
 
-              <div className="flex items-start justify-between gap-4 p-3 rounded-lg bg-canvas border border-line">
+              <div className="flex items-start justify-between gap-4 py-2">
                 <div className="min-w-0 space-y-1">
                   <label htmlFor="new-campaign-lead-timezone" className="text-xs font-medium text-fg cursor-pointer">
                     Send in each lead&apos;s local time
@@ -6619,7 +6870,7 @@ export function SupabaseCampaignsView({
                   className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   {isCreatingCampaign && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Create & Configure</span>
+                  <span>Create</span>
                 </button>
               </div>
             </form>
@@ -6627,19 +6878,7 @@ export function SupabaseCampaignsView({
         </div>
       )}
 
-      <ConfirmDialog
-        open={Boolean(confirmState)}
-        onOpenChange={(open) => {
-          if (!open) setConfirmState(null);
-        }}
-        title={confirmState?.title || ''}
-        description={confirmState?.description || ''}
-        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
-        destructive={confirmState?.destructive ?? true}
-        onConfirm={async () => {
-          if (confirmState) await confirmState.onConfirm();
-        }}
-      />
+      {confirmDialog}
     </div>
   );
 }

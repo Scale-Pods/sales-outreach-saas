@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const statusMap: Record<string, string> = {
       approved: 'approved',

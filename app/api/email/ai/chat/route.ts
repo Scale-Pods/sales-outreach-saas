@@ -1,3 +1,5 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
+import { publicMessage } from '@/lib/email/public-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
@@ -7,7 +9,7 @@ import {
   handleWorkspaceError,
   type WorkspaceRole,
 } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { safeApiError } from '@/lib/email/security';
 import { CreditSystemUnavailableError } from '@/lib/ai/core/credits';
 import {
@@ -17,6 +19,8 @@ import {
 } from '@/lib/ai/core/router';
 import type { RoutedImageAttachment } from '@/lib/email/ai-model-router';
 import '@/lib/ai/plugins';
+import { businessProfileFrom, profileForAssistant } from '@/lib/ai/business-profile';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -29,7 +33,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'email_ai_chat_unified',
       limit: 25,
       windowMs: 60_000,
@@ -44,6 +48,8 @@ export async function POST(request: NextRequest) {
     );
 
     const body = await request.json();
+    const badInput = inputError(body, { limits: { message: 10_000 } });
+    if (badInput) return badInput;
     const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
     const attachmentIds: string[] = Array.isArray(body.attachmentIds)
       ? body.attachmentIds.filter((x: unknown) => typeof x === 'string' && x.trim())
@@ -135,7 +141,7 @@ export async function POST(request: NextRequest) {
         for (const u of upRows as any[]) {
           attachmentKinds.push({ kind: u.kind });
           let signedUrl: string | null = null;
-          if (u.kind === 'image') {
+          if (u.kind === 'image' && inWorkspaceFolder(workspace.id, u.storage_path)) {
             try {
               const { data: sData } = await admin.storage
                 .from('ai-agent-uploads')
@@ -207,6 +213,13 @@ export async function POST(request: NextRequest) {
       body.stream === true ||
       (body.stream !== false && acceptHeader.includes('text/event-stream'));
 
+    // the one business profile, so copy for either channel starts from the same facts
+    const [{ data: profileRow }, { data: memoryRow }] = await Promise.all([
+      admin.from('workspace_ai_settings').select('company_name, offer_summary, tone_guidelines, booking_link').eq('workspace_id', workspace.id).maybeSingle(),
+      admin.from('workspace_ai_memory').select('business_description, guidance_rules, icps, case_studies').eq('workspace_id', workspace.id).maybeSingle(),
+    ]);
+    const businessContext = profileForAssistant(businessProfileFrom(profileRow, memoryRow), memoryRow);
+
     const persistAssistantMessage = async (turnRes: Awaited<ReturnType<typeof runUnifiedAiTurn>>) => {
       const legacySources = turnRes.sources.map((s) => ({
         title: s.title,
@@ -243,6 +256,7 @@ export async function POST(request: NextRequest) {
 
     if (!wantsStream) {
       const turnRes = await runUnifiedAiTurn({
+        businessContext,
         workspaceId: workspace.id,
         userId: user.id,
         userRole,
@@ -310,6 +324,7 @@ export async function POST(request: NextRequest) {
 
         try {
           const turnRes = await runUnifiedAiTurn({
+            businessContext,
             workspaceId: workspace.id,
             userId: user.id,
             userRole,
@@ -332,7 +347,7 @@ export async function POST(request: NextRequest) {
             emit({
               type: 'error',
               code: 'PERSIST_FAILED',
-              message: aErr?.message || 'Failed saving assistant message',
+              message: 'The answer could not be saved. Please try again.',
             });
           } else {
             emit({
@@ -361,7 +376,7 @@ export async function POST(request: NextRequest) {
             emit({
               type: 'error',
               code: err?.code || 'AI_ROUTER_ERROR',
-              message: err?.message || 'ScalePods AI failed',
+              message: publicMessage(err, 'The assistant could not finish. Please try again.'),
             });
           }
         } finally {
@@ -398,7 +413,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           code: err.code,
-          error: err.message,
+          error: publicMessage(err, 'The assistant could not finish. Please try again.'),
           used_today: err.usedToday,
           daily_limit: err.dailyLimit,
           reset_at: err.resetAt,

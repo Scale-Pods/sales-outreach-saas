@@ -8,6 +8,7 @@ import { executeReplyAgentForInbound, ReplyAgentRecord } from '@/lib/email/reply
 import { isPlatformSystemMailer } from '@/lib/email/reply-suppression';
 import { parseDsnBounceClassification } from '@/lib/email/transport-resilience';
 import { mapWithConcurrency } from '@/lib/email/decision-engine';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -31,6 +32,8 @@ export async function POST(
     const workspace = await getActiveWorkspace(supabase, user, request);
     const agentId = (await context.params).id;
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const limit = Math.min(Math.max(1, Number(body.limit || 20)), 25);
 
     const admin = createAdminClient();

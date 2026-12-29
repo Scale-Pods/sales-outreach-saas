@@ -1,7 +1,10 @@
 "use client";
 
-import { ChannelOverview } from "@/components/channels/channel-pages";
+import dynamic from "next/dynamic";
+
+// the chart library loads with this page only
+const WhatsAppOverview = dynamic(() => import("@/components/whatsapp/overview").then((m) => m.WhatsAppOverview), { ssr: false });
 
 export default function WhatsAppOverviewPage() {
-    return <ChannelOverview channel="whatsapp" />;
+    return <WhatsAppOverview />;
 }

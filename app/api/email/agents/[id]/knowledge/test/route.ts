@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { safeApiError } from '@/lib/email/security';
 import { selectKnowledgeBase } from '@/lib/email/kb-retrieval';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
-    const limited = enforceRateLimit({ namespace: 'kb-test', limit: 30, windowMs: 60_000, userId: user.id, request });
+    const limited = await enforcePersistentRateLimit({ namespace: 'kb-test', limit: 30, windowMs: 60_000, userId: user.id, request });
     if (limited) return limited;
 
     const workspace = await getActiveWorkspace(supabase, user, request);
@@ -30,6 +31,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     } catch {
       return NextResponse.json({ success: false, error: 'Invalid JSON body.' }, { status: 400 });
     }
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const question = typeof body?.question === 'string' ? body.question.trim().slice(0, 2000) : '';
     if (!question) {
       return NextResponse.json({ success: false, error: 'Type a sample prospect message to test.' }, { status: 400 });

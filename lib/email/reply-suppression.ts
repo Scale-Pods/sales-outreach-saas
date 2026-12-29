@@ -2,6 +2,8 @@ import { createAdminClient } from './supabase/admin';
 import { dispatchWebhookNonBlocking } from './supabase-webhooks';
 import { stripQuotedHistoryAndSignature } from './notification-template';
 import { removeListFooterText } from './system-mail';
+import { noteContactEvent } from '@/lib/outreach/contact';
+import { clientStore } from '@/lib/outreach/store';
 
 export function isPlatformSystemMailer(email: string | null | undefined): boolean {
   const clean = String(email || '').toLowerCase().trim();
@@ -51,7 +53,8 @@ const EXPLICIT_OPTOUT_PATTERNS: RegExp[] = [
   /\bdo\s+not\s+(?:email|contact|message)\s+(?:me|us)\b/i,
   /\bdon'?t\s+(?:email|contact|message)\s+(?:me|us)\b/i,
   /\bno\s+more\s+emails?\b/i,
-  /\bplease\s+stop\b/i,
+  // "please stop by our office" is an invitation, not an opt-out
+  /\bplease\s+stop\b(?!\s+(?:by|over|in|at)\b)/i,
   // Spanish
   /\bdar(?:me)?\s+de\s+baja\b/i,
   /\bcancelar\s+suscripci[oó]n\b/i,
@@ -179,8 +182,11 @@ export function detectRfcAutoReply(params: {
   const hdrs = params.headers || {};
   for (const [rawKey, rawVal] of Object.entries(hdrs)) {
     const k = rawKey.toLowerCase();
-    const v = String(rawVal || '').toLowerCase();
-    if (k === 'auto-submitted' && v !== 'no') return true;
+    const v = String(rawVal || '').toLowerCase().trim();
+    // Gmail sync passes '' for headers the message doesn't have. An absent header says nothing:
+    // reading it as "not 'no'" made every reply in a Google inbox look like an auto-reply.
+    if (!v) continue;
+    if (k === 'auto-submitted' && !/^no\b/.test(v)) return true;
     if (k === 'x-autoreply' && (v === 'yes' || v === 'true' || v === '1')) return true;
     if (k === 'precedence' && /\b(bulk|auto_reply|junk|list)\b/.test(v)) return true;
     if (k === 'x-auto-response-suppress' && v.length > 0) return true;
@@ -319,6 +325,8 @@ export async function enforceCampaignAutoSuppression(params: {
           value: cleanEmail,
           type: 'email',
           reason,
+          // An earlier re-subscribe on this address must not cancel the new block.
+          resubscribed_at: null,
           ...(isHardUnsub ? { source: 'reply_optout' } : {}),
         },
         { onConflict: 'workspace_id,value' }
@@ -335,6 +343,7 @@ export async function enforceCampaignAutoSuppression(params: {
               value: cleanEmail,
               type: 'email',
               reason,
+              resubscribed_at: null,
             },
             { onConflict: 'workspace_id,value' }
           );
@@ -349,12 +358,25 @@ export async function enforceCampaignAutoSuppression(params: {
                 value: cleanEmail,
                 type: 'email',
                 reason: 'unsubscribed',
+                resubscribed_at: null,
               },
               { onConflict: 'workspace_id,value' }
             );
           blocklisted = true;
         }
       }
+    }
+
+    // They asked to stop: that goes for every channel, not only this campaign.
+    if (isHardUnsub && cleanEmail) {
+      await noteContactEvent(clientStore(admin), {
+        workspaceId: params.workspaceId,
+        channel: 'email',
+        kind: 'opt_out',
+        email: cleanEmail,
+        campaignId: params.campaignId,
+        at: nowIso,
+      });
     }
 
     dispatchWebhookNonBlocking(params.workspaceId, 'email.unsubscribed', {

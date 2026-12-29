@@ -4,6 +4,7 @@ import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { normalizeTemplateVariables } from '@/lib/email/spintax';
 import { detectStepWindowConflict, normalizeWeekdayList } from '@/lib/email/schedule-engine';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,8 @@ export async function POST(
     }
 
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const {
       schedule_mode = 'relative',
       delay_days = 2,

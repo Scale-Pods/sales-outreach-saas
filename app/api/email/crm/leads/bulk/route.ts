@@ -4,6 +4,9 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { requirePlanFeature } from '@/lib/email/billing/quotas';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
+import { crmSettings } from '@/lib/crm/auto-deal';
+import { dealChannel, dealTitle } from '@/lib/crm/shared';
+import { clientStore } from '@/lib/outreach/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +33,7 @@ export async function POST(request: NextRequest) {
     const featureGate = await requirePlanFeature(workspace.id, 'sales_crm');
     if (featureGate) return featureGate;
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request);
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {} });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 
@@ -53,7 +56,7 @@ export async function POST(request: NextRequest) {
 
     const { data: leads, error: leadsErr } = await admin
       .from('leads')
-      .select('id, email, first_name, last_name, company')
+      .select('id, email, first_name, last_name, company, phone_e164')
       .eq('workspace_id', workspace.id)
       .in('id', uuidLeadIds);
 
@@ -173,23 +176,35 @@ export async function POST(request: NextRequest) {
         .in('lead_id', validLeadIds);
       const existingLeadSet = new Set((existingDeals || []).map((d: any) => d.lead_id));
 
+      // the campaign each contact is in, so the new deal says which channel it came from
+      const { data: enrolments } = await admin
+        .from('campaign_leads')
+        .select('id, lead_id, campaigns ( * )')
+        .eq('workspace_id', workspace.id)
+        .in('lead_id', validLeadIds)
+        .order('updated_at', { ascending: false });
+      const enrolmentByLead = new Map<string, any>();
+      for (const e of enrolments || []) if (!enrolmentByLead.has(e.lead_id)) enrolmentByLead.set(e.lead_id, e);
+      const columns = (await crmSettings(clientStore(admin), workspace.id)).ready;
+
       const toInsert = (leads || [])
         .filter((l: any) => !existingLeadSet.has(l.id))
         .map((l: any) => {
           const fullName = [l.first_name, l.last_name].filter(Boolean).join(' ').trim();
-          const title = l.company
-            ? `${l.company}${fullName ? ` — ${fullName}` : ''}`
-            : fullName || l.email;
+          const enrolment = enrolmentByLead.get(l.id);
+          const campaign = Array.isArray(enrolment?.campaigns) ? enrolment.campaigns[0] : enrolment?.campaigns;
           return {
             workspace_id: workspace.id,
             lead_id: l.id,
-            title: String(title).slice(0, 180),
+            campaign_lead_id: enrolment?.id ?? null,
+            title: dealTitle(l),
             company: l.company || null,
             contact_name: fullName || null,
-            contact_email: String(l.email).toLowerCase(),
+            contact_email: l.email ? String(l.email).toLowerCase() : null,
             stage: 'interested',
             value_cents: 0,
             owner_user_id: user.id,
+            ...(columns ? { contact_phone: l.phone_e164 || null, source_channel: dealChannel({}, campaign) } : {}),
           };
         });
 
@@ -210,11 +225,17 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'add_to_blocklist') {
-      const dncRows = (leads || []).map((l: any) => ({
+      // Both ways of reaching them: their email address and their WhatsApp number.
+      const rows = (leads || []).flatMap((l: any) => [
+        ...(l.email ? [{ value: String(l.email).toLowerCase().trim(), type: 'email' }] : []),
+        ...(l.phone_e164 ? [{ value: String(l.phone_e164), type: 'phone' }] : []),
+      ]);
+      const dncRows = [...new Map(rows.map((r: any) => [r.value, r])).values()].map((r: any) => ({
         workspace_id: workspace.id,
-        value: String(l.email).toLowerCase().trim(),
-        type: 'email',
+        value: r.value,
+        type: r.type,
         reason: 'manual',
+        resubscribed_at: null,
       }));
       const [dncUpsert, clDnc] = await Promise.all([
         admin
@@ -236,7 +257,7 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      return NextResponse.json({ success: true, blocked: dncRows.length });
+      return NextResponse.json({ success: true, blocked: validLeadIds.length });
     }
 
     return NextResponse.json({ success: false, error: 'Unsupported bulk action.' }, { status: 400 });

@@ -191,7 +191,6 @@ export function AgentBuilder({ agent: initial, onSave, onClose, onOpenSetup }: {
                             {[
                                 { k: "endCall" as const, icon: PhoneOff, t: "End call", d: "Vapi endCall tool — hangs up when the goal is reached." },
                                 { k: "transfer" as const, icon: PhoneForwarded, t: "Transfer to a human", d: "Vapi transferCall tool to your team's number." },
-                                { k: "bookMeeting" as const, icon: CalendarCheck, t: "Offer a booking link", d: "Agent offers slots and promises your booking link." },
                                 { k: "crmUpdate" as const, icon: UserCog, t: "Score & update CRM", d: "Sentiment, lead status and note after every call (Call analysis tab)." },
                                 { k: "whatsappFollowup" as const, icon: MessageCircle, t: "WhatsApp follow-up", d: "Triggered from your CRM webhook after the call." },
                             ].map((tool) => (
@@ -209,11 +208,6 @@ export function AgentBuilder({ agent: initial, onSave, onClose, onOpenSetup }: {
                             {a.tools.transfer && (
                                 <Field label="Transfer number (E.164)" className="pt-1">
                                     <Input mono value={a.tools.transferNumber} placeholder="+14155550123" onChange={(e) => upTools({ transferNumber: e.target.value })} />
-                                </Field>
-                            )}
-                            {a.tools.bookMeeting && (
-                                <Field label="Booking link" className="pt-1">
-                                    <Input value={a.bookingLink ?? ""} placeholder="https://cal.com/your-team/intro" onChange={(e) => up({ bookingLink: e.target.value })} />
                                 </Field>
                             )}
                         </div>

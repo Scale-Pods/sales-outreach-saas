@@ -139,7 +139,7 @@ export async function POST(
 
     const featureGate = await requirePlanFeature(workspace.id, 'ai_reply_copilot');
     if (featureGate) return featureGate;
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 

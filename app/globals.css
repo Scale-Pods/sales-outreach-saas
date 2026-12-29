@@ -1221,6 +1221,13 @@
    ═══════════════════════════════════════════════════════════════ */
 html, body { max-width: 100%; overflow-x: hidden; }
 img, video, canvas, svg { max-width: 100%; }
+/* With max-width: 100% an icon counts as 0 wide when a flex row or table works out its width, so
+   buttons next to a long input or in a tight column lost their icons. Icons keep their size. */
+svg.lucide { max-width: none; flex-shrink: 0; }
+
+/* A full-screen popup written inside a "space-y-*" column picked up its top margin, leaving a strip of
+   the page uncovered above the backdrop. */
+[class*="space-y-"] > .fixed.inset-0 { margin-top: 0; }
 .dashboard-main > * { min-width: 0; }
 .dashboard-main h1, .dashboard-main h2, .dashboard-main h3 { overflow-wrap: anywhere; }
 

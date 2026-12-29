@@ -25,6 +25,8 @@ import {
 import { SkeletonBlock, KpiRowSkeleton, CardGridSkeleton, PlanFeatureGateCard, InfoHoverCard } from '@/components/email/ui';
 import { cachedFetchJson, invalidateClientCache } from '@/lib/email/client-cache';
 import { formatCompactQuotaLimit, formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
+import { MAX } from '@/lib/validation/limits';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
 export { PlanFeatureGateCard };
 
 declare global {
@@ -157,7 +159,7 @@ const PLAN_VISUALS: Record<
   basic_monthly: {
     Icon: Zap,
     tagline: 'Multi-inbox outbound starter',
-    badgeClass: 'bg-brand/10 text-brand border-brand/25',
+    badgeClass: 'bg-brand/10 text-brand border-transparent',
     iconClass: 'text-brand',
     cardClass: 'bg-surface border-tint/[0.08] hover:border-tint/[0.16]',
     ctaClass: 'bg-surface-2 hover:bg-tint/[0.08] text-fg border border-tint/[0.10]',
@@ -175,7 +177,7 @@ const PLAN_VISUALS: Record<
   enterprise_monthly: {
     Icon: Crown,
     tagline: 'Unlimited inboxes & agency scale',
-    badgeClass: 'bg-warning/10 text-warning border-warning/25',
+    badgeClass: 'bg-warning/10 text-warning border-transparent',
     iconClass: 'text-warning',
     cardClass:
       'bg-surface border-tint/[0.08] hover:border-tint/[0.16]',
@@ -261,6 +263,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
   const [loadingPreview, setLoadingPreview] = useState(false);
 
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [endForDowngrade, setEndForDowngrade] = useState<{ plan: { slug: PlanSlug; name: string }; message: string } | null>(null);
   const [cancellingMode, setCancellingMode] = useState<'cycle_end' | 'immediate' | 'resume' | null>(null);
 
   const [billingProfile, setBillingProfile] = useState<BillingProfile>({
@@ -459,6 +462,36 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
     }
   };
 
+  const requestDowngrade = async (targetPlan: { slug: PlanSlug; name: string }, confirmCancel = false) => {
+    setBusyPlan(targetPlan.slug);
+    try {
+      const res = await fetch('/api/email/razorpay/downgrade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_plan: targetPlan.slug, confirm_cancel: confirmCancel }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setEndForDowngrade(null);
+        showToast(
+          'success',
+          data.how === 'cancel_at_period_end'
+            ? `Your current plan ends with this billing period. Subscribe to ${targetPlan.name} after that.`
+            : `Downgrade to ${targetPlan.name} scheduled for end of billing cycle.`
+        );
+        await fetchBillingData(undefined, true);
+      } else if (data.code === 'CANCEL_REQUIRED') {
+        setEndForDowngrade({ plan: targetPlan, message: data.error });
+      } else {
+        showToast('error', data.error || 'Failed to schedule downgrade');
+      }
+    } catch {
+      showToast('error', 'Network error scheduling downgrade');
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+
   const handlePlanAction = async (targetPlan: BillingPlan) => {
     if (!entitlements) return;
     const currentEffective = entitlements.effective_plan;
@@ -478,25 +511,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
         setShowCancelModal(true);
         return;
       }
-      setBusyPlan(targetPlan.slug);
-      try {
-        const res = await fetch('/api/email/razorpay/downgrade', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target_plan: targetPlan.slug }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.success) {
-          showToast('success', `Downgrade to ${targetPlan.name} scheduled for end of billing cycle.`);
-          await fetchBillingData(undefined, true);
-        } else {
-          showToast('error', data.error || 'Failed to schedule downgrade');
-        }
-      } catch {
-        showToast('error', 'Network error scheduling downgrade');
-      } finally {
-        setBusyPlan(null);
-      }
+      await requestDowngrade(targetPlan);
       return;
     }
 
@@ -624,6 +639,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
   }
 
   const sub = entitlements?.subscription;
+  const planName = (slug: string | null | undefined) => plans.find((p) => p.slug === slug)?.name || String(slug || '').replace('_monthly', '');
   const subStatus = sub?.subscription_status || 'free';
   const showPaymentBanner = entitlements?.is_grace_period || entitlements?.is_halted;
   const currentEffectiveSlug = (entitlements?.effective_plan.slug || 'free') as PlanSlug;
@@ -639,19 +655,19 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
 
   const statusPill = (() => {
     if (subStatus === 'halted') {
-      return { text: 'HALTED', cls: 'bg-danger/10 text-danger border-danger/40' };
+      return { text: 'HALTED', cls: 'bg-danger/10 text-danger border-transparent' };
     }
     if (subStatus === 'pending') {
-      return { text: 'AUTOPAY RETRYING', cls: 'bg-warning/10 text-warning border-warning/40' };
+      return { text: 'AUTOPAY RETRYING', cls: 'bg-warning/10 text-warning border-transparent' };
     }
     if ((sub?.cancel_at_cycle_end || subStatus === 'cancelled') && sub?.current_period_end) {
       return {
         text: `CANCELS ON ${new Date(sub.current_period_end).toLocaleDateString()}`,
-        cls: 'bg-warning/10 text-warning border-warning/35',
+        cls: 'bg-warning/10 text-warning border-transparent',
       };
     }
     if (['active', 'authenticated'].includes(subStatus)) {
-      return { text: 'ACTIVE', cls: 'bg-success/10 text-success border-success/35' };
+      return { text: 'ACTIVE', cls: 'bg-success/10 text-success border-transparent' };
     }
     return { text: subStatus.toUpperCase(), cls: 'bg-surface-3/70 text-fg-2 border-tint/[0.16]' };
   })();
@@ -662,8 +678,8 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
         <div
           className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
             toast.type === 'success'
-              ? 'bg-success/10 border-success/35 text-success'
-              : 'bg-danger/10 border-danger/35 text-danger'
+              ? 'bg-success/10 border-transparent text-success'
+              : 'bg-danger/10 border-transparent text-danger'
           }`}
         >
           <span>{toast.message}</span>
@@ -674,7 +690,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {activationSuccessMsg && (
-        <div className="p-4 rounded-xl bg-success/10 border border-success/40 flex items-center justify-between gap-3">
+        <div className="p-4 rounded-xl bg-success/10 border border-transparent flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 text-success shrink-0" />
             <div>
@@ -693,7 +709,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {checkoutStep && (
-        <div className="p-4 rounded-xl bg-brand/10 border border-brand/40 flex flex-wrap items-center justify-between gap-4">
+        <div className="p-4 rounded-xl bg-brand/10 border border-transparent flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <RefreshCw className="w-4 h-4 text-brand animate-spin shrink-0" />
             <div className="text-xs">
@@ -720,7 +736,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                   key={step}
                   className={`px-2 py-0.5 rounded-full border ${
                     done
-                      ? 'bg-success/20 text-success border-success/40'
+                      ? 'bg-success/20 text-success border-transparent'
                       : active
                       ? 'bg-brand/25 text-brand border-brand/50 animate-pulse'
                       : 'bg-surface text-fg-3 border-line'
@@ -735,7 +751,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {showPaymentBanner && (
-        <div className="p-4 rounded-xl bg-warning/10 border border-warning/40 flex flex-wrap items-start justify-between gap-4">
+        <div className="p-4 rounded-xl bg-warning/10 border border-transparent flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs">
@@ -759,7 +775,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               href={sub.razorpay_short_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white font-semibold text-xs inline-flex items-center gap-1.5"
             >
               <span>Update Payment Method</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -769,7 +785,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
       )}
 
       {entitlements?.over_limit_inboxes?.is_over_limit && (
-        <div className="p-4 rounded-xl bg-warning/10 border border-warning/35 flex items-start gap-3">
+        <div className="p-4 rounded-xl bg-warning/10 border border-transparent flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-warning shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
             <div className="font-semibold text-warning">
@@ -800,7 +816,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               {statusPill.text}
             </span>
             {billingProfile.credit_balance_paise > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-success/15 text-success border border-success/30">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-success/15 text-success border border-transparent">
                 Ledger Credit: {formatInr(billingProfile.credit_balance_paise)}
               </span>
             )}
@@ -812,12 +828,30 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 <span>
                   {sub.cancel_at_cycle_end ? 'Access ends on' : 'Next billing date:'}{' '}
                   {new Date(sub.current_period_end).toLocaleDateString()}
+                  {sub.cancel_at_cycle_end && sub.scheduled_plan_slug && sub.scheduled_plan_slug !== 'free'
+                    ? `. Subscribe to ${planName(sub.scheduled_plan_slug)} after that.`
+                    : ''}
                 </span>
               </div>
             )}
             {sub?.scheduled_plan_slug && sub.scheduled_plan_slug !== sub.plan_slug && !sub.cancel_at_cycle_end && (
               <div className="flex items-center gap-2 text-warning">
-                <span>Scheduled switch to {sub.scheduled_plan_slug.replace('_monthly', '')} at cycle end</span>
+                {['upi', 'emandate'].includes(sub.payment_method_type || '') ? (
+                  <>
+                    <span>Your switch to {planName(sub.scheduled_plan_slug)} is not set up with Razorpay yet.</span>
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => requestDowngrade({ slug: sub.scheduled_plan_slug as PlanSlug, name: planName(sub.scheduled_plan_slug) })}
+                        className="underline hover:text-fg"
+                      >
+                        Set it up
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span>Scheduled switch to {planName(sub.scheduled_plan_slug)} at cycle end</span>
+                )}
                 {isOwner && (
                   <button
                     type="button"
@@ -903,7 +937,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
             }`}
           >
             <span>Annual</span>
-            <span className="px-1.5 py-0.2 rounded text-[10px] bg-success/20 text-success border border-success/30">
+            <span className="px-1.5 py-0.2 rounded text-[10px] bg-success/20 text-success border border-transparent">
               Save 20%
             </span>
           </button>
@@ -953,7 +987,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                       <span>{plan.name}</span>
                     </span>
                     {isCurrent ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-brand/20 text-brand border border-brand/40">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-brand/20 text-brand border border-transparent">
                         Active Plan
                       </span>
                     ) : visual.pill ? (
@@ -1106,10 +1140,10 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
                   sub?.cancel_at_cycle_end
-                    ? 'bg-warning/10 text-warning border-warning/35'
+                    ? 'bg-warning/10 text-warning border-transparent'
                     : entitlements?.is_grace_period
-                    ? 'bg-warning/10 text-warning border-warning/40'
-                    : 'bg-success/10 text-success border-success/35'
+                    ? 'bg-warning/10 text-warning border-transparent'
+                    : 'bg-success/10 text-success border-transparent'
                 }`}
               >
                 {sub?.cancel_at_cycle_end
@@ -1190,7 +1224,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <label className="text-[11px] text-fg-3 block mb-1">Company Legal Name</label>
               <input
                 type="text"
-                value={billingProfile.legal_name}
+                value={billingProfile.legal_name} maxLength={MAX.title}
                 onChange={(e) => setBillingProfile((p) => ({ ...p, legal_name: e.target.value }))}
                 disabled={!isOwner}
                 placeholder="ScalePods LLP"
@@ -1213,7 +1247,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
             </div>
             <div className="min-w-0">
               <label className="text-[11px] text-fg-3 block mb-1">State / Place of Supply</label>
-              <select
+              <FieldSelect
                 value={billingProfile.billing_country !== 'IN' ? 'EXPORT' : (billingProfile.billing_state || 'KA')}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1227,11 +1261,11 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 className="w-full min-w-0 truncate pl-3 pr-8 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand disabled:opacity-60"
               >
                 {INDIAN_STATES.map((st) => (
-                  <option key={st.code} value={st.code} className="bg-surface">
+                  <option key={st.code} value={st.code}>
                     {st.label}
                   </option>
                 ))}
-              </select>
+              </FieldSelect>
             </div>
             <div className="min-w-0">
               <label className="text-[11px] text-fg-3 block mb-1">Billing Email</label>
@@ -1375,7 +1409,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
           </div>
           <div className="flex items-center gap-2">
             {subStatus === 'cancelled' ? (
-              <span className="px-3 py-1.5 rounded-lg border border-warning/30 bg-warning/10 text-xs font-medium text-warning">
+              <span className="px-3 py-1.5 rounded-lg border border-transparent bg-warning/10 text-xs font-medium text-warning">
                 Autopay Cancelled
               </span>
             ) : sub?.cancel_at_cycle_end ? (
@@ -1383,7 +1417,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 type="button"
                 onClick={() => handleCancelSubscription('immediate')}
                 disabled={cancellingMode !== null}
-                className="px-3.5 py-2 rounded-lg border border-danger/35 bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger disabled:opacity-50"
+                className="px-3.5 py-2 rounded-lg border border-transparent bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger disabled:opacity-50"
               >
                 {cancellingMode === 'immediate' ? 'Cancelling...' : 'Cancel Immediately'}
               </button>
@@ -1391,7 +1425,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
               <button
                 type="button"
                 onClick={() => setShowCancelModal(true)}
-                className="px-4 py-2 rounded-lg border border-danger/35 bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger"
+                className="px-4 py-2 rounded-lg border border-transparent bg-danger/10 hover:bg-danger/10 text-xs font-medium text-danger"
               >
                 Cancel Subscription
               </button>
@@ -1479,6 +1513,37 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
         </div>
       )}
 
+      {/* A lower plan that Razorpay can only reach by ending this subscription */}
+      {endForDowngrade && (
+        <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-surface border border-line p-6 space-y-4 shadow-2xl">
+            <h3 className="text-sm font-semibold text-fg">Move to {endForDowngrade.plan.name}</h3>
+            <p className="text-xs text-fg-2">{endForDowngrade.message}</p>
+            <p className="text-xs text-fg-2">
+              {sub?.current_period_end ? `Your current plan stays until ${new Date(sub.current_period_end).toLocaleDateString()}. ` : ''}
+              After that you are on Free until you subscribe to {endForDowngrade.plan.name} here.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEndForDowngrade(null)}
+                className="px-3.5 py-2 rounded-lg border border-line text-xs font-medium text-fg-2 hover:text-fg"
+              >
+                Keep current plan
+              </button>
+              <button
+                type="button"
+                disabled={busyPlan !== null}
+                onClick={() => requestDowngrade(endForDowngrade.plan, true)}
+                className="px-3.5 py-2 rounded-lg bg-danger/10 text-xs font-medium text-danger disabled:opacity-50"
+              >
+                {busyPlan ? 'Confirming with Razorpay...' : 'End it at period end'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Cancel Confirmation Modal */}
       {showCancelModal && (
         <div className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-4">
@@ -1525,7 +1590,7 @@ export function SupabaseBillingView({ plansOnly = false, onActivated }: { plansO
                 type="button"
                 disabled={cancellingMode !== null}
                 onClick={() => handleCancelSubscription('immediate')}
-                className="w-full p-3 rounded-xl bg-danger/10 hover:bg-danger/10 border border-danger/30 text-left space-y-0.5 disabled:opacity-50"
+                className="w-full p-3 rounded-xl bg-danger/10 hover:bg-danger/10 border border-transparent text-left space-y-0.5 disabled:opacity-50"
               >
                 <div className="text-xs font-semibold text-danger">
                   {cancellingMode === 'immediate' ? 'Stopping autopay...' : 'Stop autopay immediately'}

@@ -187,11 +187,16 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
                         campaignId={c.id}
                         assistantId={c.assistantId}
                         active={active}
-                        onDone={() => {
+                        onDone={(r) => {
+                            // nothing new was added (duplicates / skipped rows): keep the panel open so the reason stays on screen
+                            if (!r.added) return void load();
                             setShowUpload(false);
                             load();
                             // the new leads are in the list further down: bring it into view once the page has settled
-                            setTimeout(() => document.getElementById("sp-leads-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 700);
+                            const toList = () => document.getElementById("sp-leads-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            setTimeout(toList, 700);
+                            setTimeout(toList, 2200); // again once the list has loaded and the page has settled
+                            setTimeout(() => window.dispatchEvent(new Event("sp:server-creds")), 2500); // and once more for the guide
                             window.dispatchEvent(new Event("sp:server-creds")); // the setup guide re-checks now
                         }}
                     />
@@ -211,7 +216,7 @@ export function CampaignDetail({ id, limits, inboundAgents, onBack }: { id: stri
             <InboundCard campaignId={c.id} saved={c.inbound} agents={inboundAgents} onSaved={load} />
 
             <div id="sp-leads-list" className="scroll-mt-20" data-guide="watch">
-                <CampaignLeads leads={leads} matching={data.matching} total={total} active={active} filters={filters} onFilters={setFilters} loading={stale} />
+                <CampaignLeads leads={leads} matching={data.matching} total={total} active={active} filters={filters} onFilters={setFilters} loading={stale} campaignId={c.id} onChanged={load} />
             </div>
 
             <div className="flex justify-end">

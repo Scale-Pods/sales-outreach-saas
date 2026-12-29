@@ -48,7 +48,7 @@ function DeliveryStatusBadge({ status }: { status: string }) {
   const s = (status || '').toLowerCase();
   if (s === 'sent') {
     return (
-      <Badge variant="outline" className="gap-1 border-success/35 bg-success/10 text-success">
+      <Badge variant="outline" className="gap-1 border-transparent bg-success/10 text-success">
         <CheckCircle2 className="w-3 h-3 shrink-0" />
         <span>Sent</span>
       </Badge>
@@ -56,7 +56,7 @@ function DeliveryStatusBadge({ status }: { status: string }) {
   }
   if (s === 'failed') {
     return (
-      <Badge variant="outline" className="gap-1 border-danger/40 bg-danger/15 text-danger">
+      <Badge variant="outline" className="gap-1 border-transparent bg-danger/15 text-danger">
         <AlertCircle className="w-3 h-3 shrink-0" />
         <span>Failed</span>
       </Badge>
@@ -64,7 +64,7 @@ function DeliveryStatusBadge({ status }: { status: string }) {
   }
   if (s === 'throttled') {
     return (
-      <Badge variant="outline" className="gap-1 border-warning/35 bg-warning/10 text-warning">
+      <Badge variant="outline" className="gap-1 border-transparent bg-warning/10 text-warning">
         <Clock className="w-3 h-3 shrink-0" />
         <span>Throttled</span>
       </Badge>
@@ -72,7 +72,7 @@ function DeliveryStatusBadge({ status }: { status: string }) {
   }
   if (s === 'ambiguous') {
     return (
-      <Badge variant="outline" className="gap-1 border-warning/35 bg-warning/10 text-warning">
+      <Badge variant="outline" className="gap-1 border-transparent bg-warning/10 text-warning">
         <AlertTriangle className="w-3 h-3 shrink-0" />
         <span>Ambiguous</span>
       </Badge>
@@ -146,7 +146,7 @@ const DeliveryRowMemo = React.memo(function DeliveryRowMemo({
               type="button"
               disabled={retryingId === row.id}
               onClick={() => onRetry(row.id)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-brand/35 bg-brand/15 hover:bg-brand/25 text-[11px] font-medium text-brand disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent bg-brand/15 hover:bg-brand/25 text-[11px] font-medium text-brand disabled:opacity-50"
             >
               <RotateCcw className={`w-3 h-3 ${retryingId === row.id ? 'animate-spin' : ''}`} />
               <span>{retryingId === row.id ? 'Retrying...' : 'Retry'}</span>
@@ -304,7 +304,7 @@ export function NotificationDeliveryLog({ refreshTrigger = 0 }: NotificationDeli
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
+          className="rounded-lg border border-transparent bg-danger/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
@@ -386,7 +386,7 @@ export function NotificationDeliveryLog({ refreshTrigger = 0 }: NotificationDeli
                 </div>
 
                 {row.last_error && (
-                  <p className="text-[11px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-2.5 py-1.5">
+                  <p className="text-[11px] text-danger bg-danger/10 border border-transparent rounded-lg px-2.5 py-1.5">
                     {row.last_error}
                   </p>
                 )}
@@ -401,7 +401,7 @@ export function NotificationDeliveryLog({ refreshTrigger = 0 }: NotificationDeli
                         type="button"
                         disabled={retryingId === row.id}
                         onClick={() => handleRetry(row.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-brand/35 bg-brand/15 text-[11px] font-medium text-brand disabled:opacity-50"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-transparent bg-brand/15 text-[11px] font-medium text-brand disabled:opacity-50"
                       >
                         <RotateCcw className={`w-3 h-3 ${retryingId === row.id ? 'animate-spin' : ''}`} />
                         <span>Retry</span>

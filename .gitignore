@@ -2,7 +2,7 @@
 **/venv/
 **/*.sst
 **/*.meta
-# Dependencies (The big folders causing the 10k error)
+# Dependencies (The big folders causing the 10k error )
 node_modules/
 jspm_packages/
 venv/
@@ -56,4 +56,4 @@ Thumbs.db
 
 # reference copy of the standalone email app (already merged into lib/email, components/email, app/api/email)
 /email part naveen/
-/email part naveen/
+/dialnexa flow/

@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError } from '@/lib/email/workspace';
 import { assignUniboxThread } from '@/lib/email/supabase-unibox';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,8 @@ export async function PATCH(
     const workspace = await getActiveWorkspace(supabase, user, request);
     const threadKey = decodeURIComponent(params.threadKey);
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const assignedToUserId = body.assigned_to_user_id ? String(body.assigned_to_user_id).trim() : null;
 
     const outcome = await assignUniboxThread({

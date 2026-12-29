@@ -15,6 +15,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import type { CardFacts } from '@/lib/ai/channel-tools/card';
 import {
   formatActionTitle,
   type ActionCardStatus,
@@ -224,6 +225,34 @@ const STATUS_META: Record<
   },
 };
 
+/** What a WhatsApp, CRM or Outreach proposal will do, and the messages it would save. */
+function ChannelCardBody({ card, pending }: { card: CardFacts; pending: boolean }) {
+  return (
+    <div className="space-y-2.5">
+      <dl className="space-y-1.5 p-3 rounded-lg bg-canvas border border-line text-[12px]">
+        {card.facts.map((f) => (
+          <div key={f.label} className="min-w-0">
+            <dt className="text-fg-3 text-[11px]">{f.label}</dt>
+            <dd className="text-fg break-words">{f.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {card.messages?.map((m, i) => (
+        <div key={i} className="space-y-0.5">
+          <div className="text-[11px] font-medium text-fg-3 break-words">{m.heading}</div>
+          <div className="text-[12px] text-fg-2 leading-[1.6] whitespace-pre-wrap break-words rounded-lg bg-surface p-2.5 border border-line max-h-40 overflow-y-auto">
+            <HighlightVariables text={m.body} />
+          </div>
+        </div>
+      ))}
+      {card.warnings?.map((w) => (
+        <p key={w} className="text-[12px] text-warning">{w}</p>
+      ))}
+      {pending && <p className="text-[12px] text-fg-3">{card.note}</p>}
+    </div>
+  );
+}
+
 export function ActionCard({
   action,
   status,
@@ -247,7 +276,9 @@ export function ActionCard({
   const title = formatActionTitle(action);
   const isCompactState = effectiveStatus === 'executed' || effectiveStatus === 'cancelled';
 
+  const card: CardFacts | undefined = action.type === 'custom_channel_action' ? action.payload?.card : undefined;
   const viewRoute =
+    card?.result_route ||
     action.result_route ||
     (action.type === 'create_campaign_from_brief' ||
     action.type === 'update_campaign_steps' ||
@@ -314,13 +345,15 @@ export function ActionCard({
               onClick={() => onNavigate(viewRoute)}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-2 border border-line hover:border-brand/40 text-[12px] font-medium text-brand transition-colors"
             >
-              <span>{action.result_label || 'View campaign'}</span>
+              <span>{card?.result_label || action.result_label || 'View campaign'}</span>
               <ArrowRight className="w-3 h-3" />
             </button>
           )}
         </div>
       ) : (
         <div className="p-4 space-y-3 text-[13px] text-left">
+          {card && <ChannelCardBody card={card} pending={effectiveStatus === 'pending'} />}
+
           {/* Create Campaign from Brief */}
           {action.type === 'create_campaign_from_brief' && (
             <div className="space-y-3">
@@ -458,7 +491,7 @@ export function ActionCard({
                   onClick={() => onNavigate(viewRoute)}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-2 border border-line hover:border-brand/40 text-[12px] font-medium text-brand transition-colors"
                 >
-                  <span>{action.result_label || 'View campaign'}</span>
+                  <span>{card?.result_label || action.result_label || 'View campaign'}</span>
                   <ArrowRight className="w-3 h-3" />
                 </button>
               )}

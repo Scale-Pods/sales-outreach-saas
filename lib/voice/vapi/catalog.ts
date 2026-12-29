@@ -192,7 +192,6 @@ export function buildAssistantPayload(agent: DeployableAgent) {
     }
 
     const extraInstructions: string[] = [];
-    if (agent.tools.bookMeeting && agent.bookingLink) extraInstructions.push(`When the prospect agrees to a meeting, offer two time slots and tell them you'll send the booking link: ${agent.bookingLink}`);
     if (agent.tools.transfer) extraInstructions.push("If the caller asks for a human twice, or is upset, use the transferCall tool.");
     if (agent.tools.endCall) extraInstructions.push("When the conversation is complete, say a short goodbye and use the endCall tool.");
 

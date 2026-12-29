@@ -15,6 +15,9 @@ type IconType = ComponentType<any>;
 
 /* ───────────────────────── Layout ───────────────────────── */
 
+/** For working screens (tables, editors, boards) that should use the whole window. */
+export const WIDE = "max-w-[1800px]";
+
 export function Page({ children, width = "max-w-6xl" }: { children: ReactNode; width?: string }) {
     return <div className={cx("mx-auto w-full space-y-6 pb-12 sp-rise", width)}>{children}</div>;
 }
@@ -52,6 +55,7 @@ export function Card({
     className,
     bodyClassName,
     footer,
+    panel,
 }: {
     title?: ReactNode;
     description?: ReactNode;
@@ -62,12 +66,14 @@ export function Card({
     className?: string;
     bodyClassName?: string;
     footer?: ReactNode;
+    /** a grey panel with a title strip and no border; never put one inside another */
+    panel?: boolean;
 }) {
     const hasHeader = title || actions;
     return (
-        <section className={cx("glass flex min-w-0 flex-col rounded-2xl", className)}>
+        <section className={cx("flex min-w-0 flex-col", panel ? "sp-panel" : "glass rounded-lg", className)}>
             {hasHeader && (
-                <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 pb-4 pt-5 sm:px-5">
+                <header className={cx("flex flex-wrap items-start justify-between gap-x-4 gap-y-3", panel ? "sp-panel-head" : "px-4 pb-4 pt-5 sm:px-5")}>
                     <div className="flex min-w-0 flex-[1_1_220px] items-start gap-3">
                         {Icon && <Icon size={16} className="mt-0.5 shrink-0 text-fg-3" />}
                         <div className="min-w-0 pt-0.5">
@@ -79,10 +85,10 @@ export function Card({
                 </header>
             )}
             {children !== undefined && (
-                <div className={cx(hasHeader ? "px-4 pb-5 sm:px-5" : "p-4 sm:p-5", "min-w-0 flex-1", bodyClassName)}>{children}</div>
+                <div className={cx(panel ? "sp-panel-body" : hasHeader ? "px-4 pb-5 sm:px-5" : "p-4 sm:p-5", "min-w-0 flex-1", bodyClassName)}>{children}</div>
             )}
             {footer && (
-                <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3.5" style={{ borderColor: "var(--line)" }}>
+                <footer className={cx("flex flex-wrap items-center justify-end gap-2 border-t py-3.5", panel ? "px-4 sm:px-5" : "px-5")} style={{ borderColor: "var(--line)" }}>
                     {footer}
                 </footer>
             )}
@@ -333,7 +339,7 @@ export function TimeSelect({ value, onChange, step = 15, className, disabled }: 
 }
 
 /** Number with − / + buttons, clamped to [min, max]. */
-export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step = 1, suffix, className, disabled }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean }) {
+export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step = 1, suffix, className, disabled, "aria-label": ariaLabel }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; suffix?: string; className?: string; disabled?: boolean; "aria-label"?: string }) {
     const clamp = (v: number) => Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
     const [text, setText] = useState(String(value));
     useEffect(() => setText(String(value)), [value]);
@@ -346,6 +352,7 @@ export function NumberStepper({ value, onChange, min = 0, max = 1_000_000, step 
             <input
                 className="min-w-0 flex-1 bg-transparent text-center text-[13px] tabular-nums text-fg outline-none"
                 inputMode="numeric"
+                aria-label={ariaLabel}
                 value={text}
                 disabled={disabled}
                 onChange={(e) => setText(e.target.value.replace(/[^\d-]/g, ""))}
@@ -457,6 +464,19 @@ export function ToggleRow({ title, description, checked, onChange }: { title: st
     );
 }
 
+/** A number setting on one line: what it is on the left, a compact − / + on the right. */
+export function StepperRow({ title, description, value, onChange, min, max, disabled }: { title: string; description?: string; value: number; onChange: (v: number) => void; min?: number; max?: number; disabled?: boolean }) {
+    return (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
+            <div className="min-w-0 flex-1 basis-56">
+                <p className="text-[13px] font-medium text-fg">{title}</p>
+                {description && <p className="mt-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
+            </div>
+            <NumberStepper value={value} min={min} max={max} disabled={disabled} onChange={onChange} className="w-32 shrink-0" aria-label={title} />
+        </div>
+    );
+}
+
 export function Slider({
     value,
     min,
@@ -506,12 +526,13 @@ const TONES: Record<Tone, { fg: string; bg: string; bd: string }> = {
     slate: { fg: "rgb(var(--fg-2))", bg: "rgb(var(--tint) / 0.05)", bd: "rgb(var(--tint) / 0.12)" },
 };
 
+/** A short state label. With a dot it's plain text and the dot carries the colour; without one, a soft grey chip. */
 export function Badge({ tone = "slate", children, dot, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
     const t = TONES[tone];
     return (
         <span
-            className={cx("inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium", className)}
-            style={{ color: t.fg, background: t.bg, border: `1px solid ${t.bd}` }}
+            className={cx("inline-flex h-[20px] shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium", dot ? "text-fg-2" : "rounded bg-tint/[0.06] px-1.5", className)}
+            style={dot ? undefined : { color: t.fg }}
         >
             {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.fg }} />}
             {children}
@@ -542,11 +563,14 @@ export function Tabs<T extends string>({
     value,
     onChange,
     className,
+    variant = "pill",
 }: {
     tabs: { value: T; label: string; icon?: IconType; badge?: ReactNode }[];
     value: T;
     onChange: (v: T) => void;
     className?: string;
+    /** "line": a hairline with a bar under the chosen tab, for page and section navigation */
+    variant?: "pill" | "line";
 }) {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -555,7 +579,7 @@ export function Tabs<T extends string>({
         if (el && box && box.scrollWidth > box.clientWidth) box.scrollTo({ left: el.offsetLeft - 8, behavior: "smooth" });
     }, [value]);
     return (
-        <div ref={ref} className={cx("sp-tabs", className)} role="tablist">
+        <div ref={ref} className={cx(variant === "line" ? "sp-tabs-line" : "sp-tabs", className)} role="tablist">
             {tabs.map((t) => {
                 const Icon = t.icon;
                 return (
@@ -629,13 +653,17 @@ export function ProviderTile({ icon: Icon, color, size = 40, text }: { icon?: Ic
     );
 }
 
-export function EmptyState({ icon: Icon, title, description, action }: { icon: IconType; title: string; description?: string; action?: ReactNode }) {
+export function EmptyState({ icon: Icon, title, description, action, flat }: { icon: IconType; title: string; description?: string; action?: ReactNode; flat?: boolean }) {
     return (
-        <div className="glass-inset flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center" style={{ borderStyle: "dashed" }}>
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "rgb(var(--tint) / 0.05)", color: "rgb(var(--fg-3))", border: "1px solid var(--line)" }}>
-                <Icon size={20} />
-            </span>
-            <p className="mt-4 text-[14px] font-semibold text-fg">{title}</p>
+        <div className={cx("flex flex-col items-center justify-center text-center", flat ? "px-2 py-10" : "glass-inset rounded-2xl px-6 py-12")} style={flat ? undefined : { borderStyle: "dashed" }}>
+            {flat ? (
+                <Icon size={22} className="text-fg-3" />
+            ) : (
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: "rgb(var(--tint) / 0.05)", color: "rgb(var(--fg-3))", border: "1px solid var(--line)" }}>
+                    <Icon size={20} />
+                </span>
+            )}
+            <p className={cx("text-[14px] font-semibold text-fg", flat ? "mt-3" : "mt-4")}>{title}</p>
             {description && <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>{description}</p>}
             {action && <div className="mt-5">{action}</div>}
         </div>
@@ -646,12 +674,39 @@ export function Callout({ tone = "blue", title, children, icon }: { tone?: Tone;
     const t = TONES[tone];
     const Icon = icon ?? (tone === "amber" || tone === "red" ? AlertTriangle : Info);
     return (
-        <div className="flex items-start gap-3 rounded-xl px-4 py-3" style={{ background: t.bg, border: `1px solid ${t.bd}` }}>
+        <div className="flex items-start gap-2.5 rounded-lg border bg-surface px-3.5 py-3" style={{ borderColor: "var(--line)" }}>
             <Icon size={15} className="mt-0.5 shrink-0" style={{ color: t.fg }} />
             <div className="min-w-0 text-[12.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                 {title && <p className="mb-0.5 font-semibold text-fg">{title}</p>}
                 {children}
             </div>
+        </div>
+    );
+}
+
+/** A row of figures in one panel (or bare, inside a card), instead of a box per figure. */
+export function StatRow({ items, bare, className }: { items: { label: string; value: ReactNode; hint?: ReactNode; title?: string; onClick?: () => void }[]; bare?: boolean; className?: string }) {
+    return (
+        <div className={cx("flex flex-wrap gap-y-1", !bare && "glass rounded-lg px-1 py-1", className)}>
+            {items.map((it) => {
+                const body = (
+                    <>
+                        <span className="block text-[12px] text-fg-3">{it.label}</span>
+                        <span className="block text-[18px] font-semibold tabular-nums leading-snug text-fg">{it.value}</span>
+                        {it.hint && <span className="block text-[11.5px] text-fg-3">{it.hint}</span>}
+                    </>
+                );
+                const cls = cx("min-w-[96px] flex-1 text-left", bare ? "py-1 pr-4" : "px-4 py-3");
+                return it.onClick ? (
+                    <button key={it.label} type="button" className={cx(cls, "rounded hover:bg-tint/[0.04]")} title={it.title} onClick={it.onClick}>
+                        {body}
+                    </button>
+                ) : (
+                    <div key={it.label} className={cls} title={it.title}>
+                        {body}
+                    </div>
+                );
+            })}
         </div>
     );
 }
@@ -829,10 +884,10 @@ export function Toaster() {
     );
 }
 
-/** Sticky save bar used by every settings page. */
-export function SaveBar({ onSave, onReset, saving, note }: { onSave: () => void; onReset?: () => void; saving?: boolean; note?: string }) {
+/** Save bar used by every settings page. It stays at the bottom of the screen unless `floating` is false. */
+export function SaveBar({ onSave, onReset, saving, note, floating = true }: { onSave: () => void; onReset?: () => void; saving?: boolean; note?: string; floating?: boolean }) {
     return (
-        <div className="glass-strong sticky bottom-0 z-20 flex flex-col gap-3 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between lg:mr-[76px]">
+        <div className={cx("glass-strong flex flex-col gap-3 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between lg:mr-[76px]", floating && "sticky bottom-0 z-20")}>
             <p className="hidden text-[12px] sm:block" style={{ color: "var(--text-3)" }}>{note ?? "Changes apply to this workspace."}</p>
             <div className="flex items-center justify-end gap-2">
                 {onReset && (

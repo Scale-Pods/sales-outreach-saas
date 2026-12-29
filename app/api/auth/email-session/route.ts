@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireWorkspace } from "@/lib/platform/api";
 import { emailSignInConfigured, openSupabaseSessionFor } from "@/lib/platform/supabase-session";
 import { sanitizeLocalRedirectPath } from "@/lib/email/url-safety";
+import { currentSessionId } from "@/lib/auth/current-session";
 
 /**
  * Opens the email channel's Supabase session for the user who is already signed in to the app
@@ -38,7 +39,7 @@ export async function GET(req: Request) {
             ? safe
             : "/dashboard";
     const forEmail =
-        next.startsWith("/dashboard/email") || next === "/admin" || next.startsWith("/admin/");
+        next.startsWith("/dashboard/email") || next.startsWith("/dashboard/crm") || next.startsWith("/dashboard/copilot") || next === "/admin" || next.startsWith("/admin/");
     // other dashboard pages work without the email session: go on to them instead of the explanation page
     const fail = (reason: string) => {
         const res = go(forEmail ? `/dashboard/email-setup?reason=${reason}` : next);
@@ -56,7 +57,7 @@ export async function GET(req: Request) {
     if (!emailSignInConfigured()) return fail("key");
     if (req.headers.get("cookie")?.includes(`${TRIED}=1`) && forEmail) return fail("session");
 
-    const ok = await openSupabaseSessionFor(s.email, s.real ? s.workspaceId : undefined);
+    const ok = await openSupabaseSessionFor(s.email, s.real ? s.workspaceId : undefined, await currentSessionId());
     if (!ok) return fail("session");
     const res = go(next);
     res.cookies.set(TRIED, "1", { path: "/", maxAge: 20, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });

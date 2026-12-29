@@ -1,0 +1,31 @@
+// Checks the WhatsApp helpers: number normalisation, Meta signature check, 24-hour window, opt-out parsing.
+// Run: npx tsx scripts/test_whatsapp_helpers.ts
+import crypto from "node:crypto";
+import { toE164, toWhatsAppDigits, verifyMetaSignature } from "../lib/whatsapp/meta";
+import { computeWhatsAppWindow, parseInboundWhatsAppMessage } from "../lib/whatsapp/inbound";
+let pass = 0, fail = 0;
+const ok = (c: boolean, n: string) => { c ? pass++ : (fail++, console.log("FAIL", n)); };
+ok(toE164("98765 43210") === "+919876543210", "10-digit India");
+ok(toE164("+1 (415) 555-0100") === "+14155550100", "US with plus");
+ok(toE164("0044 20 7946 0000") === "+442079460000", "00 prefix");
+ok(toE164("09876543210") === "+919876543210", "leading 0");
+ok(toE164("abc") === null && toE164("") === null, "junk");
+ok(toWhatsAppDigits("+91 98765-43210") === "919876543210", "digits for Meta");
+const body = '{"x":1}', secret = "s3cret";
+const sig = "sha256=" + crypto.createHmac("sha256", secret).update(body).digest("hex");
+ok(verifyMetaSignature(body, sig, secret), "good signature");
+ok(!verifyMetaSignature(body + " ", sig, secret), "tampered body");
+ok(!verifyMetaSignature(body, sig, ""), "no secret = reject");
+ok(!verifyMetaSignature(body, null, secret), "missing header");
+const now = Date.now();
+ok(computeWhatsAppWindow(new Date(now - 3600e3).toISOString(), now).windowOpen, "window open 1h");
+ok(!computeWhatsAppWindow(new Date(now - 25 * 3600e3).toISOString(), now).windowOpen, "window closed 25h");
+ok(!computeWhatsAppWindow(null, now).windowOpen, "no inbound = closed");
+const p = parseInboundWhatsAppMessage({ id: "wamid.1", from: "919876543210", timestamp: "1700000000", type: "text", text: { body: " STOP " } });
+ok(!!p && p.isOptOut && p.fromDigits === "919876543210", "STOP opt-out");
+const b = parseInboundWhatsAppMessage({ id: "wamid.2", from: "91", type: "button", button: { text: "Stop promotions", payload: "x" }, context: { id: "wamid.0" } });
+ok(!!b && b.isOptOut && b.replyToWamid === "wamid.0", "marketing opt-out button + context");
+const t = parseInboundWhatsAppMessage({ id: "wamid.3", from: "91", type: "text", text: { body: "yes let's talk" } });
+ok(!!t && !t.isOptOut, "normal reply");
+console.log(`${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

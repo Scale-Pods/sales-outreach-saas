@@ -6,6 +6,17 @@ import { HELP_CATALOG_COLLECTIONS as HELP_COLLECTIONS, HELP_CATALOG_ARTICLES as 
 import { rankHelpDocs } from '@/lib/email/help-search';
 import { Search, BookOpen, ChevronRight, ArrowLeft, Shield } from 'lucide-react';
 
+/** Where each large topic starts on this long page. */
+const TOPICS = [
+  { id: 'voice_agents', label: 'Voice' },
+  { id: 'getting-started', label: 'Email' },
+  { id: 'whatsapp-setup', label: 'WhatsApp setup' },
+  { id: 'whatsapp-templates', label: 'WhatsApp templates' },
+  { id: 'whatsapp-rules', label: 'WhatsApp limits and quality' },
+  { id: 'whatsapp-campaigns', label: 'WhatsApp campaigns' },
+  { id: 'whatsapp-fixes', label: 'WhatsApp problems' },
+];
+
 export default function HelpCenterPage() {
   const [query, setQuery] = useState('');
 
@@ -48,10 +59,24 @@ export default function HelpCenterPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search help, e.g. emails going to spam, connect Gmail, campaign not sending"
+              placeholder="Search help, e.g. emails going to spam, template rejected, error 131049"
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
             />
           </div>
+          {!q && (
+            <nav aria-label="Jump to a topic" className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-fg-3">
+              <span>Jump to:</span>
+              {TOPICS.map((t) => (
+                <a
+                  key={t.id}
+                  href={`#${t.id}`}
+                  className="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-fg-2 transition-colors hover:border-brand/40 hover:text-brand"
+                >
+                  {t.label}
+                </a>
+              ))}
+            </nav>
+          )}
         </div>
       </header>
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readBoundedJson, safeApiError } from '@/lib/email/security';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { classifyInboundReply } from '@/lib/email/supabase-ai-copilot';
@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Each call is a paid AI request: rate limit per user and bound the input.
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'ai_classify',
       limit: 30,
       windowMs: 60_000,
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     if (rateLimited) return rateLimited;
 
     const workspace = await getActiveWorkspace(supabase, user);
-    const parsed = await readBoundedJson<Record<string, any>>(request, { maxBytes: 64 * 1024 });
+    const parsed = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 64 * 1024 });
     if (!parsed.ok) return parsed.response;
     const body: Record<string, any> = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
     const text = typeof body.text === 'string' ? body.text.slice(0, 20_000) : '';

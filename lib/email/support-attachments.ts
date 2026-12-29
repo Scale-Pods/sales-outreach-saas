@@ -1,3 +1,4 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 
 export const SUPPORT_BUCKET = 'support-attachments';
@@ -73,7 +74,7 @@ export async function hydrateSignedSupportMessages<
       if (!att || typeof att !== 'object') continue;
       const storagePath = typeof att.storage_path === 'string' ? att.storage_path : '';
       // Defense-in-depth: only sign paths under this message's own workspace prefix
-      if (!storagePath || !storagePath.startsWith(`${msg.workspace_id}/`)) continue;
+      if (!inWorkspaceFolder(msg.workspace_id, storagePath)) continue;
 
       let signedUrl: string | null = null;
       try {

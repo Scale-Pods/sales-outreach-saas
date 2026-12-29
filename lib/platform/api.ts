@@ -6,8 +6,12 @@ import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 import { createHmac } from "crypto";
 import { NextResponse } from "next/server";
-import { SupabaseError, ensureWorkspace, supabaseConfigured } from "@/lib/supabase/admin";
+import { SupabaseError, db, ensureWorkspace, eq, supabaseConfigured } from "@/lib/supabase/admin";
 import { getJwtSecretKey, getJwtSecretString } from '@/lib/auth/jwt-secret';
+import { sessionAllowed } from '@/lib/auth/sessions';
+import { refusedCrossSite } from '@/lib/auth/same-origin';
+
+const SIGNED_OUT = "You were signed out. Sign in again.";
 
 
 export class HttpError extends Error {
@@ -20,12 +24,14 @@ export class HttpError extends Error {
 export async function requireSession(): Promise<string> {
     const token = (await cookies()).get("auth_token")?.value;
     if (!token) throw new HttpError(401, "Not signed in");
+    let payload: Record<string, unknown>;
     try {
-        const { payload } = await jwtVerify(token, getJwtSecretKey());
-        return String(payload.email || payload.sub || "unknown");
+        payload = (await jwtVerify(token, getJwtSecretKey())).payload as Record<string, unknown>;
     } catch {
         throw new HttpError(401, "Session expired — sign in again");
     }
+    if (!(await sessionAllowed(payload))) throw new HttpError(401, SIGNED_OUT);
+    return String(payload.email || payload.sub || "unknown");
 }
 
 /** Legacy tenant id for demo mode without Supabase (HMAC of the login). */
@@ -34,6 +40,32 @@ export function workspaceIdFor(email: string) {
 }
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isDeveloperEmail = (email: string) =>
+    (process.env.PLATFORM_ADMIN_EMAILS || "info@scalepods.co")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+        .includes(email.toLowerCase());
+
+/** Kept for a few seconds so one screen's many calls don't each ask. */
+const memberships = new Map<string, number>();
+const MEMBERSHIP_CACHE_MS = 15_000;
+
+async function belongsTo(userId: string, workspaceId: string): Promise<boolean> {
+    const key = `${userId}:${workspaceId}`;
+    if ((memberships.get(key) ?? 0) > Date.now()) return true;
+    const [members, owned] = await Promise.all([
+        db.get<unknown[]>(`workspace_members?workspace_id=${eq(workspaceId)}&user_id=${eq(userId)}&select=user_id&limit=1`),
+        db.get<unknown[]>(`workspaces?id=${eq(workspaceId)}&owner_id=${eq(userId)}&select=id&limit=1`),
+    ]);
+    const yes = members.length > 0 || owned.length > 0;
+    if (yes) {
+        if (memberships.size > 5000) memberships.clear();
+        memberships.set(key, Date.now() + MEMBERSHIP_CACHE_MS);
+    }
+    return yes;
+}
 
 export type SessionWorkspace = { email: string; userId: string | null; workspaceId: string; real: boolean };
 
@@ -50,10 +82,16 @@ export async function requireWorkspace(): Promise<SessionWorkspace> {
     } catch {
         throw new HttpError(401, "Session expired — sign in again");
     }
+    if (!(await sessionAllowed(payload))) throw new HttpError(401, SIGNED_OUT);
     const email = String(payload.email || "");
     const userId = typeof payload.userId === "string" && UUID.test(payload.userId) ? payload.userId : null;
     if (typeof payload.workspaceId === "string" && UUID.test(payload.workspaceId)) {
-        return { email, userId, workspaceId: payload.workspaceId, real: true };
+        // The cookie lasts up to 30 days, so check the person still belongs to the workspace it names.
+        // A developer inside a client's workspace ("Enter workspace") is not a member of it.
+        const developer = typeof payload.viewingAs === "string" && isDeveloperEmail(email);
+        if (developer || !userId || !supabaseConfigured() || (await belongsTo(userId, payload.workspaceId))) {
+            return { email, userId, workspaceId: payload.workspaceId, real: true };
+        }
     }
     if (userId && supabaseConfigured()) {
         const ws = await ensureWorkspace(userId, `${email.split("@")[0]}'s workspace`);
@@ -70,20 +108,34 @@ export async function requireRealWorkspace(): Promise<SessionWorkspace & { userI
     return s as SessionWorkspace & { userId: string };
 }
 
-/** Wraps a route handler with consistent JSON errors. */
+/**
+ * Wraps a route handler with consistent JSON errors.
+ *
+ * The dashboard's own fetch wrapper (components/platform/network-guard.tsx) sends `x-sp-soft: 1` on voice and
+ * workspace calls. For those the error goes out as a normal 200 with the real status in `x-sp-status`, and the
+ * wrapper turns it back into the real status for the screen's own code. The screens see exactly what they saw
+ * before, and the browser console does not fill with red "Failed to load resource" lines for things like a
+ * wrong API key or a KYC that is still pending.
+ */
 export function handle(fn: (req: Request, ctx: any) => Promise<unknown>) {
     return async (req: Request, ctx: any) => {
+        const soft = req.headers.get("x-sp-soft") === "1";
+        const fail = (body: Record<string, unknown>, status: number) =>
+            soft ? NextResponse.json(body, { status: 200, headers: { "x-sp-status": String(status) } }) : NextResponse.json(body, { status });
+        if (refusedCrossSite(req)) return fail({ error: "This request did not come from the app." }, 403);
         try {
             const out = await fn(req, ctx);
             return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });
         } catch (e) {
-            if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+            if (e instanceof HttpError) return fail({ error: e.message }, e.status);
             if (e instanceof SupabaseError) {
                 console.error("[supabase]", e.status, e.code, e.message);
-                return NextResponse.json({ error: `Database: ${e.message}` }, { status: e.status >= 500 ? 502 : 400 });
+                // email and WhatsApp screens never show the database's own words
+                const quiet = /^\/api\/(email|whatsapp)\//.test(new URL(req.url, "http://app").pathname);
+                return fail({ error: quiet ? "Something went wrong saving or loading this. Please try again." : `Database: ${e.message}` }, e.status >= 500 ? 502 : 400);
             }
             console.error("[api]", e);
-            return NextResponse.json({ error: "Unexpected server error" }, { status: 500 });
+            return fail({ error: "Unexpected server error" }, 500);
         }
     };
 }

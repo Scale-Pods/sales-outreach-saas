@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { InfoHoverCard } from '@/components/email/ui/InfoHoverCard';
 import { AdminAttentionPanel } from './AdminAttentionPanel';
+import { ChannelSwitch } from '@/components/admin/portal/channel-switch';
 import { AdminGlobalSearch } from './AdminGlobalSearch';
 
 interface PlatformDailyMetrics {
@@ -231,6 +232,7 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
 
   return (
     <div className="space-y-6 min-w-0">
+      {!directoryOnly && <ChannelSwitch active="email" />}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0">
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">

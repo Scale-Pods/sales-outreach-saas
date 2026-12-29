@@ -10,6 +10,7 @@ import { buildInternalAccountRecord } from '@/lib/email/supabase-dispatch';
 import { recordConnectionEvent } from '@/lib/email/ops-telemetry';
 import { sanitizeTransportError } from '@/lib/email/transport-resilience';
 import { requireTicketAndReason } from '@/lib/email/support-attachments';
+import { verifyMicrosoftInbox } from '@/lib/email/microsoft';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,6 +102,31 @@ export async function POST(
             accountId: accountRow.id,
             eventType: 'admin_handshake_failed',
             errorCode: String(oauthErr?.code || 'OAUTH_TEST_FAILED'),
+            errorMessage: safeMsg,
+          });
+        }
+      } else if (accountRow.provider === 'microsoft_oauth') {
+        try {
+          const ms = await verifyMicrosoftInbox(accountRow);
+          diagnostics.healthy = ms.healthy;
+          diagnostics.oauth = {
+            token_refreshed: ms.tokenRefreshed,
+            token_expires_at: ms.tokenExpiresAt,
+            account_kind: ms.accountKind,
+            send_transport: ms.sendTransport,
+          };
+          diagnostics.imap = ms.imap;
+        } catch (msErr: any) {
+          const safeMsg = sanitizeTransportError(msErr);
+          diagnostics.healthy = false;
+          diagnostics.oauth = { error: safeMsg };
+          await recordConnectionEvent({
+            workspaceId: id,
+            channel: 'email',
+            provider: accountRow.provider,
+            accountId: accountRow.id,
+            eventType: 'admin_handshake_failed',
+            errorCode: String(msErr?.code || 'OAUTH_TEST_FAILED'),
             errorMessage: safeMsg,
           });
         }

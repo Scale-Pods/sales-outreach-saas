@@ -6,7 +6,6 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Sparkles,
   X,
   Plus,
   History,
@@ -31,6 +30,7 @@ import {
   Pencil,
   MessageSquare,
 } from 'lucide-react';
+import { LogoMark } from '@/components/brand/logo';
 import type { PageContext } from '@/lib/email/ai-ops-agent';
 import { SafeAiMarkdown } from '@/components/email/SafeAiMarkdown';
 import {
@@ -55,6 +55,7 @@ import type {
   PendingAttachment,
   StreamStepItem,
 } from '@/components/ai/types';
+import { CreditCoin } from '@/components/platform/credit-coin';
 
 interface ScalePodsAiDrawerProps {
   isOpen: boolean;
@@ -902,9 +903,9 @@ export function ScalePodsAiDrawer({
       return [
         {
           icon: Phone,
-          title: 'Set up Vapi & Twilio',
+          title: 'Set up voice calling',
           description: 'Guides you through connecting voice keys and phone numbers',
-          prompt: 'How do I set up Vapi & Twilio credentials?',
+          prompt: 'How do I set up voice calling for my workspace?',
           sendImmediately: true,
         },
         {
@@ -941,9 +942,9 @@ export function ScalePodsAiDrawer({
         },
         {
           icon: Activity,
-          title: 'Check workspace readiness',
-          description: 'Verifies connected channels and quota limits',
-          prompt: 'Check workspace health and quotas',
+          title: 'How did my campaigns do?',
+          description: 'Sent, read, replies and failures from your own numbers',
+          prompt: 'How did my WhatsApp campaigns do?',
           sendImmediately: true,
         },
         {
@@ -952,6 +953,38 @@ export function ScalePodsAiDrawer({
           description: 'Suggests how to combine email replies with WhatsApp',
           prompt: 'How should I pair email outreach with WhatsApp?',
           sendImmediately: true,
+        },
+        {
+          icon: Zap,
+          title: 'Review AI credit usage',
+          description: 'Shows current balance and free daily chat allowance',
+          prompt: 'How do AI Copilot credits work?',
+          sendImmediately: true,
+        },
+      ];
+    }
+    if (pageContext.pathname?.startsWith('/dashboard/crm') || pageContext.pathname?.startsWith('/dashboard/outreach')) {
+      return [
+        {
+          icon: Activity,
+          title: 'Move someone to a stage',
+          description: 'Shows a card first, then updates the CRM',
+          prompt: 'Move this person to meeting booked: ',
+          sendImmediately: false,
+        },
+        {
+          icon: Search,
+          title: 'Find a person',
+          description: 'By name, company, email or phone number',
+          prompt: 'Find in my leads: ',
+          sendImmediately: false,
+        },
+        {
+          icon: Send,
+          title: 'Prepare an outreach',
+          description: 'Email and WhatsApp together, saved as a draft',
+          prompt: 'Prepare an email and WhatsApp outreach for the lead list ',
+          sendImmediately: false,
         },
         {
           icon: Zap,
@@ -1127,7 +1160,7 @@ export function ScalePodsAiDrawer({
         >
           {isDraggingFile && (
             <div className="absolute inset-0 z-50 bg-canvas border-2 border-dashed border-brand/70 m-2 rounded-xl flex flex-col items-center justify-center gap-2 pointer-events-none">
-              <div className="w-11 h-11 rounded-full bg-brand/15 border border-brand/40 flex items-center justify-center text-brand">
+              <div className="w-11 h-11 rounded-full bg-brand/15 border border-transparent flex items-center justify-center text-brand">
                 <UploadCloud className="w-5 h-5" />
               </div>
               <p className="text-sm font-medium text-fg">Drop image or document to attach</p>
@@ -1161,9 +1194,7 @@ export function ScalePodsAiDrawer({
           {/* Clean Grouped Header */}
           <header className="px-3.5 py-2.5 border-b border-line flex items-center justify-between gap-2 bg-canvas shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand shrink-0">
-                <Sparkles className="w-4 h-4" />
-              </div>
+              <LogoMark size={28} />
               <div className="min-w-0">
                 <h2 className="text-[13.5px] font-semibold text-fg leading-tight truncate">
                   ScalePods AI
@@ -1182,11 +1213,11 @@ export function ScalePodsAiDrawer({
                   title={`Credits used this conversation: ${sessionCreditsUsed.toFixed(2)} cr · Remaining: ${creditSummary.available.toFixed(2)} cr`}
                   className={`inline-flex items-center gap-1 h-7 px-2 rounded-full border text-[11px] font-mono tabular-nums transition-colors ${
                     creditSummary.available < 10
-                      ? 'border-warning/40 bg-warning/10 text-warning'
+                      ? 'border-transparent bg-warning/10 text-warning'
                       : 'border-line bg-surface-2 hover:border-line-strong text-fg-2'
                   }`}
                 >
-                  <Zap className="w-3 h-3 text-warning shrink-0" />
+                  <CreditCoin size={14} />
                   <span>{creditSummary.available.toFixed(2)} cr</span>
                 </button>
               )}
@@ -1225,7 +1256,7 @@ export function ScalePodsAiDrawer({
                 title="Chat history"
                 className={`hidden min-[420px]:inline-flex w-7 h-7 rounded-lg border items-center justify-center transition-colors ${
                   showHistory
-                    ? 'bg-brand/15 border-brand/40 text-brand'
+                    ? 'bg-brand/15 border-transparent text-brand'
                     : 'bg-surface-2 border-line text-fg-2 hover:text-fg'
                 }`}
               >
@@ -1333,7 +1364,7 @@ export function ScalePodsAiDrawer({
                     key={s.id}
                     className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
                       s.id === activeSessionId
-                        ? 'bg-brand/15 text-brand border border-brand/30'
+                        ? 'bg-brand/15 text-brand border border-transparent'
                         : 'text-fg-2 hover:bg-surface-2'
                     }`}
                   >
@@ -1379,9 +1410,7 @@ export function ScalePodsAiDrawer({
               {messages.length === 0 ? (
                 <div className="py-6 space-y-6 max-w-md mx-auto">
                   <div className="text-center space-y-2">
-                    <div className="w-10 h-10 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center mx-auto">
-                      <Sparkles className="w-5 h-5" />
-                    </div>
+                    <LogoMark size={40} className="mx-auto" />
                     <h3 className="text-[15px] font-semibold text-fg">
                       How can ScalePods AI help?
                     </h3>
@@ -1467,7 +1496,7 @@ export function ScalePodsAiDrawer({
                       }}
                       onDecision={handleDecision}
                       onEditAction={(pa) => {
-                        setInput(`Update the staged "${pa.name || pa.campaign_name || pa.type}" action: `);
+                        setInput(`Update the staged "${pa.entity_label || pa.name || pa.campaign_name || pa.type}" action: `);
                         composerInputRef.current?.focus();
                       }}
                       onFeedback={handleFeedback}
@@ -1486,9 +1515,7 @@ export function ScalePodsAiDrawer({
               {isSending && (
                 <div className="flex items-start gap-2.5">
                   <div className="w-6 shrink-0 pt-0.5">
-                    <div className="w-6 h-6 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand">
-                      <Sparkles className="w-3.5 h-3.5" />
-                    </div>
+                    <LogoMark size={24} />
                   </div>
                   <div className="flex-1 min-w-0 space-y-2.5">
                     {streamSteps.length > 0 && (
@@ -1516,7 +1543,7 @@ export function ScalePodsAiDrawer({
               )}
 
               {supportNotice && (
-                <div className="p-3 rounded-xl bg-success/10 border border-success/30 text-[12px] text-success flex items-center justify-between gap-2">
+                <div className="p-3 rounded-xl bg-success/10 border border-transparent text-[12px] text-success flex items-center justify-between gap-2">
                   <span>{supportNotice}</span>
                   <button
                     type="button"
@@ -1530,7 +1557,7 @@ export function ScalePodsAiDrawer({
               )}
 
               {errorMsg && (
-                <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-[12.5px] text-danger flex items-center justify-between gap-2">
+                <div className="p-3 rounded-xl bg-danger/10 border border-transparent text-[12.5px] text-danger flex items-center justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span className="break-words">{errorMsg}</span>
@@ -1555,7 +1582,7 @@ export function ScalePodsAiDrawer({
                             explicitAttachmentIds: retryPayload.attachmentIds,
                           })
                         }
-                        className="h-7 px-2.5 rounded-lg bg-danger/20 border border-danger/35 hover:bg-danger/30 text-[11.5px] font-medium text-fg"
+                        className="h-7 px-2.5 rounded-lg bg-danger/20 border border-transparent hover:bg-danger/30 text-[11.5px] font-medium text-fg"
                       >
                         Retry
                       </button>

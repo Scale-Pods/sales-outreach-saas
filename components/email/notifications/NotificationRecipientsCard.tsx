@@ -33,7 +33,7 @@ import {
   isValidRecipientEmail,
   parsePastedRecipientEmails,
   type NotificationCategoryKey,
-} from '@/lib/email/notification-recipients';
+} from '@/lib/email/notification-recipient-rules';
 import {
   CAMPAIGN_CATEGORY_DESCRIPTORS,
   WORKSPACE_CATEGORY_DESCRIPTORS,
@@ -61,7 +61,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-warning/35 bg-warning/10 text-warning font-medium"
+        className="gap-1 border-transparent bg-warning/10 text-warning font-medium"
       >
         <PauseCircle className="w-3 h-3 shrink-0" />
         <span>Stopped alerts</span>
@@ -72,7 +72,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-success/35 bg-success/10 text-success font-medium"
+        className="gap-1 border-transparent bg-success/10 text-success font-medium"
       >
         <CheckCircle2 className="w-3 h-3 shrink-0" />
         <span>Verified</span>
@@ -83,7 +83,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-warning/35 bg-warning/10 text-warning font-medium"
+        className="gap-1 border-transparent bg-warning/10 text-warning font-medium"
       >
         <Clock className="w-3 h-3 shrink-0" />
         <span>Pending verification</span>
@@ -94,7 +94,7 @@ function StatusBadge({
     return (
       <Badge
         variant="outline"
-        className="gap-1 border-danger/40 bg-danger/15 text-danger font-medium"
+        className="gap-1 border-transparent bg-danger/15 text-danger font-medium"
       >
         <AlertTriangle className="w-3 h-3 shrink-0" />
         <span>Bouncing</span>
@@ -125,6 +125,8 @@ export interface NotificationRecipientsCardProps {
   onRefreshRequested: () => Promise<void> | void;
   onSendTestToRecipient?: (email: string) => void;
   testingEmail?: string | null;
+  /** no box of its own: for screens where the list sits straight on the page */
+  flat?: boolean;
 }
 
 export function NotificationRecipientsCard({
@@ -140,6 +142,7 @@ export function NotificationRecipientsCard({
   onRefreshRequested,
   onSendTestToRecipient,
   testingEmail,
+  flat,
 }: NotificationRecipientsCardProps) {
   const maxLimit = scope === 'workspace' ? MAX_WORKSPACE_RECIPIENTS : MAX_CAMPAIGN_RECIPIENTS;
   const descriptors =
@@ -429,7 +432,7 @@ export function NotificationRecipientsCard({
   };
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-5 space-y-4 min-w-0">
+    <div className={flat ? 'space-y-4 min-w-0' : 'rounded-xl border border-line bg-surface p-5 space-y-4 min-w-0'}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3.5">
         <div className="min-w-0 space-y-0.5">
@@ -456,7 +459,7 @@ export function NotificationRecipientsCard({
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
+          className="rounded-lg border border-transparent bg-danger/10 px-3.5 py-2.5 text-xs text-danger flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMessage}</span>
@@ -464,11 +467,9 @@ export function NotificationRecipientsCard({
       )}
 
       {!tableReady && !isLoading ? (
-        <div className="rounded-xl border border-warning/30 bg-warning/10 p-4 text-xs text-warning space-y-1">
-          <p className="font-medium">Database migration pending</p>
-          <p className="opacity-90">
-            Apply <code className="font-mono">048_notification_recipients_and_deliveries.sql</code> to enable multi-recipient management.
-          </p>
+        <div className="rounded-xl border border-transparent bg-warning/10 p-4 text-xs text-warning space-y-1">
+          <p className="font-medium">Not switched on yet</p>
+          <p className="opacity-90">Adding more alert recipients isn&apos;t available for your account yet. Please contact support.</p>
         </div>
       ) : (
         <>
@@ -549,7 +550,7 @@ export function NotificationRecipientsCard({
               <SkeletonBlock className="h-16 w-full rounded-xl" />
             </div>
           ) : recipients.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-line bg-canvas p-6 text-center space-y-2">
+            <div className={flat ? 'px-2 py-8 text-center space-y-2' : 'rounded-xl border border-dashed border-line bg-canvas p-6 text-center space-y-2'}>
               <UserPlus className="w-5 h-5 text-fg-3 mx-auto" />
               <p className="text-xs font-medium text-fg">
                 No {scope === 'workspace' ? 'workspace' : 'campaign'} alert recipients configured yet
@@ -570,7 +571,7 @@ export function NotificationRecipientsCard({
               )}
             </div>
           ) : (
-            <ul className="space-y-2" aria-live="polite">
+            <ul className={flat ? 'divide-y divide-line' : 'space-y-2'} aria-live="polite">
               {recipients.map((item) => {
                 const cooldown = remainingCooldownSec(item);
                 const isBusy = busyId === item.id;
@@ -580,13 +581,13 @@ export function NotificationRecipientsCard({
                 return (
                   <li
                     key={item.id}
-                    className="rounded-xl border border-line bg-canvas p-3.5 space-y-3 transition-colors"
+                    className={flat ? 'py-3.5 space-y-3' : 'rounded-xl border border-line bg-canvas p-3.5 space-y-3 transition-colors'}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         <div
                           aria-hidden="true"
-                          className="w-8 h-8 rounded-full bg-brand/15 border border-brand/30 flex items-center justify-center text-[11px] font-semibold text-brand shrink-0 mt-0.5"
+                          className="w-8 h-8 rounded-full bg-brand/15 border border-transparent flex items-center justify-center text-[11px] font-semibold text-brand shrink-0 mt-0.5"
                         >
                           {getInitials(item.display_name, item.email)}
                         </div>
@@ -739,7 +740,7 @@ export function NotificationRecipientsCard({
                                 onClick={() => handleToggleCategory(item, desc.key)}
                                 className={`text-left rounded-lg border px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
                                   active
-                                    ? 'border-brand/45 bg-brand/15 text-fg'
+                                    ? 'border-transparent bg-brand/15 text-fg'
                                     : 'border-line bg-surface-2 text-fg-3 hover:text-fg'
                                 }`}
                               >

@@ -1,6 +1,8 @@
 import { db, eq, storage } from "@/lib/supabase/admin";
 import { RECORDINGS_BUCKET, recordingPath, recordingPublicUrl } from "./config";
 import { httpJson } from "./shared";
+import { dialnexaKey, getDialnexaCall } from "@/lib/voice/dialnexa/server";
+import { isDialnexaCall } from "@/lib/voice/stack";
 
 /**
  * Copies a call recording from Vapi (temporary, expiring link) into Supabase Storage
@@ -10,7 +12,10 @@ import { httpJson } from "./shared";
  */
 export async function archiveRecording(o: { callId: string; workspaceId: string; sourceUrl?: string | null; vapiKey?: string | null }): Promise<boolean> {
     let src = o.sourceUrl || null;
-    if (!src) {
+    if (!src && isDialnexaCall(o.callId)) {
+        const key = await dialnexaKey(o.workspaceId);
+        src = (key && (await getDialnexaCall(key, o.callId))?.recording_sas_url) || null;
+    } else if (!src) {
         if (!o.vapiKey) return false;
         // fresh call object from Vapi with the workspace's own key → presigned link
         const r = await httpJson(`https://api.vapi.ai/call/${encodeURIComponent(o.callId)}`, { headers: { Authorization: `Bearer ${o.vapiKey}` }, timeoutMs: 20_000 });

@@ -98,8 +98,8 @@ export function AutomationRuns() {
                                         ) : (
                                             <>
                                                 <Info k="Call" v={`call_${d.call_no ?? "?"} · ${d.phone ?? ""}`} />
-                                                {d.http_status ? <Info k="Vapi answered" v={`HTTP ${d.http_status}`} red /> : <Info k="Vapi status" v={d.vapi_status ?? "queued"} />}
-                                                {r.call_id && <Info k="Vapi call id" v={r.call_id} />}
+                                                {d.http_status ? <Info k="Provider answered" v={`HTTP ${d.http_status}`} red /> : <Info k="Provider status" v={d.vapi_status ?? "queued"} />}
+                                                {r.call_id && <Info k="Call id" v={r.call_id} />}
                                             </>
                                         )}
                                     </div>

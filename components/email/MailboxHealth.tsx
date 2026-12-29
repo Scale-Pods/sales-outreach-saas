@@ -44,8 +44,8 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
   return (
     <div className="space-y-5">
       {/* Header & Summary Strip */}
-      <div className="rounded-xl border border-tint/[0.08] bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-tint/[0.06]">
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-tint/[0.08]">
           <div>
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-brand" />
@@ -60,11 +60,11 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 text-xs tabular-nums">
-              <span className="px-2.5 py-1 rounded-lg bg-success/10 border border-success/30 text-success">
+              <span className="px-2.5 py-1 rounded-lg bg-success/10 border border-transparent text-success">
                 {healthyCount} Healthy
               </span>
               {pausedOrIssueCount > 0 && (
-                <span className="px-2.5 py-1 rounded-lg bg-warning/10 border border-warning/30 text-warning">
+                <span className="px-2.5 py-1 rounded-lg bg-warning/10 border border-transparent text-warning">
                   {pausedOrIssueCount} Paused / Attention
                 </span>
               )}
@@ -83,7 +83,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
 
         <div className="mt-5">
           {accounts.length === 0 ? (
-            <div className="p-8 text-center text-xs text-fg-3">
+            <div className="px-2 py-10 text-center text-xs text-fg-3">
               No connected accounts to inspect. Connect an inbox in Email Accounts to view mailbox diagnostics.
             </div>
           ) : (
@@ -103,6 +103,8 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                   ? 'Ethereal Sandbox'
                   : isGoogleOAuth
                   ? 'Google OAuth'
+                  : acc.provider === 'microsoft_oauth'
+                  ? 'Microsoft'
                   : acc.provider === 'google_app_password'
                   ? 'Google App Password'
                   : 'Custom IMAP / SMTP';
@@ -110,12 +112,12 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                 return (
                   <div
                     key={acc.id}
-                    className="p-4 rounded-xl bg-surface-2 border border-tint/[0.08] flex flex-col justify-between space-y-3"
+                    className="p-4 rounded-xl bg-surface border border-tint/[0.08] flex flex-col justify-between space-y-3"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="h-8 w-8 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center text-brand font-semibold text-xs shrink-0">
+                          <div className="h-8 w-8 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center text-brand font-semibold text-xs shrink-0">
                             {acc.email.charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
@@ -127,24 +129,24 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                         </div>
 
                         {needsReconnect ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-danger/10 text-danger border border-danger/30 shrink-0 inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-danger/10 text-danger border border-transparent shrink-0 inline-flex items-center gap-1">
                             <AlertTriangle className="w-3 h-3" />
                             Reconnect
                           </span>
                         ) : isPaused ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warning/10 text-warning border border-warning/30 shrink-0 inline-flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warning/10 text-warning border border-transparent shrink-0 inline-flex items-center gap-1">
                             <PauseCircle className="w-3 h-3" />
                             Paused
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-success/30 shrink-0">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-success/10 text-success border border-transparent shrink-0">
                             Healthy
                           </span>
                         )}
                       </div>
 
                       {/* Daily Quota Progress */}
-                      <div className="p-2.5 rounded-lg bg-surface border border-tint/[0.06] space-y-1.5">
+                      <div className="border-t border-tint/[0.08] pt-3 space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] tabular-nums">
                           <span className="text-fg-3">Daily Send Quota</span>
                           <span className="text-fg font-medium">
@@ -160,7 +162,7 @@ export function MailboxHealth({ accounts }: MailboxHealthProps) {
                       </div>
 
                       {/* Real Provider Telemetry */}
-                      <div className="space-y-1.5 text-[11px] text-fg-3 bg-surface p-2.5 rounded-lg border border-tint/[0.06] tabular-nums">
+                      <div className="space-y-1.5 text-[11px] text-fg-3 border-t border-tint/[0.08] pt-3 tabular-nums">
                         {isGoogleOAuth && (
                           <>
                             <div className="flex items-center justify-between">

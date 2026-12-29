@@ -2,6 +2,7 @@ import { rangeFilter, readRange } from "@/lib/date-range";
 import { handle, requireRealWorkspace } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 import { createTicket } from "@/lib/support/server";
+import { readInput } from '@/lib/validation/input';
 
 /** This workspace's support tickets. */
 export const GET = handle(async (req) => {
@@ -27,6 +28,6 @@ export const GET = handle(async (req) => {
 /** POST { subject, message, category?, priority?, source?, page?, guideStep? } — saves the ticket and e-mails the developer team. */
 export const POST = handle(async (req) => {
     const s = await requireRealWorkspace();
-    const body = await req.json().catch(() => ({}));
+    const body = await readInput(req, {}, { limits: { subject: 200, message: 8000 } });
     return createTicket({ workspaceId: s.workspaceId, userId: s.userId, email: s.email }, body);
 });

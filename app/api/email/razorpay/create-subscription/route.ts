@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     const rateLimited = await enforceBillingRateLimit('rzp_create_sub', workspace.id, request);
     if (rateLimited) return rateLimited;
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, {
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {},
       allowEmpty: true,
       allowKeys: ['plan_slug'],
     });

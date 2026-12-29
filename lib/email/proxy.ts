@@ -53,21 +53,29 @@ function getSupabaseOrigins(): { https: string; wss: string } {
 
 const SUPABASE_ORIGINS = getSupabaseOrigins();
 
-const BROWSER_CSP = [
+const browserCsp = (inlineScripts: string) => [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com`,
+  `script-src 'self' ${inlineScripts}${IS_PROD ? '' : " 'unsafe-eval'"} https://checkout.razorpay.com https://cdn.razorpay.com https://connect.facebook.net`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   `img-src 'self' data: blob: ${SUPABASE_ORIGINS.https} https://cdn.razorpay.com https://user-images.githubusercontent.com`,
   "font-src 'self' data: https://fonts.gstatic.com",
   // voice samples come from each provider's CDN (ElevenLabs on Google Storage, MiniMax, Cartesia…), so any https audio may play
   `media-src 'self' blob: https:`,
-  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
-  `connect-src 'self' ${SUPABASE_ORIGINS.https} ${SUPABASE_ORIGINS.wss} https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com`,
+  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://www.facebook.com https://web.facebook.com https://business.facebook.com",
+  `connect-src 'self' ${SUPABASE_ORIGINS.https} ${SUPABASE_ORIGINS.wss} https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.razorpay.com https://graph.facebook.com https://www.facebook.com https://connect.facebook.net`,
   "object-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ');
+
+const BROWSER_CSP = browserCsp("'unsafe-inline'");
+
+/** The app attaches its button handlers from code, so handlers written into HTML never need to run. */
+const NO_INLINE_HANDLERS = "script-src-attr 'none'";
+
+/** For pages built per request: the only scripts written into the page that run are the ones carrying `nonce`. */
+export const nonceCsp = (nonce: string) => `${browserCsp(`'nonce-${nonce}'`)}; ${NO_INLINE_HANDLERS}`;
 
 const STRICT_API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
@@ -92,7 +100,8 @@ export function applySecurityHeaders(res: NextResponse, pathname: string): NextR
   if (isApiRoute && !isHtmlInvoiceEndpoint && !isHtmlUnsubscribeEndpoint && !isMediaStreamEndpoint) {
     res.headers.set('Content-Security-Policy', STRICT_API_CSP);
   } else {
-    res.headers.set('Content-Security-Policy', BROWSER_CSP);
+    // the printable invoice page has one such button
+    res.headers.set('Content-Security-Policy', isHtmlInvoiceEndpoint ? BROWSER_CSP : `${BROWSER_CSP}; ${NO_INLINE_HANDLERS}`);
   }
   const isAdminRoute =
     pathname === '/admin' ||

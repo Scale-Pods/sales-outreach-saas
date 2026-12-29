@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { getHostOnlyCookieOptions, getWorkspaceCookieName } from "@/lib/email/cookies";
+import { linkAuthSession } from "@/lib/auth/sessions";
 
 /**
  * One sign-in for every channel.
@@ -61,7 +62,7 @@ async function issueSessionTokens(email: string) {
 }
 
 /** Opens the Supabase session for a signed-in user without their password (see issueSessionTokens). */
-export async function openSupabaseSessionFor(email: string, workspaceId?: string) {
+export async function openSupabaseSessionFor(email: string, workspaceId?: string, appSid?: string | null) {
     try {
         const sb = await serverClient();
         if (!sb) return false;
@@ -72,6 +73,7 @@ export async function openSupabaseSessionFor(email: string, workspaceId?: string
             console.error("[auth] Supabase session:", error.message);
             return false;
         }
+        await linkAuthSession(appSid, tokens.access_token);
         if (workspaceId) (await cookies()).set(getWorkspaceCookieName(), workspaceId, getHostOnlyCookieOptions());
         return true;
     } catch (e) {
@@ -81,18 +83,19 @@ export async function openSupabaseSessionFor(email: string, workspaceId?: string
 }
 
 /** Opens the Supabase session after a successful password check. Best effort: voice works without it. */
-export async function startSupabaseSession(email: string, password: string, workspaceId?: string) {
+export async function startSupabaseSession(email: string, password: string, workspaceId?: string, appSid?: string | null) {
     try {
         const sb = await serverClient();
         if (!sb) {
             console.warn("[auth] SUPABASE_PUBLISHABLE_KEY is not set: the email channel cannot sign in.");
             return false;
         }
-        const { error } = await sb.auth.signInWithPassword({ email, password });
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error) {
             // e.g. the built-in demo account: the app already verified the user, so issue the session directly
-            return openSupabaseSessionFor(email, workspaceId);
+            return openSupabaseSessionFor(email, workspaceId, appSid);
         }
+        await linkAuthSession(appSid, data.session?.access_token);
         if (workspaceId) (await cookies()).set(getWorkspaceCookieName(), workspaceId, getHostOnlyCookieOptions());
         return true;
     } catch (e) {
@@ -105,7 +108,7 @@ export async function startSupabaseSession(email: string, password: string, work
 export async function endSupabaseSession() {
     try {
         const sb = await serverClient();
-        await sb?.auth.signOut();
+        await sb?.auth.signOut({ scope: "local" }); // this device only; other devices have their own buttons
     } catch {
         // cookies are removed below either way
     }

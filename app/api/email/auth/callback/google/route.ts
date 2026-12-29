@@ -11,6 +11,7 @@ import {
 import { OAUTH_BIND_COOKIE, verifyOAuthState } from '@/lib/email/google-auth';
 import { checkCanAddEmailAccount } from '@/lib/email/quotas';
 import { getNewAccountSyncScopeDefault } from '@/lib/email/agent-audience';
+import { newInboxRampDefaults } from '@/lib/email/send-ramp';
 
 export const dynamic = 'force-dynamic';
 
@@ -157,7 +158,11 @@ export async function GET(request: NextRequest) {
       .upsert(
         existingAccount
           ? baseAccountPayload
-          : ({ ...baseAccountPayload, sync_scope: getNewAccountSyncScopeDefault() } as any),
+          : ({
+              ...baseAccountPayload,
+              sync_scope: getNewAccountSyncScopeDefault(),
+              ...newInboxRampDefaults(),
+            } as any),
         { onConflict: 'workspace_id,email' }
       )
       .select('id, email')

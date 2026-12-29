@@ -43,7 +43,12 @@ export async function POST(
       checkSenderDomainHealth(account.email, account.dkim_selector),
     ]);
 
-    const espType = account.provider === 'google_oauth' ? 'google' : (mxResult.esp_type || 'other');
+    const espType =
+      account.provider === 'google_oauth'
+        ? 'google'
+        : account.provider === 'microsoft_oauth'
+        ? 'microsoft'
+        : mxResult.esp_type || 'other';
 
     // 3. Persist health state into Supabase email_accounts
     const { data: updatedAccount, error: updateErr } = await supabase

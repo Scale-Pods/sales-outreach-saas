@@ -21,11 +21,11 @@ export function defaultSchedule(maxCalls = 3): CallSchedule {
     const tz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : "UTC";
     const calls = [
         { gapDays: 0, time: null },
-        { gapDays: 2, time: "15:00" },
-        { gapDays: 3, time: "11:00" },
-        { gapDays: 4, time: "16:00" },
-        { gapDays: 5, time: "11:00" },
-        { gapDays: 7, time: "15:00" },
+        { gapDays: 2, time: null },
+        { gapDays: 3, time: null },
+        { gapDays: 4, time: null },
+        { gapDays: 5, time: null },
+        { gapDays: 7, time: null },
     ].slice(0, Math.max(1, Math.min(maxCalls, 3)));
     return { timezone: tz, days: ["mon", "tue", "wed", "thu", "fri"], windowStart: "10:00", windowEnd: "18:00", calls };
 }
@@ -58,7 +58,7 @@ export function fitSchedule(v: CallSchedule, maxCalls: number, maxDays: number):
     return same ? v : { ...v, calls };
 }
 
-/** Lets the user choose preferred days, calling hours, and for each call the gap after the previous call and its time. */
+/** Lets the user choose preferred days, calling hours, and for each call the gap after the previous call. */
 export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: CallSchedule; onChange: (v: CallSchedule) => void; maxCalls: number; maxDays: number }) {
     const set = (p: Partial<CallSchedule>) => onChange({ ...value, ...p });
     const setCall = (i: number, p: Partial<CallSchedule["calls"][number]>) => {
@@ -82,6 +82,11 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
     const atDayLimit = !atCallLimit && daysLeft === 0 && value.calls.length > 0 && maxDays - 1 > 0;
     const atLimit = atCallLimit || atDayLimit;
 
+    // older schedules had a fixed time per call: calls now go at any time inside the calling hours
+    useEffect(() => {
+        if (value.calls.some((c) => c.time)) onChange({ ...value, calls: value.calls.map((c) => ({ ...c, time: null })) });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [value.calls]);
     // an older schedule that no longer fits the plan is brought back inside it
     useEffect(() => {
         const fitted = fitSchedule(value, maxCalls, maxDays);
@@ -179,23 +184,13 @@ export function ScheduleEditor({ value, onChange, maxCalls, maxDays }: { value: 
                                         </button>
                                     )}
                                 </div>
-                                <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_150px]">
+                                <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-end">
                                     <Field label={i === 0 ? "Days after the lead is added" : `Days after call ${i}`}>
                                         <NumberStepper value={c.gapDays} min={0} max={Math.max(0, c.gapDays + daysLeft)} onChange={(v) => setCall(i, { gapDays: v })} suffix={c.gapDays === 1 ? "day" : "days"} />
                                     </Field>
-                                    <Field label="When">
-                                        <Select
-                                            value={c.time ? "at" : "asap"}
-                                            onChange={(e) => setCall(i, { time: e.target.value === "at" ? c.time || value.windowStart : null })}
-                                            options={[
-                                                { value: "asap", label: i === 0 && c.gapDays === 0 ? "Right away" : "As soon as calling hours start", hint: i === 0 && c.gapDays === 0 ? "Within seconds of upload, inside calling hours" : "First free line in the calling window" },
-                                                { value: "at", label: "At a set time", hint: "Pick the exact time below" },
-                                            ]}
-                                        />
-                                    </Field>
-                                    <Field label="Time">
-                                        {c.time ? <TimeSelect value={c.time} onChange={(v) => setCall(i, { time: v })} /> : <div className="sp-input flex h-10 items-center text-[12.5px] text-fg-3">Automatic</div>}
-                                    </Field>
+                                    <p className="pb-2 text-[12px]" style={{ color: "var(--text-3)" }}>
+                                        {i === 0 && c.gapDays === 0 ? "Calls right away, inside your calling hours." : "Calls at the first free moment inside your calling hours."}
+                                    </p>
                                 </div>
                             </div>
                         </li>

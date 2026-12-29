@@ -112,6 +112,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
     const [blocked, setBlocked] = useState<string | null>(null);
     const [checking, setChecking] = useState(false);
     const [google, setGoogle] = useState(false);
+    const [remember, setRemember] = useState(true); // one choice for both ways of signing in
     useEffect(() => {
         googleSignInAvailable().then(setGoogle).catch(() => setGoogle(false));
     }, []);
@@ -119,7 +120,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
     const continueWithGoogle = async () => {
         setBlocked(null);
         setChecking(true);
-        const r = await googleSignIn(nextPath(), mode === 'signup' ? 'signup' : 'login').catch(() => ({ url: undefined, error: 'Could not start Google sign-in.' }));
+        const r = await googleSignIn(nextPath(), mode === 'signup' ? 'signup' : 'login', remember).catch(() => ({ url: undefined, error: 'Could not start Google sign-in.' }));
         if (r.url) window.location.href = r.url;
         else {
             setChecking(false);
@@ -132,6 +133,7 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
         e.preventDefault();
         setBlocked(null);
         const data = new FormData(e.currentTarget);
+        if (remember) data.set('remember', 'on');
         if (mode === 'signup') {
             if (data.get('accept') !== 'on') return setBlocked('Please accept the Terms and Privacy Policy to continue.');
             const email = String(data.get('email') || '').trim();
@@ -245,6 +247,15 @@ export function AuthForms({ defaultMode = 'login', onSuccess }: { defaultMode?: 
                     color: '#FF453A', fontSize: 13, fontWeight: 500, textAlign: 'center',
                 }}>
                     {error}
+                </div>
+            )}
+
+            {(mode === 'login' || (mode === 'signup' && google)) && (
+                <div className="mb-3 flex items-start gap-2.5 text-[12.5px] leading-relaxed text-fg-2">
+                    <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} className="mt-0.5 !rounded-[4px] border-tint/30 data-[state=checked]:text-white" />
+                    <label htmlFor="remember">
+                        Keep me signed in on this browser for 30 days. <span className="text-fg-3">Don&apos;t tick this on a shared computer.</span>
+                    </label>
                 </div>
             )}
 

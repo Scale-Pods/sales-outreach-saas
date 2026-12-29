@@ -1,5 +1,6 @@
 "use client";
 
+import { MaqsamRates } from "@/components/voice/costs/maqsam-rates";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowUpRight, Check, CreditCard, KeyRound, PhoneCall, PhoneOutgoing, Rocket, ShieldCheck, Waves } from "lucide-react";
@@ -15,6 +16,7 @@ import { useGuideStep, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 import { useCredentials } from "@/lib/saas/integrations";
 import { AiKeyCard } from "./ai-key-card";
 import { CostEstimate } from "./cost-estimate";
+import { MaqsamConnect } from "./maqsam-setup";
 
 /** setup-guide step id → the card(s) on this page it is about (the guide spotlights them) */
 const GUIDE_CARD: Record<string, number[]> = {
@@ -23,6 +25,8 @@ const GUIDE_CARD: Record<string, number[]> = {
     "twilio-account": [3],
     "twilio-key": [3],
     "twilio-billing": [3],
+    "maqsam-request": [3],
+    "maqsam-line": [3],
     number: [3, 4],
     "ai-key": [5],
     template: [6],
@@ -34,7 +38,7 @@ const guideIds = (n: number) => Object.keys(GUIDE_CARD).filter((k) => GUIDE_CARD
 
 const ACCENT = "#8B5CF6";
 
-function Step({ n, title, done, active, scroll = true, icon: Icon, children, aside }: { n: number; title: string; done: boolean; active: boolean; scroll?: boolean; icon: any; children: ReactNode; aside?: ReactNode }) {
+export function Step({ n, shown = n, guide, title, done, active, scroll = true, icon: Icon, children, aside }: { n: number; shown?: number; guide?: string; title: string; done: boolean; active: boolean; scroll?: boolean; icon: any; children: ReactNode; aside?: ReactNode }) {
     const [open, setOpen] = useState(active);
     const ref = useRef<HTMLElement>(null);
     useEffect(() => {
@@ -43,7 +47,7 @@ function Step({ n, title, done, active, scroll = true, icon: Icon, children, asi
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [active]);
     return (
-        <section ref={ref} data-guide={guideIds(n)} className={cx("glass scroll-mt-20 rounded-2xl transition-colors sm:scroll-mt-4")} style={active ? { borderColor: `${ACCENT}66`, boxShadow: `0 0 0 1px ${ACCENT}55` } : undefined}>
+        <section ref={ref} data-guide={guide ?? guideIds(n)} className={cx("glass scroll-mt-20 rounded-2xl transition-colors sm:scroll-mt-4")} style={active ? { borderColor: `${ACCENT}66`, boxShadow: `0 0 0 1px ${ACCENT}55` } : undefined}>
             <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-4 px-5 py-4 text-left">
                 <span
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
@@ -53,7 +57,7 @@ function Step({ n, title, done, active, scroll = true, icon: Icon, children, asi
                         border: "1px solid rgb(var(--tint) / 0.14)",
                     }}
                 >
-                    {done ? <Check size={15} /> : n}
+                    {done ? <Check size={15} /> : shown}
                 </span>
                 <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
@@ -69,7 +73,7 @@ function Step({ n, title, done, active, scroll = true, icon: Icon, children, asi
     );
 }
 
-function Steps({ items }: { items: ReactNode[] }) {
+export function Steps({ items }: { items: ReactNode[] }) {
     return (
         <ol className="space-y-2.5">
             {items.map((s, i) => (
@@ -84,7 +88,7 @@ function Steps({ items }: { items: ReactNode[] }) {
     );
 }
 
-const A = ({ href, children }: { href: string; children: ReactNode }) => (
+export const A = ({ href, children }: { href: string; children: ReactNode }) => (
     <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-violet2 hover:underline">
         {children}
         <ArrowUpRight size={12} />
@@ -125,8 +129,9 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
     // card + auto-recharge can't be read from Vapi (its billing API needs a dashboard login), so step 1 is the user's confirmation
     const s1 = (progress.accountCreated || api.vapiConnected) && progress.billingConfirmed;
     const s2 = api.vapiConnected;
+    const maqsam = api.stack === "maqsam_vapi"; // Maqsam replaces the two Twilio cards with one
     const s3 = api.twilioConnected;
-    const s4 = numbers.length > 0;
+    const s4 = maqsam ? s3 : numbers.length > 0;
     const { records: creds } = useCredentials();
     const sAi = !!(creds.anthropic || creds.openai);
     const s5 = deployed.length > 0;
@@ -135,7 +140,8 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
     const focus = guideStep && GUIDE_CARD[guideStep] ? GUIDE_CARD[guideStep] : [own];
     const current = focus[0];
     const isActive = (n: number) => focus.includes(n);
-    const doneCount = [s1, s2, s3, s4, sAi, s5].filter(Boolean).length;
+    const cards = maqsam ? [s1, s2, s3, sAi, s5] : [s1, s2, s3, s4, sAi, s5];
+    const doneCount = cards.filter(Boolean).length;
 
     const connectVapi = async () => {
         setBusy(true);
@@ -161,18 +167,18 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                         <p className="sp-eyebrow mb-1" style={{ color: ACCENT }}>
                             Go live in ~15 minutes
                         </p>
-                        <p className="text-[18px] font-semibold tracking-[-0.02em] text-fg">Connect Vapi + Twilio and place your first AI call</p>
+                        <p className="text-[18px] font-semibold tracking-[-0.02em] text-fg">Connect Vapi + {maqsam ? "Maqsam" : "Twilio"} and place your first AI call</p>
                         <p className="mt-1 max-w-2xl text-[13px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-                            Your agents, phone numbers and call recordings live in <b>your own</b> Vapi and Twilio accounts — you pay them directly for minutes. ScalePods builds and manages everything through their APIs and runs sentiment analysis on every call.
+                            Your agents, phone numbers and call recordings live in <b>your own</b> Vapi and {maqsam ? "Maqsam" : "Twilio"} accounts — you pay them directly for minutes. ScalePods builds and manages everything through their APIs and runs sentiment analysis on every call.
                         </p>
                     </div>
                     <div className="shrink-0 text-right">
-                        <p className="text-[28px] font-semibold tabular-nums text-fg">{doneCount}/6</p>
+                        <p className="text-[28px] font-semibold tabular-nums text-fg">{doneCount}/{cards.length}</p>
                         <p className="text-[12px]" style={{ color: "var(--text-3)" }}>steps complete</p>
                     </div>
                 </div>
                 <div className="relative mt-4 h-1.5 overflow-hidden rounded-full bg-tint/10">
-                    <div className="h-full rounded-full transition-all" style={{ width: `${(doneCount / 6) * 100}%`, background: "rgb(var(--brand))" }} />
+                    <div className="h-full rounded-full transition-all" style={{ width: `${(doneCount / cards.length) * 100}%`, background: "rgb(var(--brand))" }} />
                 </div>
             </div>
 
@@ -247,6 +253,13 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                 </div>
             </Step>
 
+            {maqsam ? (
+                <Step n={3} title="Get your Maqsam number" done={s3} active={isActive(3) || isActive(4)} icon={PhoneCall}>
+                    <MaqsamConnect />
+                    <div className="mt-4"><MaqsamRates compact title="What Maqsam charges per minute" /></div>
+                </Step>
+            ) : (
+                <>
             <Step n={3} title="Connect Twilio and get a phone number" done={s3} active={isActive(3)} icon={TbBrandTwilio}>
                 <div className="space-y-5">
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -335,12 +348,14 @@ export function VapiSetup({ agents, onGoToBuilder }: { agents: VoiceAgent[]; onG
                     </Callout>
                 </div>
             </Step>
+                </>
+            )}
 
-            <Step n={5} title="Connect your AI key for call analysis" done={sAi} active={isActive(5)} icon={ShieldCheck}>
+            <Step n={5} shown={maqsam ? 4 : 5} title="Connect your AI key for call analysis" done={sAi} active={isActive(5)} icon={ShieldCheck}>
                 <AiKeyCard />
             </Step>
 
-            <Step n={6} title="Build and deploy your agent" done={s5} active={isActive(6)} icon={Rocket}>
+            <Step n={6} shown={maqsam ? 5 : 6} title="Build and deploy your agent" done={s5} active={isActive(6)} icon={Rocket}>
                 <div className="space-y-4">
                     <Steps
                         items={[

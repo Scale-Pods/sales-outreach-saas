@@ -1,11 +1,12 @@
 import { rangeFilter, readRange } from "@/lib/date-range";
 import { HttpError, handle } from "@/lib/platform/api";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
-import { auditAdmin, requirePlatformAdmin } from "@/lib/admin/server";
+import { auditAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 
 /** Developer admin: every ticket from every workspace. */
 export const GET = handle(async (req) => {
-    await requirePlatformAdmin();
+    await requirePortalAdmin();
     const ws = new URL(req.url).searchParams.get("workspace"); // ?workspace=<id> → one client's tickets
     const dates = rangeFilter("updated_at", readRange(new URL(req.url).searchParams));
     try {
@@ -29,7 +30,7 @@ export const GET = handle(async (req) => {
 
 /** PATCH { id, status?, reply? } — change status and/or add a reply the customer sees on their Help page. */
 export const PATCH = handle(async (req) => {
-    const admin = await requirePlatformAdmin();
+    const admin = await requirePortalAdmin();
     const { id, status, reply } = (await req.json().catch(() => ({}))) as { id?: string; status?: string; reply?: string };
     if (!id) throw new HttpError(400, "Missing ticket id");
     const cur = (await db.get<{ replies: unknown[]; workspace_id: string | null }[]>(`support_tickets?id=${eq(id)}&select=replies,workspace_id`))[0];

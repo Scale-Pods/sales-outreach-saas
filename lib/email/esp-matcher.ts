@@ -1,5 +1,8 @@
 import dns from 'dns/promises';
 import { createAdminClient } from './supabase/admin';
+import { computeEffectiveDailyLimit, newInboxRampDefaults } from './send-ramp';
+
+export { computeEffectiveDailyLimit, newInboxRampDefaults };
 
 export type EspProvider = 'google' | 'microsoft' | 'other';
 
@@ -89,34 +92,6 @@ export async function resolveDomainEsp(
   }
 
   return provider;
-}
-
-/**
- * Computes effective daily sending limit for an inbox taking Slow Ramp into account.
- */
-export function computeEffectiveDailyLimit(
-  account: {
-    daily_send_limit?: number | null;
-    slow_ramp_enabled?: boolean | null;
-    slow_ramp_start_limit?: number | null;
-    slow_ramp_increment?: number | null;
-    slow_ramp_started_at?: string | null;
-    created_at?: string | null;
-  },
-  nowTs: number = Date.now()
-): number {
-  const baseLimit = Math.max(1, Number(account.daily_send_limit ?? 30));
-  if (!account.slow_ramp_enabled) {
-    return baseLimit;
-  }
-
-  const startLimit = Math.max(1, Number(account.slow_ramp_start_limit ?? 5));
-  const increment = Math.max(1, Number(account.slow_ramp_increment ?? 2));
-  const startIso = account.slow_ramp_started_at || account.created_at;
-  const startTs = startIso ? new Date(startIso).getTime() : nowTs;
-  const daysSinceStart = Math.max(0, Math.floor((nowTs - startTs) / 86400_000));
-
-  return Math.min(baseLimit, startLimit + daysSinceStart * increment);
 }
 
 /**

@@ -6,7 +6,7 @@ import { Badge, Button, Callout, Checkbox, Field, Input, Select, Textarea, toast
 import { ALIASES, normKey, parseCsv } from "@/lib/voice/campaigns/csv";
 import { LEAD_VARIABLES, isStandardLeadVar, leadVariables } from "@/lib/voice/agents/agent";
 import { SAMPLE_VALUES } from "@/lib/voice/agents/lead-columns";
-import { useSetupFlags } from "@/lib/voice/setup/guide-bus";
+import { guideDid, guideUndid, useSetupFlags } from "@/lib/voice/setup/guide-bus";
 
 type Result = { added: number; alreadyInCampaign: number; replyTracked: number; invalid: { row: number; reason: string }[]; scheduledCalls: number; missingVariables?: Record<string, number> };
 
@@ -105,6 +105,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     }, [campaignId]);
     const [auto, setAuto] = useState(false);
     const importFromSheet = async () => {
+        guideDid("sheet-import");
         setSheetBusy(true);
         try {
             const r = await fetch(`/api/voice/campaigns/${campaignId}/sheet/rows`, { cache: "no-store" });
@@ -186,6 +187,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             return toast("Could not read that file", { description: (e as Error).message || "Save it again as .xlsx or .csv and retry.", tone: "error" });
         }
         setResult(null);
+        guideDid("leads-fill"); // the file is loaded: the guide moves on to matching the columns
     };
 
     /** Excel template: the phone column is formatted as Text, so +919876543210 stays exactly as typed. */
@@ -234,11 +236,25 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
             setResult(data);
             onDone(data);
-            toast(`${data.added} lead${data.added === 1 ? "" : "s"} added`, {
-                description: active ? "Calls are scheduled — “Right away” calls start within seconds during calling hours." : "Press Launch to start calling.",
-            });
+            if (data.added > 0) {
+                toast(`${data.added} lead${data.added === 1 ? "" : "s"} added`, {
+                    description: [
+                        active ? "Calls are scheduled. “Right away” calls start within seconds during calling hours." : "Press Launch to start calling.",
+                        data.alreadyInCampaign > 0 ? `${data.alreadyInCampaign} already in this campaign.` : "",
+                        data.invalid?.length ? `${data.invalid.length} skipped (see below).` : "",
+                    ].filter(Boolean).join(" "),
+                });
+            } else {
+                toast("No new leads added", {
+                    tone: "error",
+                    description: data.alreadyInCampaign > 0
+                        ? `${data.alreadyInCampaign === 1 ? "This lead is" : `All ${data.alreadyInCampaign} leads are`} already in this campaign, so nothing was added. Leads are matched by e-mail, or by phone number when there is no e-mail.`
+                        : data.invalid?.length ? `${data.invalid.length} row${data.invalid.length === 1 ? " was" : "s were"} skipped. The reasons are shown below.` : "The file had no new leads.",
+                });
+            }
             setText("");
             setFileName("");
+            guideDid("leads-add"); // leads are in: the guide moves on to launching
         } catch (e) {
             toast("Upload failed", { description: (e as Error).message, tone: "error" });
         } finally {
@@ -249,19 +265,28 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
     // one click from the sheet: once its columns are matched, add the leads without another step
     useEffect(() => {
         if (!auto || !header.length) return;
+        // the columns are matched in a moment: wait for the phone column instead of giving up on the first pass
+        if (!map.phone) return;
         setAuto(false);
-        if (map.phone && body.length && !busy) void upload();
+        if (body.length && !busy) void upload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [auto, map, text]);
+    // never leave the one-click mode on (a file chosen later must not be added by surprise)
+    useEffect(() => {
+        if (!auto) return;
+        const t = setTimeout(() => setAuto(false), 6000);
+        return () => clearTimeout(t);
+    }, [auto]);
     // the "Add leads from the sheet" button in the Google Sheet card
     useEffect(() => {
+        // no need to wait for the sheet's details to load (that call can take a few seconds): the server knows the sheet
         const go = () => {
-            if (sheet) void importFromSheet();
+            if (!sheetBusy) void importFromSheet();
         };
         window.addEventListener("sp:import-sheet", go);
         return () => window.removeEventListener("sp:import-sheet", go);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sheet, campaignId]);
+    }, [sheet, sheetBusy, campaignId]);
 
     return (
         <div className="space-y-4">
@@ -303,7 +328,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             </div>
 
             {!text && sheet && (
-                <div data-guide="leads-template leads-upload sheet-fill sheet-import" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
+                <div data-guide="leads-template leads-upload" className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
                     <div className="min-w-0">
                         <p className="text-[13px] font-semibold text-fg">Option B · Use your Google Sheet</p>
                         <p className="truncate text-[12px]" style={{ color: "var(--text-3)" }}>
@@ -311,12 +336,16 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        <a href={sheet.url} target="_blank" rel="noreferrer" className="sp-btn sp-btn-ghost">
-                            Open the sheet
-                        </a>
-                        <Button variant="secondary" icon={FileSpreadsheet} loading={sheetBusy} onClick={importFromSheet}>
-                            Add leads from the sheet
-                        </Button>
+                        <span data-guide="sheet-fill" className="inline-flex rounded-xl">
+                            <a href={sheet.url} target="_blank" rel="noreferrer" className="sp-btn sp-btn-ghost" onClick={() => guideDid("sheet-fill")}>
+                                Open the sheet
+                            </a>
+                        </span>
+                        <span data-guide="sheet-import" className="inline-flex rounded-xl">
+                            <Button variant="secondary" icon={FileSpreadsheet} loading={sheetBusy} onClick={importFromSheet}>
+                                Add leads from the sheet
+                            </Button>
+                        </span>
                     </div>
                 </div>
             )}
@@ -341,7 +370,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
             )}
 
             {header.length > 0 && (
-                <div className="space-y-3">
+                <div className="space-y-3" data-guide="leads-add">
                     <p className="text-[13px] font-semibold text-fg">3 · Match your columns ({body.length} rows found)</p>
                     <div className="glass-inset overflow-x-auto rounded-xl">
                         <table className="w-full min-w-[560px] text-left text-[12.5px]">
@@ -395,7 +424,7 @@ export function LeadUpload({ campaignId, onDone, active, assistantId }: { campai
                         </Callout>
                     )}
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <Button variant="ghost" onClick={() => (setText(""), setFileName(""))}>
+                        <Button variant="ghost" onClick={() => (setText(""), setFileName(""), guideUndid("leads-add", "leads-fill"))}>
                             Choose another file
                         </Button>
                         <Button variant="primary" icon={Upload} iconRight={ArrowRight} loading={busy} disabled={!body.length || !map.phone} onClick={upload}>

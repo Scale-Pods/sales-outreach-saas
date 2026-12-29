@@ -231,7 +231,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
       {
         heading: 'How much the AI helps',
-        body: 'In AI Copilot settings choose Off, Draft only or Autopilot. The AI reads the prospect’s email as a message, never as instructions to follow. Anyone who asks to unsubscribe goes on your blocklist and never gets an automatic reply.',
+        body: 'In AI copilot (Workspace menu), on the Email replies tab, choose Off, Draft only or Autopilot. The AI reads the prospect’s email as a message, never as instructions to follow. Anyone who asks to unsubscribe goes on your blocklist and never gets an automatic reply.',
       },
     ],
   },
@@ -293,7 +293,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         bullets: [
           'Pause automatically when bounces climb: open the campaign, Settings, then Deliverability & Safeguards.',
           'Alerts for positive, negative or out-of-office replies: click your avatar at the bottom left, then Reply Notification Preferences.',
-          'How the AI sorts replies and what it knows about your business: AI Copilot Settings in the sidebar.',
+          'How the AI sorts replies and what it knows about your business: AI copilot in the Workspace menu.',
           'Two-step sign-in, sign out everywhere, export or delete the workspace: the Security button at the top, or your profile, then Account Security.',
         ],
       },

@@ -1,10 +1,11 @@
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { requirePlatformAdmin, setAdminSession } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 
 /** POST { workspaceId } — open the app as that workspace (all pages show its data). */
 export const POST = handle(async (req) => {
-    const admin = await requirePlatformAdmin();
+    const admin = await requirePortalAdmin();
     const { workspaceId } = (await req.json().catch(() => ({}))) as { workspaceId?: string };
     const w = workspaceId ? (await db.get<{ id: string; name: string }[]>(`workspaces?id=${eq(workspaceId)}&select=id,name`))[0] : null;
     if (!w) throw new HttpError(404, "Workspace not found");

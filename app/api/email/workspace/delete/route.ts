@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace, getWorkspaceRole, handleWorkspaceError } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
 import { clearWorkspaceCookie } from '@/lib/email/cookies';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const confirmName = typeof body.confirmName === 'string' ? body.confirmName.trim() : '';
 
     if (!confirmName || confirmName !== workspace.name) {

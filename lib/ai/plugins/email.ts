@@ -95,9 +95,9 @@ export const emailPlugin: AgentDomainPlugin = {
       description: 'Unified prospect reply inbox with assignments, internal notes, and AI reply drafts',
     },
     {
-      route: '/dashboard/email?tab=crm',
+      route: '/dashboard/crm',
       label: 'Sales CRM',
-      description: 'Kanban pipeline stages and deal progression',
+      description: 'One pipeline for email and WhatsApp: deals, follow-up tasks and contacts',
     },
     {
       route: '/dashboard/email?tab=reports',
@@ -110,9 +110,9 @@ export const emailPlugin: AgentDomainPlugin = {
       description: 'Configure Review and Autopilot AI Reply Agents with reply_delay_minutes and OOO guards',
     },
     {
-      route: '/dashboard/email?tab=ai-settings',
+      route: '/dashboard/copilot',
       label: 'AI Copilot Settings',
-      description: 'Workspace AI business memory, ICP context, and guidance rules',
+      description: 'One business profile for email and WhatsApp, business memory, and each channel\'s AI reply settings',
     },
     {
       route: '/dashboard/email?tab=settings',

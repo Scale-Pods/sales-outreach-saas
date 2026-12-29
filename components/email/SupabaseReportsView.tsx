@@ -22,7 +22,10 @@ interface SupabaseReportsViewProps {
 }
 
 function DeltaBadge({ delta }: { delta: number }) {
-  const isPositive = delta >= 0;
+  if (delta === 0) {
+    return <span className="text-[11px] font-medium text-fg-3">No change vs previous period</span>;
+  }
+  const isPositive = delta > 0;
   return (
     <span
       className={`inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums ${
@@ -50,7 +53,7 @@ function MetricChartCard({
   data: any[];
 }) {
   return (
-    <div className="rounded-xl border border-line bg-surface p-4 space-y-3">
+    <div className="sp-block space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
@@ -195,7 +198,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
       {/* 8 KPI Cards */}
       {loading && !data ? (
         <div className="space-y-4">
-          <div className="py-6 flex items-center justify-center rounded-xl border border-tint/[0.08] bg-surface">
+          <div className="py-6 flex items-center justify-center">
             <ScalePodsOrbitalLoader size="md" label="Loading analytics..." className="text-brand" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -205,8 +208,8 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+        <div className="sp-panel grid grid-cols-1 gap-x-4 gap-y-5 px-4 py-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-brand" />
               <span>Total sent</span>
@@ -217,7 +220,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.totalSent?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-fg-4" />
               <span>Sequence started</span>
@@ -229,7 +232,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.sequenceStarted?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span>Reply rate</span>
@@ -242,20 +245,26 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.replyRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
               <span>Open rate</span>
               <InfoTooltip label="What is open rate?" content={EMAIL_HELP.openRate} />
             </div>
             <div className="text-2xl font-semibold text-fg tabular-nums">
-              {kpis?.openRate?.value ?? 0}%{' '}
-              <span className="text-xs font-normal text-fg-3">| {kpis?.openRate?.count ?? 0}</span>
+              {kpis?.openRate?.off ? (
+                <span title="Open tracking is turned off in your campaigns">Off</span>
+              ) : (
+                <>
+                  {kpis?.openRate?.value ?? 0}%{' '}
+                  <span className="text-xs font-normal text-fg-3">| {kpis?.openRate?.count ?? 0}</span>
+                </>
+              )}
             </div>
             <DeltaBadge delta={kpis?.openRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-cyan-400" />
               <span>Click rate</span>
@@ -268,7 +277,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.clickRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-violet-400" />
               <span>Positive reply rate</span>
@@ -281,7 +290,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.positiveReplyRate?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-blue-400" />
               <span>Opportunities</span>
@@ -293,7 +302,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
             <DeltaBadge delta={kpis?.opportunities?.deltaPct ?? 0} />
           </div>
 
-          <div className="rounded-xl border border-tint/[0.08] bg-surface p-4 space-y-2">
+          <div className="space-y-2 min-w-0">
             <div className="flex items-center gap-2 text-xs text-fg-3">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <span>Conversions</span>
@@ -308,7 +317,7 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
       )}
 
       {/* 5 Smooth Area Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-5">
         <MetricChartCard
           title="Total sent"
           total={totals.totalSent}
@@ -347,8 +356,8 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
       </div>
 
       {/* Bottom Breakdown Table */}
-      <div className="rounded-xl border border-tint/[0.08] bg-surface overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-tint/[0.08]">
+      <div className="sp-panel">
+        <div className="sp-panel-head flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <button
               type="button"
@@ -424,9 +433,9 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
 
             const statusBadgeClass = (s: string) => {
               const st = String(s || '').toLowerCase();
-              if (st === 'active') return 'bg-success/15 text-success border-success/30';
-              if (st === 'paused') return 'bg-warning/15 text-warning border-warning/30';
-              if (st === 'error') return 'bg-danger/15 text-danger border-danger/30';
+              if (st === 'active') return 'bg-success/15 text-success border-transparent';
+              if (st === 'paused') return 'bg-warning/15 text-warning border-transparent';
+              if (st === 'error') return 'bg-danger/15 text-danger border-transparent';
               return 'bg-surface-3 text-fg-2 border-tint/[0.08]';
             };
 
@@ -528,8 +537,14 @@ export function SupabaseReportsView({ onOpenCampaign }: SupabaseReportsViewProps
                           {(row.sent || 0).toLocaleString()}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className="text-warning font-medium">{row.open_rate ?? 0}%</span>
-                          <span className="text-fg-3 ml-1.5">| {row.opened || 0}</span>
+                          {row.opens_off ? (
+                            <span className="text-fg-3" title="Open tracking is turned off for this campaign">Off</span>
+                          ) : (
+                            <>
+                              <span className="text-warning font-medium">{row.open_rate ?? 0}%</span>
+                              <span className="text-fg-3 ml-1.5">| {row.opened || 0}</span>
+                            </>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <span className="text-brand font-medium">{row.click_rate ?? 0}%</span>

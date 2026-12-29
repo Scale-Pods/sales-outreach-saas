@@ -7,6 +7,10 @@ import { assignUniboxThread } from '@/lib/email/supabase-unibox';
 import { dispatchWebhookEvent } from '@/lib/email/supabase-webhooks';
 import { evaluateAndEnrollSubsequences } from '@/lib/email/subsequences';
 import { enforceCampaignAutoSuppression } from '@/lib/email/reply-suppression';
+import { inputError } from '@/lib/validation/input';
+
+import { dealFromReply, isReplyStage } from '@/lib/crm/auto-deal';
+import { clientStore } from '@/lib/outreach/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,67 +46,84 @@ export async function GET(
       threadKey = params.threadKey;
     }
 
-    const { data: messages, error: msgErr } = await supabase
-      .from('messages')
-      .select(`
-        id,
-        thread_key,
-        workspace_id,
-        email_account_id,
-        campaign_id,
-        campaign_lead_id,
-        lead_id,
-        direction,
-        from_email,
-        to_email,
-        subject,
-        body_text,
-        body_html,
-        message_id,
-        in_reply_to,
-        is_read,
-        received_at,
-        created_at,
-        sent_by_user_id,
-        sent_by_name,
-        detected_intent,
-        ai_confidence,
-        urgency_score,
-        classifier_model,
-        triaged_at,
-        email_accounts (
+    const admin = createAdminClient();
+    const [{ data: messages, error: msgErr }, { data: threadState }, { data: agentRunRow }] = await Promise.all([
+      supabase
+        .from('messages')
+        .select(`
           id,
-          email,
-          display_name,
-          provider,
-          connection_status,
-          status
-        ),
-        leads (
-          id,
-          email,
-          first_name,
-          last_name,
-          company
-        ),
-        campaigns (
-          id,
-          name,
-          status
-        ),
-        campaign_leads (
-          id,
-          crm_status,
-          crm_notes,
-          status,
-          assigned_account_id,
-          assigned_to_user_id
-        )
-      `)
-      .eq('workspace_id', workspace.id)
-      .eq('thread_key', threadKey)
-      .order('received_at', { ascending: true })
-      .order('created_at', { ascending: true });
+          thread_key,
+          workspace_id,
+          email_account_id,
+          campaign_id,
+          campaign_lead_id,
+          lead_id,
+          direction,
+          from_email,
+          to_email,
+          subject,
+          body_text,
+          body_html,
+          message_id,
+          in_reply_to,
+          is_read,
+          received_at,
+          created_at,
+          sent_by_user_id,
+          sent_by_name,
+          detected_intent,
+          ai_confidence,
+          urgency_score,
+          classifier_model,
+          triaged_at,
+          email_accounts (
+            id,
+            email,
+            display_name,
+            provider,
+            connection_status,
+            status
+          ),
+          leads (
+            id,
+            email,
+            first_name,
+            last_name,
+            company
+          ),
+          campaigns (
+            id,
+            name,
+            status
+          ),
+          campaign_leads (
+            id,
+            crm_status,
+            crm_notes,
+            status,
+            assigned_account_id,
+            assigned_to_user_id
+          )
+        `)
+        .eq('workspace_id', workspace.id)
+        .eq('thread_key', threadKey)
+        .order('received_at', { ascending: true })
+        .order('created_at', { ascending: true }),
+      admin
+        .from('unibox_thread_states')
+        .select('crm_status, crm_notes, updated_at')
+        .eq('workspace_id', workspace.id)
+        .eq('thread_key', threadKey)
+        .maybeSingle(),
+      admin
+        .from('ai_agent_runs')
+        .select('id, outcome, summary, confidence, created_at')
+        .eq('workspace_id', workspace.id)
+        .eq('thread_key', threadKey)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
 
     if (msgErr) {
       console.error('Error fetching thread messages:', msgErr);
@@ -113,21 +134,18 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Thread not found' }, { status: 404 });
     }
 
-    const admin = createAdminClient();
-    await admin
+    // CC and file names of replies sent from here (migration 082). Read apart so the
+    // conversation still opens on a database without those columns.
+    const { data: copied } = await admin
       .from('messages')
-      .update({ is_read: true })
+      .select('id, cc_emails, attachment_names')
       .eq('workspace_id', workspace.id)
       .eq('thread_key', threadKey)
-      .eq('direction', 'inbound')
-      .eq('is_read', false);
-
-    const { data: threadState } = await admin
-      .from('unibox_thread_states')
-      .select('crm_status, crm_notes, updated_at')
-      .eq('workspace_id', workspace.id)
-      .eq('thread_key', threadKey)
-      .maybeSingle();
+      .eq('direction', 'outbound');
+    for (const row of copied || []) {
+      const m: any = messages.find((x: any) => x.id === row.id);
+      if (m) Object.assign(m, { cc_emails: row.cc_emails, attachment_names: row.attachment_names });
+    }
 
     const latest = messages[messages.length - 1];
     const firstWithLead = messages.find((m) => m.leads);
@@ -165,15 +183,15 @@ export async function GET(
 
     const leadEmail = String((lead as any)?.email || '').trim().toLowerCase();
     const leadDomain = leadEmail.includes('@') ? leadEmail.split('@')[1] : '';
-    const [{ data: agentRunRow }, blocklistRes] = await Promise.all([
+    const [, blocklistRes] = await Promise.all([
+      // opening a conversation marks its replies as read
       admin
-        .from('ai_agent_runs')
-        .select('id, outcome, summary, confidence, created_at')
+        .from('messages')
+        .update({ is_read: true })
         .eq('workspace_id', workspace.id)
         .eq('thread_key', threadKey)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .eq('direction', 'inbound')
+        .eq('is_read', false),
       leadEmail
         ? admin
             .from('global_blocklist')
@@ -242,6 +260,8 @@ export async function PATCH(
       threadKey = params.threadKey;
     }
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const admin = createAdminClient();
 
     // 1. Explicit Read / Unread toggle
@@ -357,6 +377,7 @@ export async function PATCH(
               value: resolvedEmail,
               type: 'email',
               reason: 'unsubscribed',
+              resubscribed_at: null,
             },
             { onConflict: 'workspace_id,value' }
           );
@@ -372,6 +393,19 @@ export async function PATCH(
             isUnsubscribeIntent: crmStatus === 'unsubscribe',
             isAutoReplyProb: 0,
             nowIso,
+          });
+        }
+
+        // a teammate marking the reply interested counts the same as the reply saying so
+        if (isReplyStage(crmStatus)) {
+          await dealFromReply(clientStore(admin), {
+            workspaceId: workspace.id,
+            channel: 'email',
+            status: crmStatus,
+            leadId: updatedCl.lead_id,
+            email: resolvedEmail,
+            campaignLeadId: updatedCl.id,
+            threadKey,
           });
         }
 
@@ -447,6 +481,7 @@ export async function PATCH(
             value: prospectEmail,
             type: 'email',
             reason: 'unsubscribed',
+            resubscribed_at: null,
           },
           { onConflict: 'workspace_id,value' }
         );

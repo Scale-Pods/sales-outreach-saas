@@ -103,6 +103,9 @@ export interface AiMessageRecord {
 
 export function formatActionTitle(pa: PendingActionPayload): string {
   switch (pa.type) {
+    // WhatsApp, CRM and Outreach cards carry their own title
+    case 'custom_channel_action':
+      return String(pa.entity_label || pa.summary || 'Workspace action');
     case 'create_campaign_from_brief':
       return 'Create draft campaign';
     case 'bulk_pause_accounts':

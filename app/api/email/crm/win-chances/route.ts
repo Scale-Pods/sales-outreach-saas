@@ -61,7 +61,7 @@ export async function PUT(request: NextRequest) {
     const access = await requireWorkspaceRole(supabase, workspace, user.id, ['owner', 'admin'], 'Changing win chances');
     if (!access.authorized) return access.response;
 
-    const body = await readBoundedJson<Record<string, any>>(request, { maxBytes: 4 * 1024 });
+    const body = await readBoundedJson<Record<string, any>>(request, { input: {}, maxBytes: 4 * 1024 });
     if (!body.ok) return body.response;
     let percents: ReturnType<typeof winChancePercents> | null = null;
     if (body.data?.reset !== true) {

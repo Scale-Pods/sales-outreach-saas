@@ -5,6 +5,7 @@ import { validateWebhookUrl } from '@/lib/email/ssrf';
 import { detectTrackingBotHit } from '@/lib/email/tracking-guard';
 import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { evaluateAndEnrollSubsequences } from '@/lib/email/subsequences';
+import { decodeHtmlUrl } from '@/lib/email/html-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,8 @@ export async function GET(
     }
 
     // SSRF & Open-Redirect Defense: Validate destination URL is strictly public http:// or https://
-    const dest = link.destination_url.trim();
+    // Links saved before the "&amp;" fix still hold the address as it was written in HTML.
+    const dest = decodeHtmlUrl(link.destination_url.trim());
     if (!dest.startsWith('http://') && !dest.startsWith('https://')) {
       return NextResponse.json({ error: 'Disallowed destination URL protocol' }, { status: 400 });
     }

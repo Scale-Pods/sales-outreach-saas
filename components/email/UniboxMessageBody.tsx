@@ -172,7 +172,7 @@ export function UniboxMessageBody({
       : 'clean';
 
   return (
-    <div className={`text-[13px] leading-relaxed break-words ${textClass}`}>
+    <div className={`text-[14px] leading-[1.65] break-words ${textClass}`}>
       {sanitizedHtml && (
         <div className="flex items-center justify-end gap-2 mb-1.5">
           {hasReadableText && (
@@ -199,7 +199,7 @@ export function UniboxMessageBody({
           title="Original email content"
           srcDoc={originalSrcDoc}
           sandbox=""
-          className="w-full min-h-[220px] rounded-lg border border-line bg-white"
+          className="w-full h-[55vh] min-h-[220px] rounded-lg border border-line bg-white"
         />
       ) : effectiveMode === 'html' && parsedNodes && parsedNodes.length > 0 ? (
         <div className="space-y-1">{parsedNodes}</div>

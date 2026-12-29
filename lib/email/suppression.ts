@@ -1,6 +1,8 @@
 import { escapeLikePattern } from './postgrest-filter';
 import { dispatchWebhookEvent } from './supabase-webhooks';
 import { recordAuditLog } from './audit-log';
+import { noteContactEvent } from '@/lib/outreach/contact';
+import { clientStore } from '@/lib/outreach/store';
 
 export type SuppressionSource = 'one_click_header' | 'body_link' | 'manual' | 'import';
 
@@ -36,7 +38,9 @@ function isMissingColumnError(err: any): boolean {
 export async function findActiveSuppressions(
   supabaseClient: any,
   workspaceId: string,
-  lookupValues: string[]
+  lookupValues: string[],
+  /** strict: throw when the blocklist can't be read. Use it right before sending an email. */
+  opts: { strict?: boolean } = {}
 ): Promise<ActiveSuppressionRow[]> {
   const cleanKeys = Array.from(
     new Set(
@@ -60,7 +64,13 @@ export async function findActiveSuppressions(
       .select('id, value, type, reason, created_at')
       .eq('workspace_id', workspaceId)
       .in('value', cleanKeys);
+    if (legacyRes.error && opts.strict) {
+      throw new Error(`Could not check the blocklist: ${legacyRes.error.message}`);
+    }
     return (legacyRes.data || []) as ActiveSuppressionRow[];
+  }
+  if (res.error && opts.strict) {
+    throw new Error(`Could not check the blocklist: ${res.error.message}`);
   }
 
   return (res.data || []) as ActiveSuppressionRow[];
@@ -69,7 +79,8 @@ export async function findActiveSuppressions(
 export async function isEmailSuppressed(
   supabaseClient: any,
   workspaceId: string,
-  email: string
+  email: string,
+  opts: { strict?: boolean } = {}
 ): Promise<ActiveSuppressionRow | null> {
   const clean = String(email || '').toLowerCase().trim();
   if (!clean) return null;
@@ -77,7 +88,8 @@ export async function isEmailSuppressed(
   const hits = await findActiveSuppressions(
     supabaseClient,
     workspaceId,
-    domain ? [clean, domain] : [clean]
+    domain ? [clean, domain] : [clean],
+    opts
   );
   return hits[0] || null;
 }
@@ -223,8 +235,22 @@ export async function recordWorkspaceUnsubscribe(
         },
         { onConflict: 'workspace_id,value' }
       );
+    } else if (upsertRes.error) {
+      // Don't tell someone they are unsubscribed when nothing was saved.
+      throw new Error(`Could not save the unsubscribe: ${upsertRes.error.message}`);
     }
   }
+
+  // The person, not only this address: their WhatsApp campaigns and other records stop too.
+  await noteContactEvent(clientStore(admin), {
+    workspaceId,
+    channel: 'email',
+    kind: 'opt_out',
+    email: normalizedEmail,
+    leadId: resolvedLeadId,
+    campaignId: resolvedCampaignId,
+    at: nowIso,
+  });
 
   // Suppress all pending/queued/active campaign enrollments for this email in the workspace
   let suppressedCount = 0;

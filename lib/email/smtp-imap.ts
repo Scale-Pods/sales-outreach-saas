@@ -1,6 +1,7 @@
 import { htmlToPlainText } from './html-to-text';
 import nodemailer, { SendMailOptions, Transporter } from 'nodemailer';
 import { createHash } from 'crypto';
+import type { OutgoingAttachment } from './mail-extras';
 import { ImapFlow } from 'imapflow';
 import { InternalAccountRecord, InboxMessageSummary, ThreadDetail } from './types';
 import {
@@ -25,7 +26,9 @@ export function createSafeImapClient(opts: {
   port: number;
   secure?: boolean;
   user: string;
-  pass: string;
+  pass?: string;
+  /** XOAUTH2 access token (Microsoft inboxes); used instead of a password when set. */
+  accessToken?: string;
   label?: string;
   connectionTimeout?: number;
   greetingTimeout?: number;
@@ -36,10 +39,9 @@ export function createSafeImapClient(opts: {
     host: opts.host.trim(),
     port: opts.port,
     secure: opts.secure !== undefined ? opts.secure : imapSec.secure,
-    auth: {
-      user: opts.user.trim(),
-      pass: opts.pass.trim(),
-    },
+    auth: opts.accessToken
+      ? { user: opts.user.trim(), accessToken: opts.accessToken.trim() }
+      : { user: opts.user.trim(), pass: (opts.pass || '').trim() },
     tls: {
       rejectUnauthorized: mailTlsRejectUnauthorized(),
     },
@@ -223,6 +225,8 @@ type SmtpTransportOptions = {
   port: number;
   user: string;
   pass: string;
+  /** XOAUTH2 access token (Microsoft inboxes); used instead of the password when set. */
+  accessToken?: string;
 };
 
 function buildSmtpTransportConfig(opts: SmtpTransportOptions, pooled: boolean) {
@@ -232,7 +236,9 @@ function buildSmtpTransportConfig(opts: SmtpTransportOptions, pooled: boolean) {
     port: opts.port,
     secure: smtpSec.secure,
     requireTLS: smtpSec.requireTLS,
-    auth: { user: opts.user, pass: opts.pass },
+    auth: opts.accessToken
+      ? { type: 'OAuth2' as const, user: opts.user, accessToken: opts.accessToken }
+      : { user: opts.user, pass: opts.pass },
     tls: { rejectUnauthorized: mailTlsRejectUnauthorized() },
     connectionTimeout: 10_000,
     greetingTimeout: 12_000,
@@ -258,7 +264,7 @@ async function sendMailReusingConnection(opts: SmtpTransportOptions, mail: SendM
     }
   }
 
-  const key = smtpPoolKey(opts.host, opts.port, opts.user, opts.pass);
+  const key = smtpPoolKey(opts.host, opts.port, opts.user, opts.accessToken ? `oauth:${opts.accessToken}` : opts.pass);
   let entry = smtpPool.get(key);
   // A paused serverless instance never ran the idle timer; its socket is stale.
   if (entry && Date.now() - entry.lastUsedAt > SMTP_POOL_IDLE_MS) {
@@ -310,7 +316,13 @@ export async function sendEmailViaSmtp({
   listUnsubscribe,
   listUnsubscribePost,
   replyTo,
+  cc,
+  bcc,
+  attachments,
 }: {
+  cc?: string[];
+  bcc?: string[];
+  attachments?: OutgoingAttachment[];
   account: InternalAccountRecord;
   to: string;
   subject: string;
@@ -324,11 +336,13 @@ export async function sendEmailViaSmtp({
 }) {
   const user = account.smtp_user || account.email;
   const pass = (account.smtp_password || account.app_password || '').trim();
+  const accessToken =
+    account.auth_type === 'microsoft_oauth' ? (account.access_token || '').trim() : '';
   const host = account.smtp_host || 'smtp.gmail.com';
   const port = account.smtp_port || 465;
   await assertSafeMailServerHost(host, port);
 
-  if (!pass) {
+  if (!pass && !accessToken) {
     throw new Error('No SMTP password configured for this account.');
   }
 
@@ -347,6 +361,9 @@ export async function sendEmailViaSmtp({
   const mailOptions: SendMailOptions = {
     from: fromHeader,
     to: to.trim(),
+    cc: cc?.length ? cc : undefined,
+    bcc: bcc?.length ? bcc : undefined,
+    attachments: attachments?.length ? attachments : undefined,
     replyTo: replyTo ? replyTo.trim() : undefined,
     subject: subject.trim(),
     html: isHtml ? body : undefined,
@@ -356,7 +373,10 @@ export async function sendEmailViaSmtp({
     headers: Object.keys(headers).length > 0 ? headers : undefined,
   };
 
-  const info = await sendMailReusingConnection({ host, port, user, pass }, mailOptions);
+  const info = await sendMailReusingConnection(
+    { host, port, user, pass, ...(accessToken ? { accessToken } : {}) },
+    mailOptions
+  );
 
   return {
     messageId: info.messageId,

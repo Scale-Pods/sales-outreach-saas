@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Braces, ChevronDown, Plus } from "lucide-react";
+import { Braces, ChevronDown, Plus, Redo2, Undo2 } from "lucide-react";
 import { cx } from "@/components/saas/ui";
 import { AGENT_VARIABLES, LEAD_VARIABLES } from "@/lib/voice/agents/agent";
 
@@ -12,7 +12,7 @@ import { AGENT_VARIABLES, LEAD_VARIABLES } from "@/lib/voice/agents/agent";
  */
 export function VariableTextarea({
     value,
-    onChange,
+    onChange: onChangeValue,
     rows = 3,
     placeholder,
     extra = [],
@@ -27,6 +27,38 @@ export function VariableTextarea({
 }) {
     const ref = useRef<HTMLTextAreaElement>(null);
     const [custom, setCustom] = useState("");
+    // Undo and redo for this text: typing, inserted variables and anything else that changed it. The browser's own undo
+    // does not see a variable that was inserted with a button, so this keeps its own steps (Ctrl+Z / Ctrl+Y work too).
+    const past = useRef<string[]>([]);
+    const future = useRef<string[]>([]);
+    const lastTyped = useRef(0);
+    const [, bump] = useState(0);
+    const onChange = (v: string, typing = false) => {
+        if (v === value) return;
+        const now = Date.now();
+        // a run of typing counts as one step
+        if (!(typing && now - lastTyped.current < 800 && past.current.length)) past.current = [...past.current.slice(-49), value];
+        lastTyped.current = typing ? now : 0;
+        future.current = [];
+        onChangeValue(v);
+        bump((n) => n + 1);
+    };
+    const undo = () => {
+        const prev = past.current.pop();
+        if (prev === undefined) return;
+        future.current.push(value);
+        lastTyped.current = 0;
+        onChangeValue(prev);
+        bump((n) => n + 1);
+    };
+    const redo = () => {
+        const next = future.current.pop();
+        if (next === undefined) return;
+        past.current.push(value);
+        lastTyped.current = 0;
+        onChangeValue(next);
+        bump((n) => n + 1);
+    };
     const insert = (key: string) => {
         const el = ref.current;
         const token = `{{${key}}}`;
@@ -60,11 +92,22 @@ export function VariableTextarea({
     const customVars = extra.filter((v) => !AGENT_VARIABLES.some((a) => a.key === v) && !LEAD_VARIABLES.some((l) => l.key === v));
     return (
         <div className="space-y-2">
-            <textarea ref={ref} className={cx("sp-input", mono && "mono")} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+            <textarea ref={ref} className={cx("sp-input", mono && "mono")} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value, true)}
+                onKeyDown={(e) => {
+                    const k = e.key.toLowerCase();
+                    if ((e.ctrlKey || e.metaKey) && k === "z" && !e.shiftKey) (e.preventDefault(), undo());
+                    else if ((e.ctrlKey || e.metaKey) && (k === "y" || (k === "z" && e.shiftKey))) (e.preventDefault(), redo());
+                }} />
             <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium " style={{ color: "var(--text-3)" }}>
                     <Braces size={12} /> Insert
                 </span>
+                <button type="button" title="Undo (Ctrl+Z)" disabled={!past.current.length} onClick={undo} className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-semibold text-fg-2 hover:text-fg disabled:opacity-40" style={{ border: "1px solid rgb(var(--tint) / 0.1)" }}>
+                    <Undo2 size={12} /> Undo
+                </button>
+                <button type="button" title="Redo (Ctrl+Y)" disabled={!future.current.length} onClick={redo} className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-semibold text-fg-2 hover:text-fg disabled:opacity-40" style={{ border: "1px solid rgb(var(--tint) / 0.1)" }}>
+                    <Redo2 size={12} /> Redo
+                </button>
                 {AGENT_VARIABLES.map((v) => chip(v.key, v.label, "violet"))}
                 {LEAD_VARIABLES.map((v) => chip(v.key, v.label, "teal"))}
                 {customVars.map((v) => chip(v, v, "amber"))}

@@ -12,6 +12,9 @@ import {
   flattenHtmlForPlainText,
   hasUnsubscribeLink,
 } from './unsubscribe';
+import { rewriteStoredImageUrls } from './email-image-url';
+import { GREY, balanceParagraphs, parseStyle } from './text-style';
+import { getPublicLinkBase } from './app-url';
 
 export {
   hasUnsubscribeLink,
@@ -278,6 +281,26 @@ export function sanitizeRenderedHtmlUrls(html: string): string {
 }
 
 /**
+ * Lead values come from imports, paid searches and the API, so inside the body they are written as
+ * text: a company name holding a tag can't add a link, a picture or anything else to the email.
+ */
+export function leadAsText<T>(value: T, depth = 0): T {
+  if (typeof value === 'string') {
+    return value.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') as T;
+  }
+  if (!value || typeof value !== 'object' || depth > 2) return value;
+  if (Array.isArray(value)) return value.map((v) => leadAsText(v, depth + 1)) as T;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, leadAsText(v, depth + 1)])) as T;
+}
+
+/** Pictures saved with the storage address go out with the app's own address instead. */
+function withAppImageAddress(html: string): string {
+  const storage = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const base = getPublicLinkBase();
+  return base.reachable ? rewriteStoredImageUrls(html, storage, base.origin) : html;
+}
+
+/**
  * Render/send-time pipeline shared by live dispatch and test-send:
  * 1) Preserves author's {{unsubscribe_url}} placeholders via a per-send unforgeable slot
  * 2) Pre-normalizes variable-resolved attribute URLs (e.g. `website = "example.com"` -> `https://example.com`)
@@ -291,6 +314,8 @@ export function renderSafeEmailTemplate(params: {
   lead: Record<string, any>;
   sender?: Record<string, any>;
   unsubscribeUrl: string;
+  /** Picks the spintax options. A seeded source gives the same words every time (test preview and send). */
+  random?: () => number;
 }): { subject: string; body: string } {
   const unsubSlot = `__SP_UNSUB_SLOT_${crypto.randomBytes(6).toString('hex')}__`;
   const authorUnsubPattern =
@@ -309,18 +334,19 @@ export function renderSafeEmailTemplate(params: {
       if (attrVal.includes(unsubSlot) || !attrVal.includes('{{')) {
         return `${attrName}=${quote}${attrVal}${quote}`;
       }
-      const resolvedAttr = renderEmailTemplate(attrVal, params.lead, params.sender);
+      const resolvedAttr = renderEmailTemplate(attrVal, params.lead, params.sender, params.random);
       const normalized = normalizeVariableResolvedUrl(resolvedAttr);
       return `${attrName}=${quote}${escapeBasicHtmlEntities(normalized)}${quote}`;
     }
   );
 
-  const subject = renderEmailTemplate(subjectWithEmptyUnsub, params.lead, params.sender);
-  let body = renderEmailTemplate(bodyAttrNormalized, params.lead, params.sender);
+  const subject = renderEmailTemplate(subjectWithEmptyUnsub, params.lead, params.sender, params.random);
+  let body = renderEmailTemplate(bodyAttrNormalized, leadAsText(params.lead), params.sender, params.random);
 
   // Also restore unsub slot AFTER lead vars & Spintax are resolved (lead {{unsubscribe_url}} strings are already gone)
   body = body.split(unsubSlot).join(params.unsubscribeUrl);
   body = sanitizeRenderedHtmlUrls(body);
+  body = withAppImageAddress(body);
 
   return { subject, body };
 }
@@ -330,8 +356,8 @@ export function renderSafeEmailTemplate(params: {
  */
 export type MarkdownMediaToken =
   | { kind: 'text'; text: string }
-  | { kind: 'link'; label: string; url: string }
-  | { kind: 'image'; alt: string; url: string };
+  | { kind: 'link'; label: string; url: string; raw?: string }
+  | { kind: 'image'; alt: string; url: string; raw?: string };
 
 function tryParseLinkOrImageAt(
   input: string,
@@ -413,7 +439,7 @@ export function tokenizeMarkdownLinksAndImages(input: string): MarkdownMediaToke
         if (i > textStart) {
           tokens.push({ kind: 'text', text: input.slice(textStart, i) });
         }
-        tokens.push(parsed.token);
+        tokens.push({ ...parsed.token, raw: input.slice(i, parsed.nextIdx) } as MarkdownMediaToken);
         i = parsed.nextIdx;
         textStart = i;
         continue;
@@ -431,14 +457,16 @@ export function tokenizeMarkdownLinksAndImages(input: string): MarkdownMediaToke
 export function formatUnsubscribeLinkSnippet(
   rawText: string | null | undefined,
   mode: 'visual' | 'html',
-  defaultText = 'Click here to unsubscribe'
+  defaultText = 'Click here to unsubscribe',
+  small = false
 ): string {
   const trimmed = String(rawText || '').trim().slice(0, 80);
   const label = trimmed || defaultText;
-  if (mode === 'html') {
-    return `<a href="{{unsubscribe_url}}">${escapeBasicHtmlEntities(label)}</a>`;
-  }
-  return `[${escapeMarkdownLinkLabel(label)}]({{unsubscribe_url}})`;
+  const link =
+    mode === 'html'
+      ? `<a href="{{unsubscribe_url}}">${escapeBasicHtmlEntities(label)}</a>`
+      : `[${escapeMarkdownLinkLabel(label)}]({{unsubscribe_url}})`;
+  return small ? `<span style="font-size:11px;color:${GREY}">${link}</span>` : link;
 }
 
 export function formatLinkSnippet(
@@ -660,7 +688,7 @@ export function editableTextToHtml(text: string | null | undefined): string {
     .map((block) => block.trim())
     .filter((block) => block.length > 0);
 
-  return paragraphs
+  return balanceParagraphs(paragraphs)
     .map((block) => {
       const renderedLines = block.split('\n').map(convertMarkdownAndTextLineToHtml).join('<br />');
       return `<p>${renderedLines}</p>`;
@@ -668,24 +696,108 @@ export function editableTextToHtml(text: string | null | undefined): string {
     .join('\n');
 }
 
+export interface PreviewStyle {
+  fontSize?: string;
+  color?: string;
+  fontWeight?: number;
+  fontStyle?: 'italic';
+  textDecoration?: 'underline';
+}
+
 export interface PreviewInlineSegment {
   kind: 'text' | 'unsub_link' | 'link' | 'image';
   text: string;
   url?: string;
+  style?: PreviewStyle;
 }
 
-function resolveSpintaxFirstOption(text: string): string {
-  let out = String(text || '');
-  for (let pass = 0; pass < 15; pass++) {
-    let changed = false;
-    out = out.replace(/\{([^{}|]+\|[^{}]+)\}/g, (_full, inner: string) => {
-      changed = true;
-      const firstOption = inner.split('|')[0];
-      return firstOption !== undefined ? firstOption.trim() : '';
-    });
-    if (!changed) break;
+/**
+ * The preview shows text, never markup, so size and emphasis are carried through the tag stripping
+ * as hidden marks and put back on the pieces of text afterwards.
+ */
+function markStyles(html: string): string {
+  return html.replace(/<(\/?)(span|strong|b|em|i|u)\b([^>]*)>/gi, (_full, closing: string, name: string, attrs: string) => {
+    if (closing) return '\u0001-\u0001';
+    const tag = name.toLowerCase();
+    let code = tag === 'strong' || tag === 'b' ? 'b' : tag === 'em' || tag === 'i' ? 'i' : tag === 'u' ? 'u' : '';
+    if (tag === 'span') {
+      const css = parseStyle(attrs.match(/\sstyle\s*=\s*"([^"]*)"/i)?.[1] || '');
+      const px = Number(css['font-size']?.match(/^(\d{1,2})px$/)?.[1] || 0);
+      // shown relative to the preview's own text, as it will look next to the rest of the email
+      code = [px ? `s:${(px / 14).toFixed(2)}em` : '', css.color?.toLowerCase() === GREY ? `c:${GREY}` : ''].filter(Boolean).join(';');
+    }
+    return `\u0001+${code}\u0001`;
+  });
+}
+
+function styleOf(stack: string[]): PreviewStyle | undefined {
+  const style: PreviewStyle = {};
+  for (const code of stack.flatMap((c) => c.split(';'))) {
+    if (code === 'b') style.fontWeight = 700;
+    else if (code === 'i') style.fontStyle = 'italic';
+    else if (code === 'u') style.textDecoration = 'underline';
+    else if (code.startsWith('s:')) style.fontSize = code.slice(2);
+    else if (code.startsWith('c:')) style.color = code.slice(2);
   }
-  return out;
+  return Object.keys(style).length ? style : undefined;
+}
+
+function applyStyleMarks(lines: PreviewInlineSegment[][]): PreviewInlineSegment[][] {
+  const stack: string[] = [];
+  const out = lines.map((segments) => {
+    const next: PreviewInlineSegment[] = [];
+    const add = (segment: PreviewInlineSegment, style: PreviewStyle | undefined) => next.push(style ? { ...segment, style } : segment);
+    for (const segment of segments) {
+      // odd pieces are the marks
+      const pieces = segment.text.split(/\u0001([+-][^\u0001]*)\u0001/);
+      let label = '';
+      let labelStyle: PreviewStyle | undefined;
+      pieces.forEach((piece, i) => {
+        if (i % 2) {
+          if (piece[0] === '+') stack.push(piece.slice(1));
+          else stack.pop();
+        } else if (piece) {
+          if (segment.kind === 'text') add({ ...segment, text: piece }, styleOf(stack));
+          else {
+            label += piece;
+            labelStyle ??= styleOf(stack);
+          }
+        }
+      });
+      if (segment.kind !== 'text') add({ ...segment, text: label }, labelStyle);
+    }
+    return next;
+  });
+  return out.filter((segments) => segments.length > 0);
+}
+
+/**
+ * The first option of {{RANDOM | a | b}} and {a|b}. Variables are set aside first, so double braces
+ * (and the | before a fallback) are never read as single-brace spintax.
+ */
+function resolveSpintaxFirstOption(text: string): string {
+  const held: string[] = [];
+  let out = String(text || '').replace(/\{\{(?!\s*RANDOM\s*\|)[^{}]*\}\}/gi, (variable) => `\u0000${held.push(variable) - 1}\u0000`);
+  const first = (_full: string, inner: string) => inner.split('|')[0].trim();
+  for (let pass = 0; pass < 15; pass++) {
+    const next = out
+      .replace(/\{\{\s*RANDOM\s*\|([^{}]+?)\}\}/gi, first)
+      .replace(/\{([^{}|]+\|[^{}]+)\}/g, first);
+    if (next === out) break;
+    out = next;
+  }
+  return out.replace(/\u0000(\d+)\u0000/g, (_full, i: string) => held[Number(i)]);
+}
+
+/** What the chosen inbox signs an email with, worked out the same way as at send time. */
+export function previewSenderVars(sender: Parameters<typeof renderEmailTemplate>[2]): Record<string, string> {
+  if (!sender) return {};
+  const value = (key: string) => renderEmailTemplate(`{{${key}}}`, {}, sender);
+  return {
+    sender_name: value('sender_name'),
+    sender_first_name: value('sender_first_name'),
+    signature: htmlToEditableText(value('signature')).replace(/<[^>]+>/g, ''),
+  };
 }
 
 function substituteVars(text: string, vars: Record<string, string>): string {
@@ -702,7 +814,8 @@ function substituteVars(text: string, vars: Record<string, string>): string {
     const cleanKey = rawKey.replace(/^(?:custom_variables|custom_fields)\./i, '').trim();
     const resolved = vars[rawKey] ?? vars[cleanKey];
     if (resolved !== undefined && resolved !== '') return resolved;
-    return fallback || full;
+    // an empty value given on purpose (an inbox with no name) stays empty, as it would when sent
+    return fallback || (resolved === '' ? '' : full);
   });
 }
 
@@ -737,7 +850,7 @@ export function renderPreviewLines(
   rawBody: string | null | undefined,
   overrides: Record<string, string> = {}
 ): PreviewInlineSegment[][] {
-  const editable = extractVisualTokensForPreview(rawBody || '');
+  const editable = extractVisualTokensForPreview(markStyles(rawBody || ''));
   if (!editable) return [];
 
   const vars: Record<string, string> = { ...SAMPLE_PREVIEW_VARS, ...overrides };
@@ -748,7 +861,7 @@ export function renderPreviewLines(
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
 
-  return paragraphs.map((para) => {
+  const lines = paragraphs.map((para) => {
     const segments: PreviewInlineSegment[] = [];
     const mediaTokens = tokenizeMarkdownLinksAndImages(para);
 
@@ -817,6 +930,7 @@ export function renderPreviewLines(
 
     return segments;
   });
+  return applyStyleMarks(lines);
 }
 
 export function renderPreviewParagraphs(

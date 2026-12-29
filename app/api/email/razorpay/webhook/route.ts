@@ -9,6 +9,7 @@ import {
 import { SubscriptionStatus, hasUnexpiredPaidPeriod, syncWorkspaceQuotasRow } from '@/lib/email/billing/quotas';
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from '@/lib/email/billing/invoices';
 import { finalizeReplacedSubscription } from '@/lib/email/billing/sync';
+import { grantPaidCycle } from '@/lib/email/billing/plan-credits';
 import { recordAuditLog } from '@/lib/email/audit-log';
 import { recordBillingWebhookEvent, recordOpsErrorEvent } from '@/lib/email/ops-telemetry';
 
@@ -27,24 +28,26 @@ function verifyWebhookSignature(rawBody: string, signature: string | null, secre
 }
 
 export async function POST(request: NextRequest) {
+  // If applying an event fails after it was marked as seen, forget that, so Razorpay's retry is applied.
+  const seen: { eventId?: string } = {};
   try {
-    return await handleWebhook(request);
-  } catch (err) {
-    // Anything unexpected: keep a record so the failure is visible in the admin
-    // billing log, and answer 500 so Razorpay retries the event.
-    console.error('[razorpay/webhook] Unhandled error:', err);
+    return await handleEvent(request, seen);
+  } catch (e: any) {
+    console.error('[razorpay/webhook] apply failed:', e?.message || e);
+    if (seen.eventId) await createAdminClient().from('razorpay_webhook_events').delete().eq('event_id', seen.eventId);
+    // Keep a record so the failure shows in the admin ops log.
     await recordOpsErrorEvent({
       source: 'api',
       route: '/api/email/razorpay/webhook',
       statusCode: 500,
       errorCode: 'razorpay_webhook_unhandled',
-      message: (err as any)?.message || String(err),
+      message: e?.message || String(e),
     });
     return NextResponse.json({ ok: false, error: 'Webhook processing error' }, { status: 500 });
   }
 }
 
-async function handleWebhook(request: NextRequest) {
+async function handleEvent(request: NextRequest, seen: { eventId?: string }) {
   const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
   if (!webhookSecret) {
     // Leave a trace: with no secret every delivery fails, and Razorpay disables
@@ -201,6 +204,24 @@ async function handleWebhook(request: NextRequest) {
     return NextResponse.json({ ok: true, ignored: true });
   }
 
+  // A charge adds that billing period's credits. This runs before the order and duplicate checks because it
+  // is safe to repeat (once per subscription and period), and a charge arriving late must still count.
+  if (eventType === 'subscription.charged' && subEntity?.current_start) {
+    const mapped = getPlanSlugByRazorpayPlanId(subEntity.plan_id);
+    const paidPlan =
+      mapped !== 'free' ? mapped : isPaidPlanSlug(subEntity.notes?.plan_slug) ? subEntity.notes.plan_slug : subRow.plan_slug;
+    await grantPaidCycle(
+      {
+        workspaceId: subRow.workspace_id,
+        planSlug: paidPlan,
+        subscriptionId,
+        periodStart: new Date(Number(subEntity.current_start) * 1000),
+        periodEnd: subEntity.current_end ? new Date(Number(subEntity.current_end) * 1000) : null,
+      },
+      admin
+    );
+  }
+
   // Out-of-order webhook guard: ignore stale events older than last applied event
   const lastEventAt = Number(subRow.last_webhook_event_at || 0);
   if (eventCreatedAt > 0 && lastEventAt > 0 && eventCreatedAt < lastEventAt) {
@@ -256,6 +277,7 @@ async function handleWebhook(request: NextRequest) {
       });
       return NextResponse.json({ ok: true, duplicate: true });
     }
+    seen.eventId = eventId;
   }
 
   const nowIso = new Date().toISOString();
@@ -301,6 +323,13 @@ async function handleWebhook(request: NextRequest) {
     if (subEntity?.ended_at) {
       nextCancelAtCycleEnd = true;
     }
+    // The plan Razorpay is charging for: a downgrade scheduled for this period has now taken effect.
+    const chargedPlan = getPlanSlugByRazorpayPlanId(subEntity?.plan_id);
+    if (chargedPlan !== 'free' && !isUpgradeReplacement) {
+      nextPlanSlug = chargedPlan;
+      nextPlanId = String(subEntity.plan_id);
+      if (nextScheduledSlug === chargedPlan) nextScheduledSlug = null;
+    }
     effectiveQuotaSlug = nextPlanSlug;
   } else if (eventType === 'subscription.pending' || eventType === 'payment.failed') {
     nextStatus = 'pending';
@@ -328,7 +357,7 @@ async function handleWebhook(request: NextRequest) {
         current_period_end: periodEnd,
       });
       nextCancelAtCycleEnd = keepPaid;
-      nextScheduledSlug = keepPaid ? 'free' : null;
+      nextScheduledSlug = keepPaid ? (subRow.cancel_at_cycle_end && nextScheduledSlug) || 'free' : null;
       effectiveQuotaSlug = keepPaid ? nextPlanSlug : 'free';
     } else {
       if (eventType === 'subscription.halted') {
@@ -340,6 +369,7 @@ async function handleWebhook(request: NextRequest) {
     if (subEntity?.plan_id) {
       nextPlanId = String(subEntity.plan_id);
       nextPlanSlug = getPlanSlugByRazorpayPlanId(nextPlanId);
+      if (nextScheduledSlug === nextPlanSlug) nextScheduledSlug = null;
       effectiveQuotaSlug =
         nextStatus === 'active' || nextStatus === 'authenticated' || nextStatus === 'pending'
           ? nextPlanSlug
@@ -349,7 +379,7 @@ async function handleWebhook(request: NextRequest) {
 
   const safePaymentMeta = extractSafePaymentMetadata(payEntity);
 
-  await admin
+  const { error: applyErr } = await admin
     .from('workspace_subscriptions')
     .update({
       plan_slug: nextPlanSlug,
@@ -374,6 +404,7 @@ async function handleWebhook(request: NextRequest) {
       updated_at: nowIso,
     })
     .eq('workspace_id', subRow.workspace_id);
+  if (applyErr) throw new Error(applyErr.message);
 
   await syncWorkspaceQuotasRow(subRow.workspace_id, effectiveQuotaSlug);
 

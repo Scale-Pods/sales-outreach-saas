@@ -1,3 +1,4 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
@@ -47,7 +48,7 @@ export async function GET(
         if (!Array.isArray(m.attachments) || m.attachments.length === 0) return m;
         const hydrated = await Promise.all(
           m.attachments.map(async (att: any) => {
-            if (att.kind === 'image' && att.storage_path) {
+            if (att.kind === 'image' && inWorkspaceFolder(workspace.id, att.storage_path)) {
               const { data: sData } = await admin.storage
                 .from('ai-agent-uploads')
                 .createSignedUrl(att.storage_path, 900);

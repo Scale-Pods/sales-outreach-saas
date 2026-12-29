@@ -2,6 +2,7 @@ export { Checkbox } from './Checkbox';
 export type { CheckboxProps } from './Checkbox';
 export { Select } from './Select';
 export type { SelectProps, SelectOption } from './Select';
+export { FieldSelect } from './FieldSelect';
 export { Slider } from './Slider';
 export type { SliderProps } from './Slider';
 export { TimePicker } from './TimePicker';

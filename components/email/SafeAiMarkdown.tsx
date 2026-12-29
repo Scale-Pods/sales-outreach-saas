@@ -32,6 +32,8 @@ const ROUTE_LABELS: Record<string, string> = {
   '/dashboard/email?tab=reports': 'Open Reports',
   '/dashboard/email?tab=agents': 'Open AI Agents',
   '/dashboard/email?tab=ai-settings': 'Open AI Copilot Settings',
+  '/dashboard/copilot': 'Open AI Copilot Settings',
+  '/dashboard/outreach': 'Open Outreach',
   '/dashboard/email?tab=settings': 'Open Email Settings',
   '/dashboard/leads': 'Open Leads',
   '/dashboard/leads/discover': 'Open Lead Discovery',
@@ -39,8 +41,13 @@ const ROUTE_LABELS: Record<string, string> = {
   '/dashboard/voice/campaigns': 'Open Voice Campaigns',
   '/dashboard/voice/setup': 'Open Voice Studio',
   '/dashboard/whatsapp': 'Open WhatsApp',
+  '/dashboard/whatsapp/analytics': 'Open WhatsApp Analytics',
+  '/dashboard/whatsapp/campaigns': 'Open WhatsApp Campaigns',
+  '/dashboard/whatsapp/messages': 'Open WhatsApp Conversations',
+  '/dashboard/whatsapp/settings': 'Open WhatsApp Settings',
   '/dashboard/credentials': 'Open Credentials',
   '/dashboard/billing': 'Open Billing',
+  '/dashboard/crm': 'Open Sales CRM',
   '/dashboard/settings': 'Open Settings',
 };
 
@@ -455,11 +462,11 @@ function renderCallout(
       icon: <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />,
     },
     warning: {
-      wrap: 'bg-warning/10 border-warning/25 border-l-2 border-l-warning text-fg',
+      wrap: 'bg-warning/10 border-transparent border-l-2 border-l-warning text-fg',
       icon: <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />,
     },
     danger: {
-      wrap: 'bg-danger/10 border-danger/25 border-l-2 border-l-danger text-fg',
+      wrap: 'bg-danger/10 border-transparent border-l-2 border-l-danger text-fg',
       icon: <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />,
     },
     tip: {
@@ -467,7 +474,7 @@ function renderCallout(
       icon: <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />,
     },
     success: {
-      wrap: 'bg-success/10 border-success/25 border-l-2 border-l-success text-fg',
+      wrap: 'bg-success/10 border-transparent border-l-2 border-l-success text-fg',
       icon: <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />,
     },
   }[kind];

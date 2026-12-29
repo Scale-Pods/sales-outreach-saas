@@ -4,7 +4,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import {
   buildEmailImagePath,
   EMAIL_IMAGE_MAX_BYTES,
@@ -12,6 +12,8 @@ import {
   EMAIL_IMAGES_BUCKET,
   sniffEmailImageKind,
 } from '@/lib/email/email-image-upload';
+import { emailImageProxyUrl } from '@/lib/email/email-image-url';
+import { getPublicLinkBase } from '@/lib/email/app-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +30,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'email_image_upload',
       limit: 20,
       windowMs: 60_000,
@@ -82,14 +84,19 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const { data: pub } = admin.storage.from(EMAIL_IMAGES_BUCKET).getPublicUrl(objectPath);
-    if (!pub?.publicUrl) {
+    // The picture's address is on the app's own domain, so the storage address is never shown to
+    // users or recipients. A developer machine has no public address, so it uses storage directly.
+    const publicBase = getPublicLinkBase();
+    const url = publicBase.reachable
+      ? emailImageProxyUrl(publicBase.origin, objectPath)
+      : admin.storage.from(EMAIL_IMAGES_BUCKET).getPublicUrl(objectPath).data?.publicUrl;
+    if (!url) {
       return NextResponse.json({ success: false, error: 'Could not get the image link.' }, { status: 500 });
     }
 
     return NextResponse.json({
       success: true,
-      url: pub.publicUrl,
+      url,
       bytes: bytes.length,
       type: EMAIL_IMAGE_MIME[kind],
     });

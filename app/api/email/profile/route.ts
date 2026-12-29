@@ -85,7 +85,7 @@ export async function PATCH(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const admin = createAdminClient();
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: { names: { full_name: 'Your name', workspace_name: 'Workspace name' }, limits: { full_name: 120, workspace_name: 120, physical_address: 400 } }, allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
 

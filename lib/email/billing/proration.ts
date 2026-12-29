@@ -57,12 +57,8 @@ export async function calculatePlanChangePreview(
     : 'free';
   const currentPlan = BILLING_PLANS[currentPlanSlug] || BILLING_PLANS.free;
 
-  const periodStartIso = subRow?.current_period_start || monthStartIso;
   const periodEndIso = subRow?.current_period_end || null;
-  const usageWindowStartIso =
-    new Date(periodStartIso).getTime() > new Date(monthStartIso).getTime()
-      ? periodStartIso
-      : monthStartIso;
+  const usageWindowStartIso = subRow?.current_period_start || monthStartIso;
 
   const [quotaRes, creditRes, profileRes] = await Promise.all([
     admin

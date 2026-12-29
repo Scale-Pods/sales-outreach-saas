@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PlanId } from "@/lib/saas/plans";
+import { cachedFetchJson } from "@/lib/email/client-cache";
 import { PLAN_LIMITS, SLUG_OF_TIER, TIER_OF_SLUG, type Tier } from "./plan-limits";
 
 /**
@@ -24,8 +25,9 @@ export function useWorkspacePlan(): WorkspacePlan {
     const [plan, setPlan] = useState<WorkspacePlan>({ loaded: false, slug: "free", planId: null, name: "Free", status: "free", paid: false });
     useEffect(() => {
         let alive = true;
-        const get = (url: string) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        const load = () => {
+        // the same two reads are shared by the sidebar, the billing page and the email pages
+        const load = (force = false) => {
+            const get = (url: string) => cachedFetchJson(url, { force }).catch(() => null);
             // the plan the server enforces, plus the subscription status for "Payment due"
             Promise.all([get("/api/voice/plan"), get("/api/email/billing/entitlements")]).then(([v, b]) => {
                 if (!alive) return;
@@ -41,10 +43,11 @@ export function useWorkspacePlan(): WorkspacePlan {
             });
         };
         load();
-        window.addEventListener("scalepods:plan-updated", load);
+        const onUpdated = () => load(true);
+        window.addEventListener("scalepods:plan-updated", onUpdated);
         return () => {
             alive = false;
-            window.removeEventListener("scalepods:plan-updated", load);
+            window.removeEventListener("scalepods:plan-updated", onUpdated);
         };
     }, []);
     return plan;

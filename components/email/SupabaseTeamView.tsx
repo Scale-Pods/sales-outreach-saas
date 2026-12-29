@@ -132,8 +132,8 @@ export function SupabaseTeamView({
         <div
           className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
             notice.type === 'success'
-              ? 'bg-success/10 border-success/30 text-success'
-              : 'bg-danger/10 border-danger/30 text-danger'
+              ? 'bg-success/10 border-transparent text-success'
+              : 'bg-danger/10 border-transparent text-danger'
           }`}
         >
           {notice.type === 'success' ? (

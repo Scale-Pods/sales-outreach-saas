@@ -1127,8 +1127,8 @@ async function main() {
 
       // Open CRM tab in Playwright, sync qualified leads, verify Bob appears, and move stage
       await page.goto(`${BASE_URL}/dashboard/email?tab=crm`, { waitUntil: 'networkidle' });
-      await page.waitForSelector('button:has-text("Sync Qualified Leads")', { timeout: 15_000 });
-      await page.locator('button:has-text("Sync Qualified Leads")').click();
+      await page.waitForSelector('button:has-text("Bring in interested leads")', { timeout: 15_000 });
+      await page.locator('button:has-text("Bring in interested leads")').click();
       await page.waitForSelector('text=Beta Corp', { timeout: 15_000 });
 
       // Switch to List view for deterministic select-based stage change in UI

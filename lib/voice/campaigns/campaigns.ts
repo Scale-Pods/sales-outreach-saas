@@ -1,3 +1,5 @@
+import { linesCeiling } from "@/lib/platform/plan-limits";
+import { getStack } from "@/lib/voice/profile";
 import { HttpError } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { planFor } from "@/lib/platform/plan";
@@ -17,7 +19,7 @@ export type ScheduleInput = {
 
 export async function planLimits(workspaceId: string) {
     const { tier, limits: l } = await planFor(workspaceId);
-    return { plan: tier, limits: { max_calls_per_lead: l.callsPerLead, max_cadence_days: l.followUpDays, max_concurrent_calls: l.linesAtOnce } };
+    return { plan: tier, limits: { max_calls_per_lead: l.callsPerLead, max_cadence_days: l.followUpDays, max_concurrent_calls: linesCeiling(l, await getStack(workspaceId)) } };
 }
 
 export function validTimezone(tz: string) {
@@ -47,11 +49,8 @@ export function parseSchedule(s: Partial<ScheduleInput> | undefined, limits: { m
         const gap = i === 0 ? Math.max(0, Math.round(Number(c.gapDays) || 0)) : Math.round(Number(c.gapDays));
         if (!Number.isFinite(gap) || gap < 0 || gap > 60) throw new HttpError(400, `Call ${i + 1}: the gap must be 0–60 days`);
         offset += gap;
-        const time = c.time ? String(c.time) : null;
-        if (time && !TIME.test(time)) throw new HttpError(400, `Call ${i + 1}: time must be HH:MM`);
-        if (time && (time < String(s.windowStart) || time >= String(s.windowEnd))) {
-            throw new HttpError(400, `Call ${i + 1}: ${time} is outside the calling hours ${s.windowStart}–${s.windowEnd}`);
-        }
+        // calls happen at any time inside the calling hours: a fixed time per call is no longer used
+        const time: string | null = null;
         // call_1 on day 0 with no fixed time = "Right away": due the moment the lead is added
         return { call_no: i + 1, day_offset: offset, send_time: time, enabled: true, immediate: i === 0 && offset === 0 && !time };
     });
@@ -104,7 +103,7 @@ export function toScheduleView(c: any, steps: any[]) {
             .map((st, i) => {
                 const gap = i === 0 ? st.day_offset : st.day_offset - prev;
                 prev = st.day_offset;
-                return { gapDays: gap, time: st.send_time };
+                return { gapDays: gap, time: null as string | null };
             }),
     };
 }

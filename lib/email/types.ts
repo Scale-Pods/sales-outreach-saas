@@ -1,5 +1,5 @@
-export type AuthType = 'oauth' | 'app_password' | 'custom_imap_smtp';
-export type SupabaseEmailProvider = 'google_oauth' | 'google_app_password' | 'custom_imap_smtp';
+export type AuthType = 'oauth' | 'app_password' | 'custom_imap_smtp' | 'microsoft_oauth';
+export type SupabaseEmailProvider = 'google_oauth' | 'google_app_password' | 'custom_imap_smtp' | 'microsoft_oauth';
 
 export interface SupabaseEmailAccount {
   id: string;

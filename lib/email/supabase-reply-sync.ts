@@ -19,6 +19,7 @@ import {
   isInvalidGrantError,
   markAccountNeedsReconnect,
 } from './google-auth';
+import { ensureFreshMicrosoftToken } from './microsoft';
 import { dispatchWebhookEvent, dispatchWebhookNonBlocking } from './supabase-webhooks';
 import {
   classifyTransportError,
@@ -56,7 +57,11 @@ import {
   isMachineGeneratedInbound,
   isPlatformSystemMailer,
 } from './reply-suppression';
+import { noteContactEvent } from '@/lib/outreach/contact';
+import { dealFromReply } from '@/lib/crm/auto-deal';
+import { clientStore } from '@/lib/outreach/store';
 import { classifyUniboxMessage } from './decision-engine';
+import { agentTriageFrom } from './triage-map';
 import { detectSystemMail } from './system-mail';
 import { assertSafeMailServerHost } from './ssrf';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
@@ -400,6 +405,37 @@ async function findContactedCampaignLeadByEmail(
     .limit(25);
 
   return pickContactedCandidate(candidates || [], opts);
+}
+
+/** A new Gmail message that could not be read right now. The sync must not move past it. */
+export class GmailFetchFailedError extends Error {
+  constructor(messageId: string, cause: any) {
+    super(`Gmail message ${messageId} could not be read: ${cause?.message || cause}`);
+    this.name = 'GmailFetchFailedError';
+    (this as any).status = cause?.status || cause?.response?.status || cause?.code;
+    (this as any).response = cause?.response;
+  }
+}
+
+/**
+ * Reads one Gmail message, trying again on a passing error. Returns null when it no longer
+ * exists. Any other failure throws GmailFetchFailedError: before, the error was only logged and
+ * the sync position moved on, so a reply that Gmail failed to hand over once was lost for good.
+ */
+export async function fetchGmailMessage(gmail: any, id: string, attempts = 3, waitMs = 400): Promise<any | null> {
+  let lastErr: any = null;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await gmail.users.messages.get({ userId: 'me', id, format: 'full' });
+    } catch (err: any) {
+      const status = Number(err?.status || err?.response?.status || err?.code || 0);
+      if (status === 404 || status === 410) return null;
+      lastErr = err;
+      if (status === 401 || status === 403 || status === 400) break;
+      if (i < attempts) await new Promise((r) => setTimeout(r, waitMs * i));
+    }
+  }
+  throw new GmailFetchFailedError(id, lastErr);
 }
 
 export const GMAIL_HISTORY_MAX_PAGES = 5;
@@ -882,6 +918,26 @@ export async function processIncomingSupabaseMessage(params: {
           .maybeSingle()
       : { data: null };
 
+    // Someone on the lead list writing outside an email campaign has still answered: their
+    // WhatsApp follow-ups stop.
+    if (
+      leadBaseRow &&
+      !isBounce &&
+      !isSystemMail &&
+      !detectRfcAutoReply({ fromEmail, subject, body: bodyText || snippet || '', headers }) &&
+      !detectOooText({ subject, body: bodyText || snippet || '' })
+    ) {
+      await noteContactEvent(clientStore(admin), {
+        workspaceId: account.workspace_id,
+        channel: 'email',
+        kind: 'reply',
+        email: leadBaseRow.email || fromEmail,
+        leadId: leadBaseRow.id,
+        at: nowIso,
+        key: messageId,
+      });
+    }
+
     const leadBaseAgent = leadBaseRow
       ? await findMatchingReplyAgent(account.workspace_id, null)
       : null;
@@ -1128,8 +1184,9 @@ export async function processIncomingSupabaseMessage(params: {
     isOooText ||
     (preSyncTriage?.is_auto_reply_prob ?? 0) >= 0.75;
 
+  // A person writing back after their own auto-reply is the lead's first real reply.
   const isAlreadyReplied =
-    matchedLead.status === 'replied' || matchedLead.status === 'auto_replied';
+    matchedLead.status === 'replied' || (matchedLead.status === 'auto_replied' && isAutoReplyDetected);
 
   // Duplicate provider message-id that was already triaged & processed: skip without re-running AI/alerts.
   if (existingTriagedAt && isAlreadyReplied) {
@@ -1156,20 +1213,32 @@ export async function processIncomingSupabaseMessage(params: {
       }
       // When stop_on_auto_reply === false, preserve pending status & next_send_at so sequence continues cleanly
     } else {
+      // An opt-out stays an opt-out: only the reply time is added.
+      // "Stop on reply" off: the lead keeps its place in the sequence. The dispatcher only sends
+      // to 'pending' leads, so marking it 'replied' here would stop the follow-ups anyway.
+      const keepStatus =
+        matchedLead.status === 'unsubscribed' ||
+        (!shouldStop && ['pending', 'queued'].includes(matchedLead.status));
       await admin
         .from('campaign_leads')
-        .update({
-          status: 'replied',
-          replied_at: nowIso,
-          dispatch_lock_until: null,
-          next_send_at: shouldStop ? null : matchedLead.next_send_at,
-          updated_at: nowIso,
-        })
+        .update(
+          keepStatus
+            ? { replied_at: matchedLead.replied_at || nowIso, updated_at: nowIso }
+            : {
+                status: 'replied',
+                replied_at: nowIso,
+                dispatch_lock_until: null,
+                next_send_at: null,
+                updated_at: nowIso,
+              }
+        )
         .eq('id', matchedLead.id);
     }
 
-    // Fire email.replied webhook non-blocking
-    dispatchWebhookNonBlocking(account.workspace_id, 'email.replied', {
+    // Fire email.replied webhook non-blocking (once per lead: a lead that keeps its sequence
+    // running after a reply already has replied_at from the first one)
+    const alreadyReported = Boolean(matchedLead.replied_at) && matchedLead.status !== 'auto_replied';
+    if (!alreadyReported) dispatchWebhookNonBlocking(account.workspace_id, 'email.replied', {
       campaign_lead_id: matchedLead.id,
       campaign_id: matchedLead.campaign_id,
       lead_email: matchedLead.leads?.email || fromEmail,
@@ -1179,6 +1248,21 @@ export async function processIncomingSupabaseMessage(params: {
       message_id: messageId,
       thread_key: threadKey,
       timestamp: Date.now(),
+    });
+  }
+
+  // Recorded for every channel: their other email and WhatsApp campaigns stop too.
+  if (!isAutoReplyDetected) {
+    await noteContactEvent(clientStore(admin), {
+      workspaceId: account.workspace_id,
+      channel: 'email',
+      kind: 'reply',
+      email: matchedLead.leads?.email || fromEmail,
+      leadId: matchedLead.lead_id,
+      campaignId: matchedLead.campaign_id,
+      campaignLeadId: matchedLead.id,
+      at: nowIso,
+      key: messageId,
     });
   }
 
@@ -1221,6 +1305,26 @@ export async function processIncomingSupabaseMessage(params: {
       };
     }
 
+    // A new reply that says they're interested opens their deal (lib/crm/auto-deal.ts). Old mail
+    // caught up on a first sync returned above, so it never fills the CRM.
+    if (
+      !existingTriagedAt &&
+      !isAutoReplyDetected &&
+      preSyncTriage &&
+      (preSyncTriage.crm_intent === 'interested' || preSyncTriage.crm_intent === 'meeting_booked') &&
+      preSyncTriage.confidence >= presyncCrmMinConfidence(preSyncTriage.crm_intent)
+    ) {
+      await dealFromReply(clientStore(admin), {
+        workspaceId: account.workspace_id,
+        channel: 'email',
+        status: preSyncTriage.crm_intent,
+        leadId: matchedLead.lead_id,
+        email: matchedLead.leads?.email || fromEmail,
+        campaignLeadId: matchedLead.id,
+        threadKey,
+      });
+    }
+
     // 4. Stage 1 & Stage 2 Two-Stage Inbound Triage
     let detectedIntentForSubseq: string | null = null;
     let aiSummaryForNotif: string | null = null;
@@ -1242,24 +1346,7 @@ export async function processIncomingSupabaseMessage(params: {
           : null;
 
         const classification = preSyncTriage
-          ? {
-              crm_intent: (preSyncTriage.crm_intent === 'newsletter_or_system'
-                ? 'lead'
-                : preSyncTriage.crm_intent) as any,
-              confidence: preSyncTriage.confidence,
-              probabilities: preSyncTriage.probabilities,
-              is_auto_reply_prob: preSyncTriage.is_auto_reply_prob,
-              needs_escalation_prob: preSyncTriage.needs_escalation_prob,
-              urgency_score: preSyncTriage.urgency_score,
-              classifier_model: preSyncTriage.classifier_model as any,
-              input_tokens: preSyncTriage.input_tokens,
-              detected_intent: (preSyncTriage.legacy_crm_status === 'unsubscribe'
-                ? 'not_interested'
-                : preSyncTriage.legacy_crm_status) as any,
-              confidence_score: preSyncTriage.confidence,
-              is_unsubscribe_intent: preSyncTriage.is_unsubscribe_intent,
-              reasoning: `Pre-synced via ${preSyncTriage.classifier_model} (intent=${preSyncTriage.crm_intent}, conf=${preSyncTriage.confidence.toFixed(2)})`,
-            }
+          ? agentTriageFrom(preSyncTriage)
           : await classifyInboundReply({
               workspaceId: account.workspace_id,
               inboundBody: bodyText || snippet || subject || '',
@@ -1473,7 +1560,10 @@ export async function processIncomingSupabaseMessage(params: {
         }
 
         // Stage 2 Conditional Gate for Workspace AI Copilot fallback:
+        // a Reply Agent whose own rules leave this message out (excluded domain, skipped status, its
+        // daily cap) has decided: the general assistant doesn't answer in its place
         const isActionableForDraft =
+          !customAgentRes.blockedReason &&
           ['interested', 'meeting_booked', 'question', 'objection', 'lead'].includes(
             classification.crm_intent
           ) &&
@@ -1822,11 +1912,9 @@ export async function runSupabaseReplySync(options?: {
 
             for (const msgId of messageIds) {
               try {
-                const detail = await gmail.users.messages.get({
-                  userId: 'me',
-                  id: msgId,
-                  format: 'full',
-                });
+                const detail = await fetchGmailMessage(gmail, msgId);
+                // Deleted between the listing and now: nothing to sync.
+                if (!detail) continue;
 
                 const headers = detail.data.payload?.headers || [];
                 const getHeader = (name: string) =>
@@ -1883,7 +1971,10 @@ export async function runSupabaseReplySync(options?: {
                   details.push({ accountEmail: account.email, ...res });
                 }
               } catch (msgErr) {
-                console.warn(`Error fetching Gmail message ${msgId}:`, msgErr);
+                // Keep the position and retry on the next sync, but not forever: after 5 failed
+                // syncs in a row a message Gmail can't return is skipped, so newer mail gets in.
+                if (msgErr instanceof GmailFetchFailedError && Number(account.sync_failure_count || 0) < 5) throw msgErr;
+                console.warn(`Error processing Gmail message ${msgId}:`, msgErr);
               }
             }
 
@@ -1907,15 +1998,20 @@ export async function runSupabaseReplySync(options?: {
           const imapHost = internalAccount.imap_host || 'imap.gmail.com';
           const imapPort = internalAccount.imap_port || 993;
           const imapUser = internalAccount.imap_user || account.email;
-          const imapPass = internalAccount.imap_password || internalAccount.app_password;
+          // Microsoft inboxes sign in to IMAP with an XOAUTH2 access token, not a password.
+          const imapAccessToken =
+            internalAccount.auth_type === 'microsoft_oauth'
+              ? (await ensureFreshMicrosoftToken(account, 'outlook')).accessToken
+              : null;
+          const imapPass = imapAccessToken ? null : internalAccount.imap_password || internalAccount.app_password;
 
-          if (imapUser && imapPass) {
+          if (imapUser && (imapPass || imapAccessToken)) {
             await assertSafeMailServerHost(imapHost, imapPort);
             const client = createSafeImapClient({
               host: imapHost,
               port: imapPort,
               user: imapUser,
-              pass: imapPass,
+              ...(imapAccessToken ? { accessToken: imapAccessToken } : { pass: imapPass || '' }),
               label: account.email,
             });
 

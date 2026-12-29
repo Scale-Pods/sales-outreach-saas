@@ -20,7 +20,9 @@ function ago(iso: string | null) {
 }
 
 /** Overview card: every customer workspace with something wrong right now, worst first. */
-export function AdminAttentionPanel() {
+export function AdminAttentionPanel({ channel = 'email' }: { channel?: 'email' | 'whatsapp' }) {
+  const wa = channel === 'whatsapp';
+  const endpoint = wa ? '/api/email/admin/whatsapp/attention' : '/api/email/admin/attention';
   const [data, setData] = useState<PlatformAttention | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +31,7 @@ export function AdminAttentionPanel() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch('/api/email/admin/attention', { cache: 'no-store' });
+      const res = await fetch(endpoint, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || `Could not load (${res.status})`);
       setData(json.attention as PlatformAttention);
@@ -38,7 +40,7 @@ export function AdminAttentionPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [endpoint]);
 
   useEffect(() => {
     load();
@@ -76,16 +78,18 @@ export function AdminAttentionPanel() {
           </h2>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={sendDigest}
-          disabled={digestState === 'sending'}
-          title="Send today's digest to the ScalePods team now"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs text-fg disabled:opacity-60"
-        >
-          {digestState === 'sending' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
-          Email it now
-        </button>
+        {!wa && (
+          <button
+            type="button"
+            onClick={sendDigest}
+            disabled={digestState === 'sending'}
+            title="Send today's digest to the ScalePods team now"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-2 hover:bg-tint/[0.06] border border-tint/[0.08] text-xs text-fg disabled:opacity-60"
+          >
+            {digestState === 'sending' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+            Email it now
+          </button>
+        )}
         <button
           type="button"
           onClick={load}
@@ -97,12 +101,12 @@ export function AdminAttentionPanel() {
         </button>
         </div>
       </div>
-      <p className="text-[11px] text-fg-3">
+      {!wa && <p className="text-[11px] text-fg-3">
         This list is also e-mailed to the team each morning after 9:00 India time, on days when something needs someone.
         {digestNote && (
           <span className={digestState === 'error' ? ' text-danger' : ' text-success'}> {digestNote}</span>
         )}
-      </p>
+      </p>}
 
       {error && <div className="text-xs rounded-lg px-3.5 py-2.5 border bg-danger/10 border-danger/20 text-danger">{error}</div>}
 
@@ -110,8 +114,9 @@ export function AdminAttentionPanel() {
         <div className="flex items-start gap-2 text-xs rounded-lg px-3.5 py-2.5 border bg-danger/10 border-danger/20 text-danger">
           <AlertOctagon className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            The email engine last ran {ago(data.engine.lastTickAt)}. Scheduled sends, reply sync and verification wait for it, for
-            every customer.
+            {wa
+              ? `The sending engine last ran ${ago(data.engine.lastTickAt)}. WhatsApp campaigns wait for it, for every customer.`
+              : `The email engine last ran ${ago(data.engine.lastTickAt)}. Scheduled sends, reply sync and verification wait for it, for every customer.`}
           </span>
         </div>
       )}
@@ -145,7 +150,7 @@ export function AdminAttentionPanel() {
                   ))}
                 </div>
                 <Link
-                  href={`/admin/email/workspaces/${w.workspaceId}?tab=diagnose`}
+                  href={`/admin/${wa ? 'whatsapp' : 'email'}/workspaces/${w.workspaceId}?tab=diagnose`}
                   className="inline-flex items-center gap-1 text-[11px] text-brand hover:underline shrink-0"
                 >
                   Diagnose

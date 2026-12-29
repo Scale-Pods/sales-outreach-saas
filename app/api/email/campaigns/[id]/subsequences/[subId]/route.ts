@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
+import { detachWaitingLeads } from '@/lib/email/subsequence-state';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +20,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json();
+    const badInput = inputError(body, { names: { name: 'Follow-up name' } });
+    if (badInput) return badInput;
 
     const updatePayload: Record<string, any> = {};
     if (typeof body.name === 'string' && body.name.trim()) updatePayload.name = body.name.trim();
@@ -75,6 +79,13 @@ export async function DELETE(
     }
 
     const workspace = await getActiveWorkspace(supabase, user);
+
+    // Leads still waiting for it go back to where they were, instead of getting an old step again.
+    await detachWaitingLeads(supabase, {
+      workspaceId: workspace.id,
+      campaignId: params.id,
+      subsequenceId: params.subId,
+    });
 
     const { error } = await supabase
       .from('campaign_subsequences')

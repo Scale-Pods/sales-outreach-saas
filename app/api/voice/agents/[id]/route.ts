@@ -3,7 +3,10 @@ import { resolveVapiKey, vapi } from "@/lib/voice/vapi/server";
 import { db, eq } from "@/lib/supabase/admin";
 import { cleanAnalysis, cleanConfig, getAgent, variablesOf } from "@/lib/voice/agents/server";
 import { planFor } from "@/lib/platform/plan";
+import { removeDialnexaKnowledge } from "@/lib/voice/dialnexa/knowledge";
 import { keepWithinPlan } from "@/lib/voice/agents/plan-rules";
+import { deleteDialnexaAgent, dialnexaKey } from "@/lib/voice/dialnexa/server";
+import { isDialnexaAgent } from "@/lib/voice/stack";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -46,7 +49,7 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     return { agent: row };
 });
 
-/** Deletes the agent (and its knowledge base). ?vapi=1 also deletes the assistant in Vapi. */
+/** Deletes the agent (and its knowledge base). ?vapi=1 also deletes the assistant in Vapi (or Dialnexa). */
 export const DELETE = handle(async (req, ctx: Ctx) => {
     const s = await requireRealWorkspace();
     const agent = await getAgent(s.workspaceId, (await ctx.params).id);
@@ -54,19 +57,26 @@ export const DELETE = handle(async (req, ctx: Ctx) => {
         const used = await db.get<any[]>(`campaigns?workspace_id=${eq(s.workspaceId)}&voice_assistant_id=${eq(agent.vapi_assistant_id)}&status=eq.active&select=id,name`);
         if (used.length) throw new HttpError(409, `“${used[0].name}” is an active campaign using this agent. Pause it or pick another agent first.`);
     }
-    if (agent.vapi_assistant_id && new URL(req.url).searchParams.get("vapi") === "1") {
-        await vapi(await resolveVapiKey(req, s), `/assistant/${agent.vapi_assistant_id}`, { method: "DELETE" }).catch((e) => {
-            if (!/not found|404/i.test((e as Error).message)) throw e;
-        });
-    }
-    if (agent.config.inboundAssistantId && new URL(req.url).searchParams.get("vapi") === "1") {
-        await vapi(await resolveVapiKey(req, s), `/assistant/${agent.config.inboundAssistantId}`, { method: "DELETE" }).catch(() => undefined);
+    if (new URL(req.url).searchParams.get("vapi") === "1") {
+        for (const id of [agent.vapi_assistant_id, agent.config.inboundAssistantId]) {
+            if (!id) continue;
+            const main = id === agent.vapi_assistant_id;
+            try {
+                if (isDialnexaAgent(id)) {
+                    const key = await dialnexaKey(s.workspaceId);
+                    if (key) await deleteDialnexaAgent(key, id);
+                } else await vapi(await resolveVapiKey(req, s), `/assistant/${id}`, { method: "DELETE" });
+            } catch (e) {
+                if (main && !/not found|404/i.test((e as Error).message)) throw e;
+            }
+        }
     }
     // a campaign must not keep pointing incoming calls at a deleted agent
     const gone = [agent.vapi_assistant_id, agent.config.inboundAssistantId].filter(Boolean);
     if (gone.length) {
         await db.update(`campaigns?workspace_id=${eq(s.workspaceId)}&voice_inbound_assistant_id=in.(${gone.join(",")})`, { voice_inbound_assistant_id: null, voice_inbound_hours: null }).catch(() => undefined);
     }
+    await removeDialnexaKnowledge(await dialnexaKey(s.workspaceId).catch(() => null), s.workspaceId, agent.id);
     await db.remove(`voice_agents?id=${eq(agent.id)}&workspace_id=${eq(s.workspaceId)}`);
     return { ok: true };
 });

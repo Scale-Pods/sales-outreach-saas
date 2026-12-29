@@ -5,12 +5,16 @@ import { cookies, headers } from 'next/headers';
 import { SupabaseError, auth, ensureWorkspace, supabaseConfigured } from '@/lib/supabase/admin';
 import { emailSignInConfigured, endSupabaseSession, serverClient, startSupabaseSession } from '@/lib/platform/supabase-session';
 import { appSessionCookie } from '@/lib/platform/app-session';
+import { endAllSessions } from '@/lib/auth/sessions';
+import { endThisDevice } from '@/lib/auth/current-session';
 import { canDeliverLinks, readLink, sendLink, signLink } from '@/lib/platform/auth-mail';
 import { checkAdmission } from '@/lib/platform/domain-admission';
-import { acceptedTerms, saveConsents } from '@/lib/platform/consent';
+import { acceptedTerms, rememberBrowserCookieChoice, saveConsents } from '@/lib/platform/consent';
+import { CONSENT_COOKIE } from '@/lib/analytics/shared';
 import { checkPersistentRateLimit } from '@/lib/email/rate-limit';
 import { getAppOrigin } from '@/lib/email/app-url';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
+import { MAX, nameProblem, tooLong } from '@/lib/validation/limits';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
@@ -47,9 +51,12 @@ async function allowed(namespace: string, limit: number, minutes: number, email 
     return results.every((r) => r.allowed);
 }
 
-async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string }) {
-    const c = await appSessionCookie(p);
+async function startSession(p: { userId: string; email: string; name: string; workspaceId?: string; remember?: boolean }) {
+    const h = await headers();
+    const ip = (h.get('x-forwarded-for') || '').split(',')[0].trim() || h.get('x-real-ip');
+    const c = await appSessionCookie({ ...p, userAgent: h.get('user-agent'), ip });
     (await cookies()).set(c.name, c.value, c.options);
+    return c.sid;
 }
 
 const isDuplicate = (e: unknown) => e instanceof SupabaseError && (e.status === 422 || /already|registered|exists/i.test(e.message));
@@ -76,10 +83,21 @@ async function sendVerification(userId: string, email: string) {
     });
 }
 
+/** A one-time link to choose the password. Only whoever reads this mailbox can use it. */
+async function sendPasswordLink(userId: string, email: string, mail: { subject: string; heading: string; intro: string; note: string }) {
+    const nonce = crypto.randomUUID();
+    await auth.patchMetadata(userId, { pw_reset: hashTokenNonce(nonce) });
+    const token = await signLink('password-reset', { sub: userId, email, nonce }, '30m');
+    const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
+    return sendLink(email, mail.subject, { heading: mail.heading, intro: mail.intro, button: 'Choose a new password', url, note: mail.note });
+}
+
 export async function login(prevState: any, formData: FormData) {
     const email = String(formData.get('email') || '').trim().toLowerCase();
     const password = String(formData.get('password') || '');
     if (!email || !password) return { error: 'Email and password are required' };
+    // roomy for the password: only a new one has to fit the 72 the sign-in service takes
+    if (email.length > MAX.email || password.length > 1_000) return { error: 'Invalid email or password' };
     if (!(await allowed('login', 10, 5, email))) return { error: TOO_MANY };
 
     try {
@@ -102,8 +120,9 @@ export async function login(prevState: any, formData: FormData) {
         const access = await checkAdmission(user.email, user.id);
         if (!access.allowed) return { error: access.reason || 'This account cannot sign in.' };
         const workspaceId = await ensureWorkspace(user.id, `${user.name}'s workspace`);
-        await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId });
-        await startSupabaseSession(email, password, workspaceId); // email channel (Supabase Auth)
+        const sid = await startSession({ userId: user.id, email: user.email, name: user.name, workspaceId, remember: formData.get('remember') === 'on' });
+        await startSupabaseSession(email, password, workspaceId, sid); // email channel (Supabase Auth)
+        await rememberBrowserCookieChoice(user.id, (await cookies()).get(CONSENT_COOKIE)?.value);
         return { success: true };
     } catch (err) {
         console.error('Login error:', err);
@@ -113,14 +132,18 @@ export async function login(prevState: any, formData: FormData) {
 
 /** Creates the account unconfirmed; it can sign in only after the emailed link is used. */
 export async function signup(prevState: any, formData: FormData) {
-    const name = String(formData.get('name') || '').trim().slice(0, 80);
-    const company = String(formData.get('company') || '').trim().slice(0, 80);
+    const name = String(formData.get('name') || '').trim();
+    const company = String(formData.get('company') || '').trim();
     const email = String(formData.get('email') || '').trim().toLowerCase();
     const password = String(formData.get('password') || '');
 
     if (!name || !email || !password) return { error: 'Name, email and password are required' };
     if (!EMAIL.test(email)) return { error: 'Enter a valid email address' };
     if (password.length < 8) return { error: 'Password must be at least 8 characters' };
+    if (password.length > MAX.password) return { error: tooLong('Password', MAX.password) };
+    if (email.length > MAX.email) return { error: tooLong('Email', MAX.email) };
+    const badName = nameProblem(name, 'Name', 80) || nameProblem(company, 'Company', 80);
+    if (badName) return { error: badName };
     if (formData.get('accept') !== 'on') return { error: 'Please accept the Terms and Privacy Policy to continue.' };
     if (!supabaseConfigured()) return { error: 'Sign-up needs the database: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to the server environment.' };
     if (!(await allowed('signup', 5, 10, email))) return { error: TOO_MANY };
@@ -141,9 +164,16 @@ export async function signup(prevState: any, formData: FormData) {
             const existing = await auth.findUserByEmail(email);
             const full = existing && (await auth.getUser(existing.id));
             if (!full || full.email_confirmed_at) return { error: 'An account with this email already exists — sign in instead.' };
-            // signed up before but never confirmed: take the new details and send a fresh link
-            userId = full.id;
-            await auth.updateUser(userId, { password, user_metadata: { ...full.user_metadata, name, company } });
+            // signed up before but never confirmed: this form can't change that account. The mailbox gets a
+            // link to choose the password, which also confirms the address.
+            const sent = await sendPasswordLink(full.id, email, {
+                subject: 'Finish your ScalePods account',
+                heading: 'Finish creating your account',
+                intro: 'This address already has a ScalePods account that was never confirmed. Choose your password to finish.',
+                note: 'This link works once, for 30 minutes. If you did not sign up, you can safely ignore this email.',
+            });
+            if (!sent) return { error: 'We could not send the confirmation email. Please try again in a few minutes.' };
+            return { success: true, verify: email };
         }
         await saveConsents(userId, { ...acceptedTerms('signup-form'), marketing: formData.get('marketing') === 'on' });
         await ensureWorkspace(userId, company || `${name}'s workspace`);
@@ -196,7 +226,7 @@ export async function googleSignInAvailable(): Promise<boolean> {
 }
 
 /** Returns Google's sign-in address; Google sends the user back to /auth/callback. */
-export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'login'): Promise<{ url?: string; error?: string }> {
+export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'login', remember = false): Promise<{ url?: string; error?: string }> {
     if (!(await allowed('google', 20, 5))) return { error: TOO_MANY };
     const sb = await serverClient();
     if (!sb) return { error: 'Google sign-in is not set up.' };
@@ -207,12 +237,13 @@ export async function googleSignIn(next: string, intent: 'login' | 'signup' = 'l
     const returnTo = sanitizeLocalRedirectPath(next, '/dashboard');
     const { data, error } = await sb.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${proto}://${host}/auth/callback?returnTo=${encodeURIComponent(returnTo)}${intent === 'signup' ? '&intent=signup' : ''}`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
+        options: { redirectTo: `${proto}://${host}/auth/callback?returnTo=${encodeURIComponent(returnTo)}${intent === 'signup' ? '&intent=signup' : ''}${remember === true ? '&remember=1' : ''}`, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } },
     });
     return error || !data.url ? { error: 'Could not start Google sign-in.' } : { url: data.url };
 }
 
 export async function logout() {
+    await endThisDevice();
     (await cookies()).delete('auth_token');
     await endSupabaseSession();
     return { success: true };
@@ -228,15 +259,10 @@ export async function forgotPassword(prevState: any, formData: FormData) {
     try {
         const found = await auth.findUserByEmail(email);
         if (found) {
-            const nonce = crypto.randomUUID();
-            await auth.patchMetadata(found.id, { pw_reset: hashTokenNonce(nonce) });
-            const token = await signLink('password-reset', { sub: found.id, email, nonce }, '30m');
-            const url = `${await linkOrigin()}/reset-password?token=${encodeURIComponent(token)}`;
-            await sendLink(email, 'Reset your ScalePods password', {
+            await sendPasswordLink(found.id, email, {
+                subject: 'Reset your ScalePods password',
                 heading: 'Reset your password',
                 intro: 'We received a request to reset the password for your ScalePods account. Use the button below to choose a new one.',
-                button: 'Choose a new password',
-                url,
                 note: 'This link works once, for 30 minutes. If you did not ask for it, ignore this email and your password stays the same.',
             });
         }
@@ -254,6 +280,7 @@ export async function resetPassword(prevState: any, formData: FormData) {
 
     if (!token || !password || !confirmPassword) return { error: 'All fields are required' };
     if (password !== confirmPassword) return { error: 'Passwords do not match' };
+    if (password.length > MAX.password) return { error: tooLong('Password', MAX.password) };
     if (password.length < 8) return { error: 'Password must be at least 8 characters' };
 
     const invalid = { error: 'Invalid or expired reset link. Please request a new one.' };
@@ -274,6 +301,8 @@ export async function resetPassword(prevState: any, formData: FormData) {
             user_metadata: { ...user.user_metadata, pw_reset: null },
             ...(confirm ? { email_confirm: true } : {}),
         });
+        // whoever was signed in with the old password has to sign in again
+        await endAllSessions(user.id, 'password reset').catch((e) => console.error('Reset password, sign-out:', e?.message));
         return { success: true, message: 'Password updated successfully. Redirecting to login…' };
     } catch (err) {
         console.error('Reset password error:', (err as Error)?.message || 'unknown');

@@ -1,8 +1,10 @@
+import { createAdminClient } from '@/lib/email/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +22,8 @@ export async function POST(
     if (!roleGuard.authorized) return roleGuard.response;
     const jobId = (await context.params).jobId;
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const action = ['keep_all', 'discard_from_campaign', 'discard_and_delete'].includes(body.action)
       ? body.action
@@ -90,7 +94,8 @@ export async function POST(
 
     const keptCount = Math.max(0, jobLeadIds.length - removedCount);
 
-    const { data: resolvedJob } = await supabase
+    // With the service key: signed-in users can't change verification jobs themselves (migration 084).
+    const { data: resolvedJob } = await createAdminClient()
       .from('verification_jobs')
       .update({ status: 'resolved' })
       .eq('id', job.id)

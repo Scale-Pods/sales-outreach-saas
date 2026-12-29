@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { mapWithConcurrency, scoreLeadProfile } from '@/lib/email/decision-engine';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Up to 50 paid AI calls per request: cap how often one user can run it.
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'leads_score',
       limit: 6,
       windowMs: 60_000,
@@ -31,6 +32,8 @@ export async function POST(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const leadIds = Array.isArray(body.leadIds)
       ? body.leadIds.filter((id: any) => typeof id === 'string').slice(0, 50)
       : [];

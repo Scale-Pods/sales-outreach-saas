@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { BillingPlanSlug, getPlanSlugByRazorpayPlanId, getRazorpayClient } from './plans';
 import { extractSafePaymentMetadata, upsertWorkspaceInvoice } from './invoices';
+import { grantPaidCycle } from './plan-credits';
 import { SubscriptionStatus, hasUnexpiredPaidPeriod, syncWorkspaceQuotasRow } from './quotas';
 import { recordAuditLog } from '@/lib/email/audit-log';
 
@@ -95,6 +96,7 @@ export async function reconcileSubscription(
 
   let paymentMethodUpdates: Record<string, any> = {};
   let backfilledCount = 0;
+  let currentPeriodPaid = false;
   try {
     const invRes: any = await razorpay.invoices.all({
       subscription_id: subRow.razorpay_subscription_id,
@@ -103,6 +105,7 @@ export async function reconcileSubscription(
     const items: any[] = Array.isArray(invRes?.items) ? invRes.items : [];
     for (const inv of items) {
       if (inv.status === 'paid') {
+        if (Number(inv.billing_end || 0) * 1000 > Date.now()) currentPeriodPaid = true;
         await upsertWorkspaceInvoice({
           workspaceId,
           planSlug: rawPlanSlug !== 'free' ? rawPlanSlug : subRow.plan_slug,
@@ -165,7 +168,8 @@ export async function reconcileSubscription(
       current_period_start: periodStart,
       current_period_end: periodEnd,
       cancel_at_cycle_end: cancelAtCycleEnd,
-      scheduled_plan_slug: nextStatus === 'cancelled' ? null : subRow.scheduled_plan_slug,
+      scheduled_plan_slug:
+        nextStatus === 'cancelled' || subRow.scheduled_plan_slug === nextPlanSlug ? null : subRow.scheduled_plan_slug,
       autopay_enabled: autopayEnabled,
       retry_count: nextStatus === 'active' ? 0 : subRow.retry_count || 0,
       razorpay_short_url: fetched?.short_url || subRow.razorpay_short_url || null,
@@ -179,6 +183,20 @@ export async function reconcileSubscription(
     .eq('workspace_id', workspaceId);
 
   await syncWorkspaceQuotasRow(workspaceId, effectiveSlug);
+
+  // Covers a renewal whose webhook never arrived.
+  if (nextStatus === 'active' && currentPeriodPaid && fetched?.current_start) {
+    await grantPaidCycle(
+      {
+        workspaceId,
+        planSlug: resolvedPlanSlug,
+        subscriptionId: subRow.razorpay_subscription_id,
+        periodStart: new Date(Number(fetched.current_start) * 1000),
+        periodEnd: fetched?.current_end ? new Date(Number(fetched.current_end) * 1000) : null,
+      },
+      admin
+    );
+  }
 
   return {
     synced: true,

@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Globe, Search, Check, ChevronDown } from 'lucide-react';
 import { Popover, PopoverTrigger, PopoverContent } from './Popover';
-import { formatTimezoneDisplay, getAllTimezoneOptions } from '@/lib/email/timezones';
+import { currentZoneName, formatTimezoneDisplay, getAllTimezoneOptions } from '@/lib/email/timezones';
 
 export interface TimezonePickerProps {
   value: string;
@@ -78,11 +78,11 @@ export function TimezonePicker({
         <div className="max-h-64 overflow-y-auto p-1 space-y-0.5">
           {filteredOptions.length === 0 ? (
             <div className="py-6 text-center text-xs text-fg-3">
-              No IANA timezone matches &ldquo;{search}&rdquo;
+              No time zone matches &ldquo;{search}&rdquo;. Try a city or a country.
             </div>
           ) : (
             filteredOptions.map((opt) => {
-              const isSelected = opt.value === value;
+              const isSelected = opt.value === currentZoneName(value);
               return (
                 <button
                   key={opt.value}

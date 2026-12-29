@@ -13,6 +13,7 @@ import {
   parseCookieValue,
   setWorkspaceCookie,
 } from '@/lib/email/cookies';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +74,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const targetWorkspaceId =
       typeof body.workspace_id === 'string' ? body.workspace_id.trim() : '';
     if (!targetWorkspaceId) {

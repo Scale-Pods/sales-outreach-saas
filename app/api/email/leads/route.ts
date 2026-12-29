@@ -1,3 +1,4 @@
+import { shownPhone } from '@/lib/leads/shown-phone';
 import { readRange } from "@/lib/date-range";
 import { orIlikeContains } from '@/lib/email/postgrest-filter';
 import { NextRequest, NextResponse } from 'next/server';
@@ -243,8 +244,6 @@ export async function GET(request: NextRequest) {
       const clList = Array.isArray((l as any).campaign_leads) ? (l as any).campaign_leads : [];
       for (const cl of clList) if (cl?.id) pageClIds.push(cl.id);
     }
-    const { openedClIds, clickedClIds } = await loadCampaignLeadEngagement(supabase, pageClIds);
-
     const pageLookupKeys = Array.from(
       new Set(
         (rows || []).flatMap((l: any) => {
@@ -254,10 +253,10 @@ export async function GET(request: NextRequest) {
         })
       )
     );
-    const activeSuppRows =
-      pageLookupKeys.length > 0
-        ? await findActiveSuppressions(supabase, workspace.id, pageLookupKeys)
-        : [];
+    const [{ openedClIds, clickedClIds }, activeSuppRows] = await Promise.all([
+      loadCampaignLeadEngagement(supabase, pageClIds),
+      pageLookupKeys.length > 0 ? findActiveSuppressions(supabase, workspace.id, pageLookupKeys) : [],
+    ]);
     const activeSuppMap = new Map(
       activeSuppRows.map((s) => [String(s.value || '').toLowerCase().trim(), s])
     );
@@ -289,7 +288,7 @@ export async function GET(request: NextRequest) {
         last_name: l.last_name || '',
         company: l.company || '',
         job_title: l.job_title || '',
-        phone: l.phone || '',
+        phone: shownPhone(l.phone) || '',
         website: l.website || '',
         esp_type: l.esp_type || 'other',
         verification_status: l.verification_status || 'unverified',

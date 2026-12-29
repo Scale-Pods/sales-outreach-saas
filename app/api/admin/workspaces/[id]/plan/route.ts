@@ -1,8 +1,11 @@
+import { linesCeiling } from "@/lib/platform/plan-limits";
+import { getStack } from "@/lib/voice/profile";
 import { HttpError, handle } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { createAdminClient } from "@/lib/email/supabase/admin";
 import { syncWorkspaceQuotasRow } from "@/lib/email/billing/quotas";
-import { auditAdmin, requirePlatformAdmin } from "@/lib/admin/server";
+import { auditAdmin } from "@/lib/admin/server";
+import { requirePortalAdmin } from "@/lib/admin/portal-auth";
 import { planSummary } from "@/lib/platform/plan-summary";
 import { planFor } from "@/lib/platform/plan";
 import { syncCompanyTierOfWorkspace } from "@/lib/platform/domain-tier";
@@ -21,7 +24,7 @@ async function workspaceId(ctx: Ctx) {
 }
 
 export const GET = handle(async (_req, ctx: Ctx) => {
-    await requirePlatformAdmin();
+    await requirePortalAdmin();
     return { plan: await planSummary(await workspaceId(ctx)) };
 });
 
@@ -31,7 +34,7 @@ export const GET = handle(async (_req, ctx: Ctx) => {
  *   { tier: null }   → remove the developer setting
  */
 export const PUT = handle(async (req, ctx: Ctx) => {
-    const admin = await requirePlatformAdmin();
+    const admin = await requirePortalAdmin();
     const id = await workspaceId(ctx);
     const b = (await req.json().catch(() => ({}))) as { tier?: Tier | null; days?: number | null; note?: string };
     if (b.tier !== null && !TIERS.includes(b.tier as Tier)) throw new HttpError(400, "Choose a plan.");
@@ -60,8 +63,9 @@ export const PUT = handle(async (req, ctx: Ctx) => {
     await syncCompanyTierOfWorkspace(id);
     // e-mail channel quotas and calls-at-once follow the new plan immediately
     await syncWorkspaceQuotasRow(id, SLUG_OF_TIER[now.tier] as BillingPlanSlug).catch((e) => console.error("[plan] quota sync", e));
-    const lines = Math.min(4, PLAN_LIMITS[now.tier].linesAtOnce);
-    await db.update(`workspace_voice_settings?workspace_id=${eq(id)}&max_concurrent=gt.${now.limits.linesAtOnce}`, { max_concurrent: now.limits.linesAtOnce });
+    const ceiling = linesCeiling(now.limits, await getStack(id));
+    const lines = Math.min(4, ceiling);
+    await db.update(`workspace_voice_settings?workspace_id=${eq(id)}&max_concurrent=gt.${ceiling}`, { max_concurrent: ceiling });
     await db.update(`workspace_voice_settings?workspace_id=${eq(id)}&max_concurrent=lt.${lines}`, { max_concurrent: lines });
     await auditAdmin(admin, id, "admin.plan.set", { type: "workspace", id, metadata: { from: before, to: now.tier, days: b.tier ? (b.days ?? null) : null, note: b.note ?? null } });
     return { plan: await planSummary(id) };

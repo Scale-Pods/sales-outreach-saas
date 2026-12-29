@@ -107,6 +107,23 @@ export function normalizeVapiCall(j: { body?: any; call?: any; workspace_id?: st
     };
 }
 
+/** A voice_complete_call payload built from a Dialnexa call, as the shape the pipeline works with. */
+export function fromDialnexa(store: Record<string, any>, recording: string | null = null): NormalizedCall {
+    return {
+        source: "webhook",
+        call_id: store.call_id,
+        agent_name: null,
+        customer_name: store.customer_name ?? null,
+        customer_phone: store.customer_phone ?? null,
+        direction: store.direction ?? null,
+        ended_reason: store.ended_reason ?? null,
+        duration_seconds: store.duration_seconds ?? null,
+        transcript: store.transcript || (store.summary ? `(No transcript received. Call summary: ${store.summary})` : ""),
+        store,
+        recording_src: recording,
+    };
+}
+
 export type Runtime = {
     workspace_id: string;
     company: string | null;

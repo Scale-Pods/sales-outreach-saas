@@ -15,6 +15,83 @@ import crypto from 'node:crypto';
 import { llmFetch, type LlmMeta } from '@/lib/platform/llm-usage';
 import { chargeWorkspaceCredits, creditsForModelCall, isOutOfCredits, __resetCreditCache } from '@/lib/credits/charge';
 
+export const SPEND_ALERT_THRESHOLDS = [80, 100] as const;
+export type SpendAlertThreshold = (typeof SPEND_ALERT_THRESHOLDS)[number];
+
+const alertedThresholds = new Map<string, Set<SpendAlertThreshold>>();
+
+function monthKeyUtc(now: Date): string {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Pure threshold evaluator: returns the highest newly crossed spend threshold (80 or 100)
+ * that has not already fired in `alreadyAlerted`, or null when no new alert should be sent.
+ */
+export function evaluateSpendThreshold(
+  spentUsd: number,
+  capUsd: number,
+  alreadyAlerted: ReadonlySet<SpendAlertThreshold>,
+): SpendAlertThreshold | null {
+  if (!Number.isFinite(spentUsd) || !Number.isFinite(capUsd) || capUsd <= 0 || spentUsd <= 0) {
+    return null;
+  }
+  const pct = (spentUsd / capUsd) * 100;
+  let crossed: SpendAlertThreshold | null = null;
+  for (const t of SPEND_ALERT_THRESHOLDS) {
+    if (pct >= t) crossed = t;
+  }
+  if (crossed === null || alreadyAlerted.has(crossed)) return null;
+  return crossed;
+}
+
+/** Fires at most one structured spend alert per workspace per threshold per UTC month (non-blocking). */
+async function maybeRecordSpendAlert(
+  workspaceId: string,
+  spentUsd: number,
+  capUsd: number,
+  now = new Date(),
+): Promise<void> {
+  const key = `${workspaceId}:${monthKeyUtc(now)}`;
+  let seen = alertedThresholds.get(key);
+  if (!seen) {
+    seen = new Set<SpendAlertThreshold>();
+    alertedThresholds.set(key, seen);
+  }
+  const crossed = evaluateSpendThreshold(spentUsd, capUsd, seen);
+  if (crossed === null) return;
+  // Mark every threshold <= crossed so an 80% alert never fires retroactively after 100%.
+  for (const t of SPEND_ALERT_THRESHOLDS) {
+    if (t <= crossed) seen.add(t);
+  }
+  const percent = Math.round((spentUsd / capUsd) * 100);
+  try {
+    await createAdminClient()
+      .schema('ops')
+      .from('error_events')
+      .insert({
+        workspace_id: workspaceId,
+        user_id: null,
+        source: 'api',
+        route: 'ai_budget',
+        status_code: crossed >= 100 ? 429 : null,
+        error_code: `spend_alert_${crossed}`,
+        message: `Workspace AI spend reached ${percent}% ($${spentUsd.toFixed(2)} / $${capUsd.toFixed(2)}) for ${monthKeyUtc(now)}.`,
+        correlation_id: null,
+        metadata: {
+          channel: 'shared_ai',
+          month: monthKeyUtc(now),
+          threshold_percent: crossed,
+          spent_usd: Number(spentUsd.toFixed(4)),
+          cap_usd: Number(capUsd.toFixed(2)),
+          percent,
+        },
+      });
+  } catch {
+    // Telemetry must never break customer AI calls
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CACHE_MS = 60_000;
 const spendCache = new Map<string, { at: number; spent: number }>();
@@ -102,7 +179,9 @@ export async function isWorkspaceOverAiBudget(workspaceId: string | null | undef
   try {
     const spent = await getWorkspaceAiSpendThisMonth(workspaceId);
     // fail open: a read problem must not switch off a customer's AI features
-    return spent !== null && spent >= cap;
+    if (spent === null) return false;
+    await maybeRecordSpendAlert(workspaceId, spent, cap);
+    return spent >= cap;
   } catch {
     return false;
   }

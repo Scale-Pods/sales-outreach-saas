@@ -293,7 +293,7 @@ export function StepEditorToolbar({
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-fg hover:bg-tint/[0.06] transition-colors"
                 >
                   <ImageIcon className="w-3.5 h-3.5 text-brand shrink-0" />
-                  <span>Insert hosted image</span>
+                  <span>Insert picture</span>
                 </button>
               )}
               {unsubOverflowed && (
@@ -338,7 +338,7 @@ export function StepEditorToolbar({
             className="inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded-md bg-transparent hover:bg-tint/[0.06] text-xs font-medium text-brand transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
           >
             <Eye className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Preview</span>
+            <span className="hidden sm:inline">Preview &amp; test</span>
           </button>
         </ScalePodsTooltip>
       </div>

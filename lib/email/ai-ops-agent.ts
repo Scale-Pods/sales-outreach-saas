@@ -10,6 +10,7 @@ import { getWorkerHeartbeats } from './worker-heartbeats';
 import { getWorkspaceQuota } from './quotas';
 import { searchHelpCenter } from './help-center';
 import { recordAuditLog } from './audit-log';
+import { detachWaitingLeads } from './subsequence-state';
 import {
   PendingAction,
   PendingActionSchema,
@@ -93,7 +94,7 @@ export const SCALEPODS_UI_MAP = [
   },
   {
     feature: 'AI Reply Copilot Mode (Off / Draft Only / Autopilot) & Business Memory',
-    path: 'AI Copilot Settings sidebar view -> Reply Mode / Business Memory & Guidance',
+    path: 'AI copilot (Workspace menu) -> Email replies tab for Reply Mode, Your business tab for Business Memory & Guidance',
     viewTab: 'ai-settings',
   },
   {
@@ -634,6 +635,8 @@ export async function executePendingAction(params: {
         created_by: userId,
         name: action.name.trim(),
         status: 'draft', // Never auto-launch AI-generated campaigns
+        track_opens: false,
+        text_only_first_touch: true,
         timezone: action.timezone || 'Asia/Kolkata',
         send_days: action.send_days,
         send_window_start: action.send_window_start || '09:00',
@@ -784,7 +787,8 @@ export async function executePendingAction(params: {
 
     const campaignUpdates: Record<string, any> = {};
     if (action.timezone) campaignUpdates.timezone = action.timezone;
-    if (action.status) campaignUpdates.status = action.status;
+    // a card never starts a campaign
+    if (action.status && action.status !== 'active') campaignUpdates.status = action.status;
     if (Object.keys(campaignUpdates).length > 0) {
       campaignUpdates.updated_at = new Date().toISOString();
       const { error: campUpdErr } = await admin
@@ -912,6 +916,11 @@ export async function executePendingAction(params: {
         mutatedItems.push({ id: toggled.id, name: toggled.name, status: toggled.status });
       } else if (op.operation === 'delete') {
         if (!op.subsequence_id) throw new Error('subsequence_id is required to delete.');
+        await detachWaitingLeads(admin, {
+          workspaceId,
+          campaignId: camp.id,
+          subsequenceId: op.subsequence_id,
+        });
         const { data: deleted, error: delErr } = await admin
           .from('campaign_subsequences')
           .delete()
@@ -1058,11 +1067,11 @@ export async function executePendingAction(params: {
   }
 
   if (action.type === 'set_campaign_status') {
+    if (action.status === 'active') throw new Error(ONLY_YOU_CAN_START);
     const { data: camp } = await admin
       .from('campaigns')
       .update({
         status: action.status,
-        pause_reason: action.status === 'active' ? null : undefined,
         updated_at: new Date().toISOString(),
       })
       .eq('id', action.campaign_id)
@@ -1075,12 +1084,7 @@ export async function executePendingAction(params: {
       workspaceId,
       actorUserId: userId,
       actorEmail,
-      action:
-        action.status === 'active'
-          ? 'ai.campaign_resumed'
-          : action.status === 'draft'
-          ? 'ai.campaign_set_draft'
-          : 'ai.campaign_paused',
+      action: action.status === 'draft' ? 'ai.campaign_set_draft' : 'ai.campaign_paused',
       resourceType: 'campaign',
       resourceId: camp.id,
       affectedCount: 1,
@@ -1198,6 +1202,8 @@ export async function executePendingAction(params: {
         value: entry.value.trim().toLowerCase(),
         type: entry.type || (entry.value.includes('@') ? 'email' : 'domain'),
         reason: entry.reason || 'manual',
+        // Blocking an address again overrides an earlier re-subscribe.
+        resubscribed_at: null,
       }));
       const { data: inserted, error: blkErr } = await admin
         .from('global_blocklist')
@@ -1253,6 +1259,8 @@ export async function executePendingAction(params: {
         } else if (action.action === 'pause_leads') {
           upd.status = 'unsubscribed';
           upd.unsubscribed_at = nowIso;
+          upd.next_send_at = null;
+          upd.dispatch_lock_until = null;
         } else if (action.action === 'resume_leads') {
           upd.status = 'pending';
           upd.unsubscribed_at = null;
@@ -1264,6 +1272,10 @@ export async function executePendingAction(params: {
           .eq('workspace_id', workspaceId)
           .in('lead_id', leadIds);
         if (action.campaign_id) updQ = updQ.eq('campaign_id', action.campaign_id);
+        // Pause only leads that still have emails to come, and resume only stopped ones. Before,
+        // "resume" also reopened leads who had replied, bounced or finished, and emailed them again.
+        if (!action.crm_status && action.action === 'pause_leads') updQ = updQ.in('status', ['pending', 'queued']);
+        if (!action.crm_status && action.action === 'resume_leads') updQ = updQ.eq('status', 'unsubscribed').is('replied_at', null);
         clQuery = updQ.select('id, status, crm_status');
       }
 
@@ -1381,6 +1393,11 @@ export async function executePendingAction(params: {
     };
   }
 
+  if (action.type === 'custom_channel_action') {
+    const { executeChannelAction } = await import('@/lib/ai/channel-tools/actions');
+    return executeChannelAction({ workspaceId, userId, actorEmail, sessionId, messageId, action });
+  }
+
   const crossChannelRes = await executeCrossChannelPendingAction({
     action,
     workspaceId,
@@ -1395,6 +1412,8 @@ export async function executePendingAction(params: {
 
   throw new Error('Unsupported pending action type.');
 }
+
+const ONLY_YOU_CAN_START = "I can't start or resume a campaign. Open it in Campaigns and press Start.";
 
 export const OPENAI_TOOLS: RoutedToolDefinition[] = [
   {
@@ -1562,7 +1581,7 @@ export const OPENAI_TOOLS: RoutedToolDefinition[] = [
           campaign_name: { type: 'string' },
           mode: { type: 'string', enum: ['append', 'replace'] },
           timezone: { type: 'string' },
-          status: { type: 'string', enum: ['draft', 'active', 'paused'] },
+          status: { type: 'string', enum: ['draft', 'paused'] },
           summary: { type: 'string' },
           steps: {
             type: 'array',
@@ -1700,13 +1719,13 @@ export const OPENAI_TOOLS: RoutedToolDefinition[] = [
     type: 'function',
     function: {
       name: 'propose_set_campaign_status',
-      description: 'Propose pausing or resuming an existing campaign. Requires user approval.',
+      description: 'Propose pausing an existing campaign, or setting it back to draft. Requires user approval. It cannot start or resume one: the person presses Start.',
       parameters: {
         type: 'object',
         properties: {
           campaign_id: { type: 'string' },
           campaign_name: { type: 'string' },
-          status: { type: 'string', enum: ['draft', 'active', 'paused'] },
+          status: { type: 'string', enum: ['draft', 'paused'] },
           summary: { type: 'string' },
         },
         required: ['campaign_id', 'campaign_name', 'status'],
@@ -1941,7 +1960,7 @@ export async function resolveCampaignByNameOrId(
       .order('step_order', { ascending: true }),
     admin
       .from('campaign_accounts')
-      .select('id', { count: 'exact', head: true })
+      .select('email_account_id', { count: 'exact', head: true })
       .eq('campaign_id', primary.id)
       .eq('workspace_id', workspaceId),
     admin
@@ -2345,6 +2364,7 @@ ${memoryBlock}`;
       signal: params.signal,
       workspaceId: params.workspaceId,
       feature: 'email.ops_agent',
+      charge: true,
     });
     llmMs += Date.now() - llmT0;
 
@@ -2826,7 +2846,7 @@ async function executeEmailToolBody(input: {
               campaign_name: args.campaign_name || camp!.name,
               mode: args.mode || 'append',
               timezone: args.timezone,
-              status: args.status,
+              status: args.status === 'active' ? undefined : args.status,
               steps: normalizedSteps,
               diff_preview,
               summary: args.summary,
@@ -2995,7 +3015,9 @@ async function executeEmailToolBody(input: {
             targetIdOrName,
             params.pageContext?.activeCampaignId
           );
-          if (!resolved.found) {
+          if (args.status === 'active') {
+            toolResult = { error: ONLY_YOU_CAN_START };
+          } else if (!resolved.found) {
             toolResult = resolved;
           } else {
             const diff_preview = buildDiffPreview(

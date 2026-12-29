@@ -116,6 +116,8 @@ select.sp-input option { background: rgb(var(--surface)); color: rgb(var(--fg));
 .sp-btn-danger:hover { background: rgb(var(--danger) / 0.14); }
 .sp-btn-success { color: #fff; background: #04785a; border: 1px solid #04785a; box-shadow: var(--shadow-sm); }
 .sp-btn-success:hover { background: #036249; }
+/* not available yet (for example Finish before the agent is deployed): plainly grey, not a dimmed green */
+.sp-btn-success:disabled { color: rgb(var(--fg-3)); background: rgb(var(--tint) / 0.08); border-color: var(--line-strong); box-shadow: none; opacity: 1; cursor: not-allowed; pointer-events: auto; }
 
 /* ─── Segmented tabs ─── */
 .sp-tabs {
@@ -147,6 +149,57 @@ select.sp-input option { background: rgb(var(--surface)); color: rgb(var(--fg));
 .sp-tab svg { width: 14px; height: 14px; flex-shrink: 0; }
 .sp-tab:hover { color: rgb(var(--fg)); }
 .sp-tab[data-active="true"] { color: rgb(var(--fg)); background: rgb(var(--surface)); box-shadow: var(--shadow-sm); }
+
+/* ─── Underline tabs: a hairline, with a bar under the chosen tab ─── */
+.sp-tabs-line {
+    position: relative;
+    display: flex;
+    gap: 22px;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    box-shadow: inset 0 -1px 0 var(--line);
+}
+.sp-tabs-line::-webkit-scrollbar { display: none; }
+.sp-tabs-line .sp-tab {
+    flex-shrink: 0;
+    height: 40px;
+    padding: 0 1px;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    font-size: 13px;
+}
+.sp-tabs-line .sp-tab[data-active="true"] { background: none; box-shadow: none; border-bottom-color: rgb(var(--brand)); }
+.sp-tabs-line .sp-tab:focus-visible { outline: 2px solid rgb(var(--brand)); outline-offset: -2px; }
+
+/* ─── Sections: a grey panel with a title strip and no border. One level only. ─── */
+.sp-panel, .sp-block { min-width: 0; border-radius: 10px; background: rgb(var(--surface)); box-shadow: var(--shadow-sm); }
+.sp-panel-head { border-radius: 10px 10px 0 0; background: rgb(var(--surface-3)); padding: 11px 16px; }
+.sp-panel-body { padding: 14px 16px 16px; }
+/* the same panel written as one element: its first child is the title strip */
+.sp-block { padding: 0 16px 16px; }
+.sp-block > :first-child { margin: 0 -16px 14px; border-radius: 10px 10px 0 0; background: rgb(var(--surface-3)); padding: 11px 16px; }
+@media (min-width: 640px) {
+    .sp-panel-head { padding-inline: 20px; }
+    .sp-panel-body { padding: 16px 20px 18px; }
+    .sp-block { padding: 0 20px 18px; }
+    .sp-block > :first-child { margin-inline: -20px; padding-inline: 20px; }
+}
+/* a table in a panel: its column names are the title strip */
+.sp-table thead th, .sp-table thead td { background: rgb(var(--surface-3)); }
+.sp-table thead tr:first-child > :first-child { border-top-left-radius: 10px; }
+.sp-table thead tr:first-child > :last-child { border-top-right-radius: 10px; }
+/* pinned columns take the panel's colour, not the page's */
+.sp-table tbody .sticky { background-color: rgb(var(--surface)); }
+.sp-table tbody tr:hover .sticky { background-color: rgb(var(--surface-2)); }
+/* a fold-out section: its summary row is the title strip */
+.sp-accordion.sp-panel > summary { border-radius: 10px; background: rgb(var(--surface-3)); padding-inline: 16px; }
+.sp-accordion.sp-panel[open] > summary { border-radius: 10px 10px 0 0; margin-bottom: 12px; }
+.sp-accordion.sp-panel > :not(summary) { padding-inline: 16px; }
+@media (min-width: 640px) { .sp-accordion.sp-panel > summary, .sp-accordion.sp-panel > :not(summary) { padding-inline: 20px; } }
+/* a panel that lands inside another one loses its own surface */
+:is(.sp-panel, .sp-block) :is(.sp-panel, .sp-block) { background: transparent; box-shadow: none; }
 
 /* ─── Typography helpers ─── */
 .sp-label { display: block; font-size: 12.5px; font-weight: 500; color: rgb(var(--fg-2)); margin-bottom: 6px; }
@@ -187,4 +240,12 @@ select.sp-input option { background: rgb(var(--surface)); color: rgb(var(--fg));
         z-index: 200;
     }
     .sp-sidebar.is-open { transform: translateX(0); box-shadow: var(--shadow-xl); }
+}
+
+/* Campaign editor focus view: the app's own menus step aside and the editor takes the screen */
+@media (min-width: 1024px) {
+    body[data-editor-focus] .sp-sidebar,
+    body[data-editor-focus] .sp-chrome,
+    body[data-editor-focus] .sp-outreach-bar { display: none; }
+    body[data-editor-focus] .wa-editor-frame { max-width: none; }
 }

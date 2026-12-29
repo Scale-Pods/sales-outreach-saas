@@ -54,7 +54,7 @@ const REAL_PLANS: Plan[] = [
         limits: { emails: 25000, whatsapp: 10000, aiReplies: 10000, seats: 8, mailboxes: 15 },
         features: [
             "Everything in Basic",
-            "15 mailboxes with warm-up",
+            "15 mailboxes with gradual sending ramp-up",
             "30 voice agents",
             "30,000 outgoing + 30,000 incoming AI calls a month",
             "Built-in sales CRM, AI reply copilot, webhooks & API",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { guideDid } from "@/lib/voice/setup/guide-bus";
 import { CheckCircle2, Copy, ExternalLink, RefreshCw, Sheet, Trash2, Unplug, Upload } from "lucide-react";
 import { confirmDialog } from "@/components/platform/dialogs";
 import { Badge, Button, Callout, Card, Checkbox, Field, Input, Select, toast } from "@/components/saas/ui";
@@ -160,7 +161,7 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
     const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast("Copied"), () => undefined);
 
     const head = (
-        <div id="sheet-card" data-guide="leads-template leads-upload sheet-fill sheet-import sheet-results">
+        <div id="sheet-card" data-guide="leads-template leads-upload sheet-results">
         <Card title="Google Sheet" description="Import leads from your sheet and see every call's result in it: status, sentiment, notes and more." icon={Sheet} accent="#10B981">
             {!st.configured ? (
                 <Callout tone="amber" title="Not available yet">Google Sheets is being set up on this server. It will appear here shortly.</Callout>
@@ -198,7 +199,7 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
                                 loading={busy === "create"}
                                 disabled={!email.includes("@")}
                                 onClick={async () => {
-                                    if (await post("create", { action: "create", email }, "Your Google Sheet is ready")) setOwn(false);
+                                    if (await post("create", { action: "create", email }, "Your Google Sheet is ready")) (setOwn(false), guideDid("leads-upload"));
                                 }}
                             >
                                 Create my Google Sheet
@@ -228,21 +229,29 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
                         <Field label="Google Sheet link" className="min-w-[280px] flex-1">
                             <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
                         </Field>
-                        <Button variant="primary" icon={Sheet} loading={busy === "connect"} disabled={!url.trim()} onClick={() => post("connect", { action: "connect", url })}>
+                        <Button variant="primary" icon={Sheet} loading={busy === "connect"} disabled={!url.trim()} onClick={async () => { if (await post("connect", { action: "connect", url })) guideDid("leads-upload"); }}>
                             Connect
                         </Button>
                     </div>
                 </div>
             ) : (
                 <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-2">
-                            <CheckCircle2 size={16} className="shrink-0 text-success" />
-                            <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 truncate text-[13.5px] font-semibold text-fg hover:underline">
-                                {c.title} <ExternalLink size={12} className="shrink-0" />
-                            </a>
-                            <Badge tone={c.writeback ? "green" : "slate"}>{c.writeback ? "Writing results" : "Import only"}</Badge>
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/40 bg-success/10 p-3.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                            <CheckCircle2 size={18} className="shrink-0 text-success" />
+                            <div className="min-w-0">
+                                <p className="text-[12px] font-semibold text-success">Your Google Sheet is ready</p>
+                                <p className="truncate text-[13.5px] font-semibold text-fg">{c.title}</p>
+                                <Badge tone={c.writeback ? "green" : "slate"}>{c.writeback ? "Writing results" : "Import only"}</Badge>
+                            </div>
                         </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <a href={c.url} target="_blank" rel="noreferrer" data-guide="sheet-fill" onClick={() => guideDid("sheet-fill")}>
+                                <Button size="sm" variant="success" icon={ExternalLink}>Open Google Sheet</Button>
+                            </a>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                         <div className="flex flex-wrap gap-1.5">
                             <Button size="sm" variant="ghost" icon={Unplug} loading={busy === "disconnect"} onClick={disconnect}>Disconnect</Button>
                             {c.managed && <Button size="sm" variant="ghost" icon={Trash2} loading={busy === "delete"} onClick={removeSheet}>Delete sheet</Button>}
@@ -311,7 +320,7 @@ export function SheetSync({ campaignId }: { campaignId: string }) {
                             {c.syncedAt ? `Last updated ${new Date(c.syncedAt).toLocaleString()}` : "No call has been written to the sheet yet."}
                         </p>
                         <div className="flex flex-wrap gap-2">
-                            <Button variant="secondary" icon={Upload} onClick={() => window.dispatchEvent(new Event("sp:import-sheet"))}>Add leads from the sheet</Button>
+                            <span data-guide="sheet-import" className="inline-flex rounded-xl"><Button variant="secondary" icon={Upload} onClick={() => (guideDid("sheet-import"), window.dispatchEvent(new Event("sp:import-sheet")))}>Add leads from the sheet</Button></span>
                             {c.writeback && !dirty && (
                                 <Button variant="ghost" icon={RefreshCw} loading={busy === "sync"} onClick={syncPast}>Update sheet with past calls</Button>
                             )}

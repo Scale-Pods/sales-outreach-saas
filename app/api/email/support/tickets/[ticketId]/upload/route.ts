@@ -88,8 +88,9 @@ export async function POST(
       });
 
     if (uploadErr) {
+      console.error('[support] upload failed:', uploadErr.message);
       return NextResponse.json(
-        { success: false, error: `Upload failed: ${uploadErr.message}` },
+        { success: false, error: 'The file could not be uploaded. Please try again.' },
         { status: 500 }
       );
     }

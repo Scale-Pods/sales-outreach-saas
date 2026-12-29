@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     });
     if (rateLimited) return rateLimited;
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: false });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: false });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
     const draftText = typeof body.draftText === 'string' ? body.draftText.trim() : '';
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
         .select('subject, from_email')
         .eq('workspace_id', workspace.id)
         .eq('thread_key', threadKey)
-        .order('sent_at', { ascending: false })
+        .order('received_at', { ascending: false })
         .limit(1)
         .maybeSingle();
       if (!msgCtx) {
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
-        { success: false, error: 'OPENAI_API_KEY is not configured.' },
+        { success: false, error: 'The writing assistant isn\'t set up yet. Please contact support.' },
         { status: 500 }
       );
     }

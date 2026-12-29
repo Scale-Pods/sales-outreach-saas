@@ -197,8 +197,11 @@ export function getAllTimezoneOptions(): TimezoneOption[] {
   return cachedTimezones;
 }
 
+/** Browsers still report some cities by their old names. */
+export const currentZoneName = (zone: string): string => (zone === 'Asia/Calcutta' ? 'Asia/Kolkata' : zone);
+
 export function formatTimezoneDisplay(zone: string | null | undefined): string {
-  const tz = zone && isValidIanaTimezone(zone) ? zone : 'Asia/Kolkata';
+  const tz = currentZoneName(zone && isValidIanaTimezone(zone) ? zone : 'Asia/Kolkata');
   const match = getAllTimezoneOptions().find((o) => o.value === tz);
   return match?.label || tz;
 }

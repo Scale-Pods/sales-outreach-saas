@@ -19,6 +19,9 @@ import {
   postSlackWebhook,
 } from './slack-alerts';
 
+/** How long to wait for the AI before giving up. */
+const AI_WAIT_MS = 45_000;
+
 let dnsResolvers: DnsResolvers = {
   resolveTxt: (host) => dns.promises.resolveTxt(host),
   resolve4: (host) => dns.promises.resolve4(host),
@@ -34,6 +37,8 @@ export function setDeliverabilityDnsResolvers(r: DnsResolvers | null) {
 
 /** How many sending domains one cycle checks (each is ~20 DNS lookups). */
 export const MAX_DOMAINS_PER_CYCLE = 15;
+/** Copy warnings per run: one per campaign, for the first few campaigns only. */
+export const MAX_COPY_WARNINGS = 10;
 
 export interface DeliverabilityFinding {
   severity: 'healthy' | 'warning' | 'critical';
@@ -223,6 +228,14 @@ export async function ensureDefaultDeliverabilityAgent(workspaceId: string) {
   return created;
 }
 
+/** Subject and body of every A/B variant of a step, as one text for the copy check. */
+export function stepCopyText(step: { variants?: unknown }): string {
+  const variants = Array.isArray(step?.variants) ? step.variants : [];
+  return variants
+    .map((v: any) => `${v?.subject || ''} ${String(v?.body || '').replace(/<[^>]+>/g, ' ')}`)
+    .join(' ');
+}
+
 const SPAM_PHRASES = [
   '100% free',
   'act now',
@@ -270,7 +283,7 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
     ).then((r) => ({ data: r.rows })),
     admin
       .from('campaign_steps')
-      .select('id, campaign_id, subject, body_html, body_text')
+      .select('id, campaign_id, variants')
       .eq('workspace_id', workspaceId),
   ]);
 
@@ -352,14 +365,21 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
   findings.push(...bounceFindings(leadsList, (accounts || []) as any[], (campaigns || []) as any[]));
 
   // 3. Campaign Copy Spam-Risk Scan
-  for (const camp of campaigns || []) {
+  // The wording lives in each step's A/B variants. Active campaigns first, and at most
+  // MAX_COPY_WARNINGS so a workspace full of old drafts doesn't bury the other findings.
+  let copyWarnings = 0;
+  const campaignsForCopyCheck = [...(campaigns || [])].sort(
+    (a: any, b: any) => Number(b.status === 'active') - Number(a.status === 'active')
+  );
+  for (const camp of campaignsForCopyCheck) {
     signalsChecked += 1;
+    if (copyWarnings >= MAX_COPY_WARNINGS) continue;
 
     if (camp.status === 'active' || camp.status === 'draft') {
       const steps = (campaignSteps || []).filter((s: any) => s.campaign_id === camp.id);
       for (const step of steps) {
         signalsChecked += 1;
-        const combined = `${step.subject || ''} ${step.body_text || step.body_html || ''}`;
+        const combined = stepCopyText(step);
         const lower = combined.toLowerCase();
         const hitPhrase = SPAM_PHRASES.find((p) => lower.includes(p));
         const capsWords = (combined.match(/\b[A-Z]{5,}\b/g) || []).length;
@@ -382,6 +402,7 @@ export async function runDeliverabilityCycle(workspaceId: string, agentId: strin
             action_type: 'pause_campaign',
             target_id: camp.id,
           });
+          copyWarnings += 1;
           break; // 1 warning per campaign is enough
         }
       }
@@ -456,6 +477,7 @@ ${JSON.stringify(findings.slice(0, 12))}`;
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(AI_WAIT_MS),
         });
         if (res.ok) {
           const json = await res.json();

@@ -10,6 +10,7 @@ import {
   normalizeEmailGuideState,
   type EmailGuideState,
 } from '@/lib/email/guide/types';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -100,6 +101,8 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: 'Invalid JSON payload.' }, { status: 400 });
     }
@@ -132,7 +135,7 @@ export async function PATCH(request: NextRequest) {
 
     if (updateError) {
       return NextResponse.json(
-        { success: false, error: updateError.message || 'Failed to save guide state.' },
+        { success: false, error: 'Failed to save guide state.' },
         { status: 500 }
       );
     }

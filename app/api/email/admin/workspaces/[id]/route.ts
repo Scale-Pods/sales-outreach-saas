@@ -99,6 +99,7 @@ export async function GET(
             'id, name, status, timezone, send_days, send_window_start, send_window_end, min_delay_seconds, max_delay_seconds, auto_pause_bounce_rate, pause_reason, updated_at, created_at'
           )
           .eq('workspace_id', id)
+          .neq('channel', 'whatsapp')
           .order('created_at', { ascending: false })
           .limit(50),
         opsDb

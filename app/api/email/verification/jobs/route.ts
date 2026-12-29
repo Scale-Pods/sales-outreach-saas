@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import {
   startVerificationJob,
   pollPendingVerificationJobs,
   InsufficientCreditsError,
 } from '@/lib/email/verification-jobs';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -20,14 +21,21 @@ export async function GET(request: NextRequest) {
     }
     const workspace = await getActiveWorkspace(supabase, user);
 
-    await pollPendingVerificationJobs(workspace.id).catch(() => {});
+    const loadJobs = () =>
+      supabase
+        .from('verification_jobs')
+        .select('*')
+        .eq('workspace_id', workspace.id)
+        .order('created_at', { ascending: false })
+        .limit(10);
 
-    const { data: jobs, error } = await supabase
-      .from('verification_jobs')
-      .select('*')
-      .eq('workspace_id', workspace.id)
-      .order('created_at', { ascending: false })
-      .limit(10);
+    // Usually nothing is pending, so read the list alongside the check; read it again only
+    // when a job was moved forward.
+    const [advanced, firstRead] = await Promise.all([
+      pollPendingVerificationJobs(workspace.id).catch(() => 1),
+      loadJobs(),
+    ]);
+    const { data: jobs, error } = advanced ? await loadJobs() : firstRead;
 
     if (error) {
       return safeApiError(error, { service: 'verification:jobs', action: 'db_or_internal_error', fallbackMessage: 'Request failed. Please try again.', request });
@@ -47,7 +55,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'verification_jobs_create',
       limit: 10,
       windowMs: 60_000,
@@ -62,6 +70,8 @@ export async function POST(request: NextRequest) {
 
     if (!roleGuard.authorized) return roleGuard.response;
     const body = await request.json();
+    const badInput = inputError(body);
+    if (badInput) return badInput;
 
     const leadIds = Array.isArray(body.leadIds)
       ? body.leadIds.filter((x: any) => typeof x === 'string' && x.trim())

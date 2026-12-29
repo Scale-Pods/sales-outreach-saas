@@ -1,3 +1,4 @@
+import { getStack } from "@/lib/voice/profile";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
 import { db, eq } from "@/lib/supabase/admin";
 import { assertCanCreateCampaign, recordUsage } from "@/lib/platform/plan";
@@ -34,7 +35,8 @@ export const POST = handle(async (req) => {
     const assistantId = String(b.assistantId || "").trim();
     const phoneNumberId = String(b.phoneNumberId || "").trim();
     if (!assistantId) throw new HttpError(400, "Pick the voice agent that will make the calls");
-    if (!phoneNumberId) throw new HttpError(400, "Pick the phone number to call from");
+    // Maqsam customers get their number from the ScalePods team later: they can set the campaign up now and launch once it is connected
+    if (!phoneNumberId && (await getStack(s.workspaceId)) !== "maqsam_vapi") throw new HttpError(400, "Pick the phone number to call from");
 
     await assertCanCreateCampaign(s.workspaceId);
     const { limits } = await planLimits(s.workspaceId);
@@ -48,7 +50,7 @@ export const POST = handle(async (req) => {
         timezone: campaign.voice_timezone,
         voice_enabled: true,
         voice_assistant_id: assistantId,
-        voice_phone_number_id: phoneNumberId,
+        voice_phone_number_id: phoneNumberId || null,
         ...campaign,
     });
     try {
@@ -62,7 +64,7 @@ export const POST = handle(async (req) => {
 
     // First campaign: make its agent + number the workspace defaults (used for any call without its own).
     await db.update(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&default_assistant_id=is.null`, { default_assistant_id: assistantId });
-    await db.update(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&default_phone_number_id=is.null`, { default_phone_number_id: phoneNumberId });
+    if (phoneNumberId) await db.update(`workspace_voice_settings?workspace_id=${eq(s.workspaceId)}&default_phone_number_id=is.null`, { default_phone_number_id: phoneNumberId });
 
     return { id: row.id };
 });

@@ -175,6 +175,16 @@ export async function traceLead(
     [] as Array<any>
   );
   if (!enrollments.length) return trace;
+  // WhatsApp campaigns have their own trace (lib/whatsapp/admin/lead-trace.ts)
+  const otherChannel = await attempt(
+    'campaign channels',
+    async () =>
+      must<Array<any>>(await db.from('campaigns').select('id').eq('workspace_id', workspaceId).eq('channel', 'whatsapp')),
+    [] as Array<any>
+  );
+  const whatsappIds = new Set(otherChannel.map((c) => c.id));
+  for (let i = enrollments.length - 1; i >= 0; i--) if (whatsappIds.has(enrollments[i].campaign_id)) enrollments.splice(i, 1);
+  if (!enrollments.length) return trace;
 
   const campaignIds = Array.from(new Set(enrollments.map((e) => e.campaign_id)));
   const campaigns = await attempt(

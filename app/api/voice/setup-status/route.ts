@@ -18,7 +18,8 @@ export const GET = handle(async (req) => {
     const fresh = new URL(req.url).searchParams.get("fresh") === "1";
     const hit = recent.get(ws);
     if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.value;
-    let p = inflight.get(ws);
+    // a fresh read must see what was just saved: it never joins a lookup that started before the save
+    let p = fresh ? undefined : inflight.get(ws);
     if (!p) {
         p = getSetupStatus(ws)
             .then((value) => {
@@ -26,7 +27,9 @@ export const GET = handle(async (req) => {
                 if (recent.size > 500) recent.delete(recent.keys().next().value as string);
                 return value;
             })
-            .finally(() => inflight.delete(ws));
+            .finally(() => {
+                if (inflight.get(ws) === p) inflight.delete(ws);
+            });
         inflight.set(ws, p);
     }
     return p;

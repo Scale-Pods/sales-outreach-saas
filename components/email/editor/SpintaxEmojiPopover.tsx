@@ -262,7 +262,7 @@ export function SpintaxEmojiPopover({
         ) : (
           <div className="space-y-2.5">
             {isSubjectMode && (
-              <div className="flex items-start gap-2 p-2 rounded-lg bg-warning/10 border border-warning/30 text-[11px] text-warning leading-relaxed">
+              <div className="flex items-start gap-2 p-2 rounded-lg bg-warning/10 border border-transparent text-[11px] text-warning leading-relaxed">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>Emojis in subject lines can reduce deliverability in cold outreach.</span>
               </div>

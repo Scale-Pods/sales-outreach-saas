@@ -8,22 +8,21 @@ import {
   CheckCircle2,
   AlertCircle,
   AlertTriangle,
-  ShieldCheck,
   X,
   UploadCloud,
-  Sparkles,
   FileCheck2,
   Database,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, Checkbox, Select } from '@/components/email/ui';
 import { ScalePodsMicroLoader } from '@/components/email/ui/animations';
-import {
-  autoMapImportHeaders,
-  MAX_CUSTOM_VARIABLES,
-  parseLeadImportFile,
-  STANDARD_LEAD_FIELDS,
-} from '@/lib/email/lead-importer';
+import { detectPasteFirstColumn, MAX_CUSTOM_VARIABLES, parseLeadImportFile } from '@/lib/email/lead-importer';
+import { buildLeadRows, customCount as countCustom, guessMapping, leadsToSave, remap, tableFromPaste, type LeadMapping, type LeadTarget } from '@/lib/leads/lead-rows';
+import { countryOfTimezone, countryOptions, guessCountry } from '@/lib/leads/phone';
+import { checkCost, uploadCheck } from '@/lib/leads/upload-check';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from '@/lib/email/billing/format';
+import { MAX } from '@/lib/validation/limits';
+import { CreditCoin } from '@/components/platform/credit-coin';
+import { AiMark } from '@/components/platform/ai-mark';
 
 export interface LeadQuotaInfo {
   current_leads: number;
@@ -89,7 +88,9 @@ export function LeadImportModal({
 
   const [sheetUrl, setSheetUrl] = useState<string>('');
   const [isFetchingSheet, setIsFetchingSheet] = useState(false);
-  const [csvColumnMap, setCsvColumnMap] = useState<Record<string, string>>({});
+  const [csvColumnMap, setCsvColumnMap] = useState<LeadMapping>({});
+  /** Where numbers without a country code are from; guessed from the file, changeable. */
+  const [phoneCountry, setPhoneCountry] = useState('IN');
 
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepthRef = useRef(0);
@@ -171,7 +172,11 @@ export function LeadImportModal({
     setImportFileName(sourceName);
     setImportFileFormat(format.toUpperCase());
     setImportFileSize(sizeBytes);
-    setCsvColumnMap(autoMapImportHeaders(headers));
+    const guessed = guessMapping(headers, rows);
+    const phoneAt = headers.findIndex((h) => guessed[h] === 'phone');
+    const home = countryOfTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'IN';
+    setCsvColumnMap(guessed);
+    setPhoneCountry(guessCountry(phoneAt >= 0 ? rows.map((r) => r[phoneAt]) : [], home));
     setUploadSummary(null);
     setUploadProgress(null);
     setParseError(null);
@@ -189,6 +194,20 @@ export function LeadImportModal({
     setParseError(null);
     setUploadSummary(null);
     setUploadProgress(null);
+  };
+
+  // Cancel and the close button throw the entries away. A click outside the window or Escape keeps
+  // them, so a long paste isn't lost by accident.
+  const discardAndClose = () => {
+    setManualText('');
+    setSingleEmail('');
+    setSingleFirstName('');
+    setSingleLastName('');
+    setSingleCompany('');
+    setSheetUrl('');
+    resetLoadedFile();
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    onOpenChange(false);
   };
 
   const processSelectedFile = async (file: File) => {
@@ -294,26 +313,32 @@ export function LeadImportModal({
   };
 
   const handleColumnMapChange = (header: string, nextTarget: string) => {
-    setCsvColumnMap((prev) => {
-      if (nextTarget === 'custom' && prev[header] !== 'custom') {
-        const currentCustomCount = Object.values(prev).filter((v) => v === 'custom').length;
-        if (currentCustomCount >= MAX_CUSTOM_VARIABLES) {
-          notify('error', `Maximum of ${MAX_CUSTOM_VARIABLES} custom variables allowed per import.`);
-          return prev;
-        }
-      }
-      const updated: Record<string, string> = { ...prev };
-      if ((STANDARD_LEAD_FIELDS as readonly string[]).includes(nextTarget)) {
-        for (const key of Object.keys(updated)) {
-          if (key !== header && updated[key] === nextTarget) {
-            updated[key] = 'skip';
-          }
-        }
-      }
-      updated[header] = nextTarget;
-      return updated;
-    });
+    const takesSlot = (t?: string) => t === 'custom';
+    if (takesSlot(nextTarget) && !takesSlot(csvColumnMap[header]) && countCustom(csvColumnMap) >= MAX_CUSTOM_VARIABLES) {
+      notify('error', `Maximum of ${MAX_CUSTOM_VARIABLES} custom variables allowed per import.`);
+      return;
+    }
+    setCsvColumnMap((prev) => remap(prev, header, nextTarget as LeadTarget));
   };
+
+  // Every row of the file or sheet as it will be saved, with its phone number read in full
+  const tableRows = useMemo(
+    () =>
+      tab === 'manual' || csvHeaders.length === 0
+        ? null
+        : buildLeadRows({ headers: csvHeaders, rows: parsedImportRows, map: csvColumnMap, country: phoneCountry, need: 'any' }),
+    [tab, csvHeaders, parsedImportRows, csvColumnMap, phoneCountry]
+  );
+  const unreadablePhones = useMemo(
+    () => tableRows?.rows.filter((r) => r.rawPhone && r.phone && !r.phone.ok && !r.lead.phone) ?? [],
+    [tableRows]
+  );
+  const phoneCountries = useMemo(
+    () => countryOptions().map((c) => ({ value: c.iso, label: `${c.name} (+${c.code})` })),
+    []
+  );
+  const mappedTargets = Object.values(csvColumnMap);
+  const canImportTable = mappedTargets.includes('email') || (mode === 'workspace' && mappedTargets.includes('phone'));
 
   // Build normalized candidate leads from current tab inputs
   const candidateLeads = useMemo(() => {
@@ -333,6 +358,13 @@ export function LeadImportModal({
       }
       if (manualText.trim()) {
         const lines = manualText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        // WhatsApp-style lists start with the phone: "phone, name, company", in any phone format
+        if (detectPasteFirstColumn(manualText) === 'phone') {
+          const table = tableFromPaste(manualText);
+          const home = countryOfTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'IN';
+          const built = buildLeadRows({ ...table, map: guessMapping(table.headers, table.rows), country: home, need: 'any' });
+          return out.concat(leadsToSave(built));
+        }
         for (const line of lines) {
           const parts = line.split(/[,\t;|]/).map((p) => p.trim());
           const email = (parts[0] || '').toLowerCase();
@@ -350,40 +382,10 @@ export function LeadImportModal({
       return out;
     }
 
-    const emailIdx = csvHeaders.findIndex((h) => csvColumnMap[h] === 'email');
-    if (emailIdx === -1) return out;
-
-    for (const parts of parsedImportRows) {
-      const email = String(parts[emailIdx] || '').toLowerCase().trim();
-      if (!email || !email.includes('@') || seen.has(email)) continue;
-      seen.add(email);
-
-      const leadObj: Record<string, any> = { email };
-      const customVars: Record<string, string> = {};
-
-      csvHeaders.forEach((h, idx) => {
-        const target = csvColumnMap[h] || 'skip';
-        const val = parts[idx] ?? '';
-        if (!val || target === 'skip' || target === 'email') return;
-        if (['first_name', 'last_name', 'company', 'job_title', 'phone', 'website', 'country', 'state', 'city', 'timezone'].includes(target)) {
-          leadObj[target] = val;
-        } else if (target === 'custom') {
-          const cleanKey = h
-            .toLowerCase()
-            .replace(/[^a-z0-9_]+/g, '_')
-            .replace(/^_+|_+$/g, '');
-          if (cleanKey) customVars[cleanKey] = val;
-        }
-      });
-
-      if (Object.keys(customVars).length > 0) {
-        leadObj.custom_variables = customVars;
-      }
-      out.push(leadObj);
-    }
-
-    return out;
-  }, [tab, singleEmail, singleFirstName, singleLastName, singleCompany, manualText, csvHeaders, csvColumnMap, parsedImportRows]);
+    // an email campaign can only take leads with an email
+    const rows = tableRows ? leadsToSave(tableRows) : [];
+    return mode === 'campaign' ? rows.filter((l) => l.email) : rows;
+  }, [mode, tab, singleEmail, singleFirstName, singleLastName, singleCompany, manualText, tableRows]);
 
   // Preview deduplicated net-new lead count vs remaining workspace quota
   useEffect(() => {
@@ -400,7 +402,7 @@ export function LeadImportModal({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
-          body: JSON.stringify({ emails: candidateLeads.map((l) => l.email) }),
+          body: JSON.stringify({ emails: candidateLeads.map((l) => l.email).filter(Boolean) }),
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -427,7 +429,16 @@ export function LeadImportModal({
     };
   }, [open, candidateLeads]);
 
+  // The email check costs credits, so it is a new choice for every upload: the tick never carries
+  // over to another time the window is opened, another tab or another file.
+  useEffect(() => {
+    setVerifyOnUpload(false);
+  }, [open, tab, parsedImportRows]);
+  const check = uploadCheck(candidateLeads, { ticked: verifyOnUpload, rate: verifyRate, balance: creditBalance });
+
   const executeImport = async (sliceToRemainingQuota = false) => {
+    // what the box showed when the button was pressed
+    const runCheck = check.run;
     if (mode === 'campaign' && !campaignId) return;
     if (candidateLeads.length === 0) {
       setUploadSummary({
@@ -438,13 +449,13 @@ export function LeadImportModal({
         total: 0,
         error:
           tab === 'manual'
-            ? 'Please enter at least one valid email address.'
-            : 'Please upload a file and map a column to Email *.',
+            ? 'Please enter at least one valid email address or phone number.'
+            : mode === 'campaign' ? 'Please upload a file and map a column to Email.' : 'Please upload a file and map a column to Email or Phone.',
       });
       return;
     }
 
-    const customKeysCount = Object.values(csvColumnMap).filter((v) => v === 'custom').length;
+    const customKeysCount = countCustom(csvColumnMap);
     if (tab !== 'manual' && customKeysCount > MAX_CUSTOM_VARIABLES) {
       setUploadSummary({
         imported: 0,
@@ -463,7 +474,7 @@ export function LeadImportModal({
       const existingSet = new Set((quotaPreview.existing_emails || []).map((e) => e.toLowerCase()));
       let takenNew = 0;
       payloadLeads = candidateLeads.filter((l) => {
-        if (existingSet.has(l.email.toLowerCase())) return true;
+        if (l.email && existingSet.has(String(l.email).toLowerCase())) return true;
         if (takenNew < rem) {
           takenNew++;
           return true;
@@ -492,6 +503,7 @@ export function LeadImportModal({
       let totalDuplicates = 0;
       let totalBlockedDnc = 0;
       let totalInvalid = 0;
+      let totalReplied = 0;
       let totalSubmitted = 0;
       const allLeadIds: string[] = [];
       let lastData: any = null;
@@ -539,6 +551,7 @@ export function LeadImportModal({
         totalDuplicates += data.duplicates || 0;
         totalBlockedDnc += data.blocked_dnc || 0;
         totalInvalid += data.invalid || 0;
+        totalReplied += data.already_replied || 0;
         totalSubmitted += data.total_submitted || batch.length;
         if (Array.isArray(data.leadIds)) {
           allLeadIds.push(...data.leadIds);
@@ -580,7 +593,7 @@ export function LeadImportModal({
 
       notify(
         'success',
-        `Added ${totalImported} leads (${totalDuplicates} duplicates skipped, ${totalBlockedDnc} blocked)`
+        `Added ${totalImported} leads (${totalDuplicates} duplicates skipped, ${totalBlockedDnc} blocked)${totalReplied ? `. ${totalReplied} of them replied to you before: check you want to email them again` : ''}`
       );
 
       setManualText('');
@@ -595,8 +608,9 @@ export function LeadImportModal({
       setImportFileFormat('');
       setCsvColumnMap({});
       setQuotaPreview(null);
+      setVerifyOnUpload(false);
 
-      if (verifyOnUpload && allLeadIds.length > 0) {
+      if (runCheck && allLeadIds.length > 0) {
         try {
           const verRes = await fetch('/api/email/verification/jobs', {
             method: 'POST',
@@ -623,9 +637,11 @@ export function LeadImportModal({
               'error',
               `Insufficient workspace credits (${verData.requiredCredits ?? 0} cr required, ${verData.availableCredits ?? 0} cr available). Visit Billing to top up.`
             );
+          } else {
+            notify('error', `The leads were added, but the email check did not run: ${verData.message || verData.error || 'try it from the Leads page.'}`);
           }
         } catch {
-          // non-fatal
+          notify('error', 'The leads were added, but the email check could not be confirmed. Look at the Leads page before running it again.');
         }
       }
     } catch (err: any) {
@@ -679,7 +695,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'csv'
-                  ? 'bg-brand/15 text-brand border border-brand/30'
+                  ? 'bg-brand/15 text-brand border border-transparent'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -693,7 +709,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'sheets'
-                  ? 'bg-brand/15 text-brand border border-brand/30'
+                  ? 'bg-brand/15 text-brand border border-transparent'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -707,7 +723,7 @@ export function LeadImportModal({
               }}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === 'manual'
-                  ? 'bg-brand/15 text-brand border border-brand/30'
+                  ? 'bg-brand/15 text-brand border border-transparent'
                   : 'text-fg-3 hover:text-fg'
               }`}
             >
@@ -715,7 +731,7 @@ export function LeadImportModal({
             </button>
             <button
               type="button"
-              onClick={() => onOpenChange(false)}
+              onClick={discardAndClose}
               className="p-1 rounded-md text-fg-3 hover:text-fg ml-1"
               aria-label="Close Add Leads modal"
             >
@@ -786,14 +802,14 @@ export function LeadImportModal({
                   <input
                     type="text"
                     placeholder="First Name"
-                    value={singleFirstName}
+                    value={singleFirstName} maxLength={MAX.personName}
                     onChange={(e) => setSingleFirstName(e.target.value)}
                     className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
                   <input
                     type="text"
                     placeholder="Last Name"
-                    value={singleLastName}
+                    value={singleLastName} maxLength={MAX.personName}
                     onChange={(e) => setSingleLastName(e.target.value)}
                     className="bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-fg focus:outline-none focus:border-brand"
                   />
@@ -809,12 +825,13 @@ export function LeadImportModal({
 
               <div>
                 <label className="block text-xs font-medium text-fg-3 mb-1.5">
-                  Bulk Paste (One per line: <code className="text-fg-2">email</code> or{' '}
-                  <code className="text-fg-2">email, first_name, last_name, company</code>)
+                  Bulk Paste (One per line: <code className="text-fg-2">email, first_name, last_name, company</code>, or for
+                  WhatsApp <code className="text-fg-2">phone, full name, company</code>. Numbers without a country code are read as India, +91.)
                 </label>
                 <textarea
                   rows={6}
                   value={manualText}
+                  maxLength={2_000_000}
                   onChange={(e) => setManualText(e.target.value)}
                   placeholder={
                     'alex.rivera@acme.io, Alex, Rivera, Acme Corp\npriya.nair@northstar.in, Priya, Nair, Northstar Labs\nhttps://linkedin.com/in/dev-patel, Dev, Patel, CloudScale'
@@ -863,7 +880,7 @@ export function LeadImportModal({
                 {parseError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger flex items-start gap-2"
+                    className="p-3 rounded-lg bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -911,14 +928,14 @@ export function LeadImportModal({
                 <div
                   className={`mx-auto mb-2.5 w-11 h-11 rounded-xl flex items-center justify-center border transition-transform duration-200 will-change-transform ${
                     isDragOver
-                      ? 'bg-brand/20 border-brand/50 -translate-y-1.5 scale-105 text-brand'
+                      ? 'bg-brand/20 border-transparent -translate-y-1.5 scale-105 text-brand'
                       : 'bg-surface-2 border-tint/[0.08] group-hover:-translate-y-0.5 text-brand'
                   }`}
                 >
                   {isParsingFile ? (
                     <RefreshCw className="w-5 h-5 animate-spin text-brand" />
                   ) : isDragOver ? (
-                    <Sparkles className="w-5 h-5" />
+                    <AiMark className="w-5 h-5" />
                   ) : (
                     <UploadCloud className="w-5 h-5" />
                   )}
@@ -942,7 +959,7 @@ export function LeadImportModal({
                 <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-surface-2 border border-success/25 text-xs">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <FileCheck2 className="w-4 h-4 text-success shrink-0" />
-                    <span className="px-1.5 py-0.5 rounded bg-brand/20 border border-brand/30 text-[10px] font-mono font-semibold text-brand shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-brand/20 border border-transparent text-[10px] font-mono font-semibold text-brand shrink-0">
                       {importFileFormat || 'FILE'}
                     </span>
                     <span className="font-medium text-fg truncate">{importFileName}</span>
@@ -975,7 +992,7 @@ export function LeadImportModal({
               {parseError && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-xl bg-danger/10 border border-danger/40 text-xs text-danger flex items-start gap-2.5"
+                  className="p-3.5 rounded-xl bg-danger/10 border border-transparent text-xs text-danger flex items-start gap-2.5"
                 >
                   <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
@@ -989,7 +1006,7 @@ export function LeadImportModal({
 
           {/* Shared Smart Column Mapper for Upload / Google Sheets */}
           {(tab === 'csv' || tab === 'sheets') && csvHeaders.length > 0 && (() => {
-            const customCount = Object.values(csvColumnMap).filter((v) => v === 'custom').length;
+            const customCount = countCustom(csvColumnMap);
             return (
               <div className="space-y-3 pt-1">
                 <div className="flex items-center justify-between">
@@ -999,7 +1016,7 @@ export function LeadImportModal({
                   <span
                     className={`px-2.5 py-1 rounded-full border text-[11px] tabular-nums font-medium ${
                       customCount >= MAX_CUSTOM_VARIABLES
-                        ? 'bg-warning/15 border-warning/30 text-warning'
+                        ? 'bg-warning/15 border-transparent text-warning'
                         : 'bg-surface-2 border-tint/[0.08] text-fg-2'
                     }`}
                   >
@@ -1033,12 +1050,16 @@ export function LeadImportModal({
                                 value={mapped}
                                 onValueChange={(val) => handleColumnMapChange(header, val)}
                                 options={[
-                                  { value: 'email', label: 'Email *' },
+                                  { value: 'email', label: 'Email' },
+                                  { value: 'full_name', label: 'Full Name' },
                                   { value: 'first_name', label: 'First Name' },
                                   { value: 'last_name', label: 'Last Name' },
                                   { value: 'company', label: 'Company' },
                                   { value: 'job_title', label: 'Job Title' },
                                   { value: 'phone', label: 'Phone' },
+                                  { value: 'phone_2', label: 'Phone 2 (backup)' },
+                                  { value: 'phone_3', label: 'Phone 3 (backup)' },
+                                  { value: 'dial_code', label: 'Phone Country Code' },
                                   { value: 'website', label: 'Website' },
                                   { value: 'country', label: 'Country' },
                                   { value: 'state', label: 'State / Region' },
@@ -1077,6 +1098,21 @@ export function LeadImportModal({
                     </tbody>
                   </table>
                 </div>
+
+                {(mappedTargets.includes('phone') || mappedTargets.includes('phone_2')) && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+                    <span className="text-fg-3">Phone numbers without a country code are from</span>
+                    <div className="w-56">
+                      <Select value={phoneCountry} onValueChange={setPhoneCountry} options={phoneCountries} />
+                    </div>
+                    {unreadablePhones.length > 0 && (
+                      <span className="text-warning">
+                        {unreadablePhones.length.toLocaleString()} phone number{unreadablePhones.length === 1 ? '' : 's'} can&apos;t be read, like row{' '}
+                        {unreadablePhones[0].index + 1} ({unreadablePhones[0].rawPhone.slice(0, 24)}).
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -1087,8 +1123,8 @@ export function LeadImportModal({
               role="alert"
               className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
                 quotaPreview.remaining_leads === 0
-                  ? 'bg-danger/10 border-danger/40 text-danger'
-                  : 'bg-warning/10 border-warning/40 text-warning'
+                  ? 'bg-danger/10 border-transparent text-danger'
+                  : 'bg-warning/10 border-transparent text-warning'
               }`}
             >
               <AlertTriangle
@@ -1125,48 +1161,36 @@ export function LeadImportModal({
             </div>
           )}
 
-          {/* Verify Emails Before Sending Card */}
-          {!(uploadSummary && !uploadSummary.error) && tab !== 'manual' && parsedImportRows.length > 0 && (() => {
-            const cost = Math.round(parsedImportRows.length * verifyRate * 100) / 100;
-            const avail = creditBalance ?? 0;
-            const hasEnough = creditBalance === null || avail >= cost;
-            return (
-              <div className="p-3.5 rounded-xl border border-tint/[0.08] bg-surface-2 space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-success mt-0.5 shrink-0" />
-                    <div>
-                      <div className="text-xs font-semibold text-fg">
-                        Check emails on upload
-                      </div>
-                      <ul className="mt-1 space-y-0.5 text-[11px] text-fg-3">
-                        <li>• Prevents high bounce rates &amp; protects domain reputation</li>
-                        <li>• Avoids automatic campaign pauses from invalid/disposable addresses</li>
-                        <li>• Improves primary inbox placement across Google &amp; Microsoft</li>
-                      </ul>
-                    </div>
-                  </div>
-                  <Checkbox
-                    checked={verifyOnUpload && hasEnough}
-                    disabled={!hasEnough}
-                    onCheckedChange={(v) => setVerifyOnUpload(Boolean(v))}
-                  />
-                </div>
-                <div className="flex items-center justify-between pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
-                  <span className="text-fg-2">
-                    {verifyRate.toLocaleString()} credits per lead · Total:{' '}
-                    <strong className="text-fg">{cost.toLocaleString()} credits</strong>{' '}
-                    <span className="text-fg-3">
-                      (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
-                    </span>
+          {/* Optional paid email check: off until ticked, on all three tabs */}
+          {!(uploadSummary && !uploadSummary.error) && check.count > 0 && (
+            <div className="p-3.5 rounded-xl border border-line bg-surface-2 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <Checkbox
+                  id="lead-import-email-check"
+                  className="mt-px"
+                  checked={check.run}
+                  disabled={!check.affordable || isImporting}
+                  onCheckedChange={setVerifyOnUpload}
+                />
+                <label htmlFor="lead-import-email-check" className={check.affordable ? 'cursor-pointer' : ''}>
+                  <span className="block text-xs font-semibold text-fg">Check these emails (optional, paid)</span>
+                  <span className="mt-0.5 block text-[11px] text-fg-3">
+                    Finds invalid and throwaway addresses before you send, so fewer emails bounce.
                   </span>
-                  {!hasEnough && (
-                    <span className="text-danger font-medium">Insufficient credits</span>
-                  )}
-                </div>
+                </label>
               </div>
-            );
-          })()}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-tint/[0.06] text-[11px] tabular-nums">
+                <span className="text-fg-2">
+                  <CreditCoin size={14} className="mr-1.5" />
+                  Up to <strong className="text-fg">{check.cost.toLocaleString()} credits</strong> ({verifyRate.toLocaleString()} per email){' '}
+                  <span className="text-fg-3">
+                    (Available: {creditBalance !== null ? creditBalance.toLocaleString() : '...'} credits)
+                  </span>
+                </span>
+                {!check.affordable && <span className="text-danger font-medium">Insufficient credits</span>}
+              </div>
+            </div>
+          )}
 
           {/* Multi-Stage Lead Upload Progress Bar & Summary */}
           {uploadProgress && (
@@ -1197,8 +1221,8 @@ export function LeadImportModal({
             <div
               className={`p-3.5 rounded-xl border text-xs ${
                 uploadSummary.error
-                  ? 'bg-danger/10 border-danger/30 text-danger'
-                  : 'bg-success/10 border-success/30 text-success'
+                  ? 'bg-danger/10 border-transparent text-danger'
+                  : 'bg-success/10 border-transparent text-success'
               }`}
             >
               {uploadSummary.error ? (
@@ -1210,13 +1234,13 @@ export function LeadImportModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-fg">Upload Complete:</span>
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-                    <span className="px-2 py-0.5 rounded bg-success/15 text-success border border-success/30 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-success/15 text-success border border-transparent whitespace-nowrap">
                       Added: {uploadSummary.imported.toLocaleString()}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-surface-3 text-fg-2 border border-line whitespace-nowrap">
                       Skipped Duplicates: {uploadSummary.duplicates.toLocaleString()}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-danger/15 text-danger border border-danger/30 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-danger/15 text-danger border border-transparent whitespace-nowrap">
                       On your blocklist: {uploadSummary.blocked_dnc.toLocaleString()}
                     </span>
                   </div>
@@ -1229,7 +1253,7 @@ export function LeadImportModal({
         <DialogFooter>
           <button
             type="button"
-            onClick={() => onOpenChange(false)}
+            onClick={discardAndClose}
             className="px-3.5 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg-2 hover:text-fg transition-colors"
           >
             {uploadSummary && !uploadSummary.error ? 'Done' : 'Cancel'}
@@ -1251,10 +1275,13 @@ export function LeadImportModal({
               type="button"
               onClick={() => executeImport(true)}
               disabled={isImporting || isCheckingQuota}
-              className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
-              <span>Import First {quotaPreview.remaining_leads.toLocaleString()} Leads</span>
+              <span>
+                Import First {quotaPreview.remaining_leads.toLocaleString()} Leads
+                {check.run && ` and check emails (up to ${checkCost(Math.min(check.count, quotaPreview.remaining_leads + (quotaPreview.existing_leads || 0)), verifyRate).toLocaleString()} credits)`}
+              </span>
             </button>
           ) : (
             <button
@@ -1265,13 +1292,14 @@ export function LeadImportModal({
                 isCheckingQuota ||
                 isQuotaBlockedAll ||
                 candidateLeads.length === 0 ||
-                (tab !== 'manual' && !Object.values(csvColumnMap).includes('email'))
+                (tab !== 'manual' && !canImportTable)
               }
               className="px-4 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isImporting && <ScalePodsMicroLoader variant="thinking" size={14} />}
               <span>
                 Import {candidateLeads.length > 0 ? `${candidateLeads.length.toLocaleString()} ` : ''}Leads
+                {check.run && ` and check emails (up to ${check.cost.toLocaleString()} credits)`}
               </span>
             </button>
           )}

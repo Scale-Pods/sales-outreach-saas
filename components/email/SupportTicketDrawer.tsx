@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SupportAttachmentRef } from '@/lib/email/support-attachments';
+import { FieldSelect } from '@/components/email/ui/FieldSelect';
 
 interface SupportTicket {
   id: string;
@@ -321,7 +322,7 @@ export function SupportTicketDrawer({
                 <ArrowLeft className="w-3.5 h-3.5" />
               </button>
             )}
-            <div className="w-7 h-7 rounded-lg bg-brand/15 border border-brand/30 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-brand/15 border border-transparent flex items-center justify-center shrink-0">
               <LifeBuoy className="w-4 h-4 text-brand" />
             </div>
             <div className="min-w-0">
@@ -360,7 +361,7 @@ export function SupportTicketDrawer({
         </header>
 
         {error && (
-          <div className="mx-4 mt-3 text-xs text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2">
+          <div className="mx-4 mt-3 text-xs text-danger bg-danger/10 border border-transparent rounded-lg px-3 py-2">
             {error}
           </div>
         )}
@@ -402,7 +403,7 @@ export function SupportTicketDrawer({
                     <span className="text-xs font-semibold text-fg truncate">
                       #{t.ticket_number} · {t.subject}
                     </span>
-                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-fg-2 shrink-0">
+                    <span className="text-[11px] font-medium capitalize px-2 py-0.5 rounded bg-surface-2 border border-tint/[0.08] text-fg-2 shrink-0">
                       {t.status}
                     </span>
                   </div>
@@ -440,7 +441,7 @@ export function SupportTicketDrawer({
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
                 <label className="block text-[11px] font-medium text-fg-2 mb-1">Category</label>
-                <select
+                <FieldSelect
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-2 text-xs text-fg outline-none"
@@ -450,11 +451,11 @@ export function SupportTicketDrawer({
                       {c.label}
                     </option>
                   ))}
-                </select>
+                </FieldSelect>
               </div>
               <div className="min-w-0">
                 <label className="block text-[11px] font-medium text-fg-2 mb-1">Priority</label>
-                <select
+                <FieldSelect
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as any)}
                   className="w-full min-w-0 truncate pr-8 bg-surface-2 border border-tint/[0.08] rounded-lg px-2.5 py-2 text-xs text-fg outline-none"
@@ -463,7 +464,7 @@ export function SupportTicketDrawer({
                   <option value="normal">Normal</option>
                   <option value="high">High</option>
                   <option value="urgent">Urgent</option>
-                </select>
+                </FieldSelect>
               </div>
             </div>
 
@@ -552,7 +553,7 @@ export function SupportTicketDrawer({
                     key={m.id}
                     className={`max-w-[88%] rounded-xl p-3 space-y-2 border ${
                       isCust
-                        ? 'ml-auto bg-brand/15 border-brand/30 text-fg'
+                        ? 'ml-auto bg-brand/15 border-transparent text-fg'
                         : 'mr-auto bg-surface border-tint/[0.08] text-fg'
                     }`}
                   >
@@ -654,6 +655,7 @@ export function SupportTicketDrawer({
                 <textarea
                   rows={2}
                   value={replyBody}
+                  maxLength={8000}
                   onChange={(e) => setReplyBody(e.target.value)}
                   placeholder="Write a reply to engineering..."
                   className="flex-1 bg-surface-2 border border-tint/[0.08] focus:border-brand rounded-lg px-3 py-2 text-xs text-fg outline-none resize-none"

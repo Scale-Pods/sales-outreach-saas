@@ -46,6 +46,10 @@ const IMPERATIVE_MUTATION_RE =
 const INLINE_MUTATION_RE =
   /\b(pause|resume|activate|deactivate)\s+(the\s+)?(campaign|inbox|email\s+account|account|subsequence|agent)\b|\b(update|change|set)\s+(the\s+)?(send_window|send_window_start|send_window_end|daily_limit|daily_send_limit|timezone|bounce_rate_threshold|stop_on_reply)\b|\b(add|move)\s+.*\b(to\s+(the\s+)?(global\s+)?blocklist|to\s+campaign)\b/i;
 
+// WhatsApp, Outreach and CRM asks that need this workspace's own data or prepare a draft
+const CROSS_CHANNEL_RE =
+  /\b(my|our|this|that|the\s+last|the\s+latest)\s+(whatsapp\s+(campaigns?|templates?|results?|replies)|email\s+campaigns?|outreach(es)?|pipeline)\b|\bhow\s+(did|is|are|was|were)\s+.{0,60}\b(campaigns?|outreach)\b|\b(create|prepare|build|set\s+up|make|draft|plan)\b.{0,60}\b(whatsapp\s+(campaign|follow[- ]?up|sequence)|outreach|campaign\s+for)\b|\b(move|mark|set)\b.{0,60}\b(meeting\s+(booked|completed|done)|proposal\s+sent|won|lost|interested|deal|stage)\b/i;
+
 const TROUBLESHOOT_FREE_CHAT_RE =
   /\b(didn['’]?t\s+receive|not\s+receiving|not\s+in\s+spam|not\s+arriving|missing\s+email|how\s+do\s+ai\s+credits\s+work|free\s+chat\s+limit|list[- ]unsubscribe|rfc\s*8058|setup\s+vapi|set\s+up\s+vapi|apple\s+mpp)\b/i;
 
@@ -94,6 +98,14 @@ export function classifyIntentTier(input: IntentClassificationInput): IntentClas
       tier: 'free_chat',
       reason: 'product_howto_or_navigation',
       confidence: 0.95,
+    };
+  }
+
+  if (CROSS_CHANNEL_RE.test(msg)) {
+    return {
+      tier: 'metered_agent',
+      reason: 'cross_channel_workspace',
+      confidence: 0.9,
     };
   }
 

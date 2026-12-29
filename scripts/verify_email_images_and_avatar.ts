@@ -55,11 +55,11 @@ const uploadAt = avatar.indexOf(".upload(objectPath");
 const removeAt = avatar.indexOf(".remove(oldPaths)");
 check('avatar removes old files only after the new upload', uploadAt > 0 && removeAt > uploadAt, { uploadAt, removeAt });
 
-const layout = read('app/dashboard/layout.tsx');
+const layout = read('app/dashboard/shell.tsx');
 check('sidebar shows profile photo', /userAvatarUrl/.test(layout) && /scalepods:profile-updated/.test(layout));
 
 const popover = read('components/email/editor/ImagePopover.tsx');
-check('editor offers an upload', /Upload image/.test(popover) && /\/api\/email\/images/.test(popover));
+check('editor offers an upload', /Upload picture/.test(popover) && /\/api\/email\/images/.test(popover));
 
 if (failures > 0) {
   console.log(`${failures} failure(s)`);

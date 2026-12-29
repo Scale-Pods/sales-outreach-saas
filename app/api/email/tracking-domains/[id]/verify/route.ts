@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { publicMessage } from '@/lib/email/public-message';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, requireWorkspaceRole } from '@/lib/email/workspace';
 import { checkAndVerifyTrackingDomain } from '@/lib/email/tracking-domains';
@@ -31,7 +32,7 @@ export async function POST(
     });
   } catch (err: any) {
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to verify tracking domain' },
+      { success: false, error: publicMessage(err, 'Failed to verify tracking domain') },
       { status: 400 }
     );
   }

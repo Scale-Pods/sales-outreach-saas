@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { getActiveWorkspace } from '@/lib/email/workspace';
-import { enforceRateLimit } from '@/lib/email/rate-limit';
+import { enforcePersistentRateLimit } from '@/lib/email/rate-limit';
 import { emailLlmFetch } from '@/lib/email/ai-budget';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rateLimited = enforceRateLimit({
+    const rateLimited = await enforcePersistentRateLimit({
       namespace: 'ai_agent_upload',
       limit: 15,
       windowMs: 60_000,
@@ -113,7 +113,8 @@ export async function POST(request: NextRequest) {
       });
 
     if (uploadErr) {
-      return NextResponse.json({ success: false, error: `Storage upload failed: ${uploadErr.message}` }, { status: 500 });
+      console.error('[ai-agent] upload failed:', uploadErr.message);
+      return NextResponse.json({ success: false, error: 'The file could not be uploaded. Please try again.' }, { status: 500 });
     }
 
     let extractedText: string | null = null;

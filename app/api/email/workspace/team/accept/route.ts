@@ -1,9 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
+import { alertTeamChange } from '@/lib/security/alerts';
 import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { setWorkspaceCookie } from '@/lib/email/cookies';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +76,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const token = typeof body.token === 'string' ? body.token.trim() : '';
     if (!token) {
       return NextResponse.json({ success: false, error: 'Invite token is required' }, { status: 400 });
@@ -158,6 +162,8 @@ export async function POST(request: NextRequest) {
       request,
       metadata: { role: assignedRole },
     });
+
+    after(() => alertTeamChange(invite.workspace_id, `${user.email} joined your team as ${assignedRole}`));
 
     const res = NextResponse.json({
       success: true,

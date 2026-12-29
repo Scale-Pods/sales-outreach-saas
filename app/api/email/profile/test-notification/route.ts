@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { getWorkspaceNotificationSettings, sendTestReplyNotification } from '@/lib/email/reply-notifications';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,8 @@ export async function POST(request: NextRequest) {
 
     const workspace = await getActiveWorkspace(supabase, user);
     const body = await request.json().catch(() => ({}));
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const settings = await getWorkspaceNotificationSettings(workspace.id);
     const targetEmail = (typeof body.notify_email === 'string' && body.notify_email.trim())
       ? body.notify_email.trim()

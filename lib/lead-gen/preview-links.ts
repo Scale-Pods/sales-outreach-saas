@@ -122,6 +122,92 @@ export function buildPdlPreviewTarget(input: CanonicalIcpFilters | Partial<LeadG
   };
 }
 
+/**
+ * Prospeo and Forager have no documented way to fill their search pages from a link, so the
+ * filters are written out under the names to set them by.
+ */
+function filterList(filters: CanonicalIcpFilters, names: Partial<Record<keyof CanonicalIcpFilters, string>>): string {
+  const lines: string[] = [];
+  const add = (key: keyof CanonicalIcpFilters, value: string) => {
+    const name = names[key];
+    if (name && value) lines.push(`${name}: ${value}`);
+  };
+  const list = (v?: string[]) => (v || []).join(', ');
+  add('titles', list(filters.titles));
+  add('excludeTitles', list(filters.excludeTitles));
+  add('seniorities', list(filters.seniorities).replace(/_/g, ' '));
+  add('departments', list(filters.departments));
+  add('personLocations', list(filters.personLocations));
+  add('companyLocations', list(filters.companyLocations));
+  add('industries', list(filters.industries));
+  add('keywords', list(filters.keywords));
+  add('companyNames', list(filters.companyNames));
+  add('companyDomains', list(filters.companyDomains));
+  add('companySize', filters.companySize || '');
+  add('companyType', String(filters.companyType || '').replace(/_/g, ' '));
+  add('technologies', list(filters.technologies));
+  add('revenueRange', filters.revenueRange || '');
+  add('fundingStage', filters.fundingStage || '');
+  return lines.join('\n') || 'No filters set yet.';
+}
+
+export function buildProspeoPreviewTarget(input: CanonicalIcpFilters | Partial<LeadGenFilters>): {
+  url: string;
+  filterList: string;
+} {
+  const filters = 'titles' in input && Array.isArray(input.titles)
+    ? (input as CanonicalIcpFilters)
+    : sanitizeIcpFilters(input);
+  return {
+    url: 'https://app.prospeo.io/search/people',
+    // The names Prospeo's search page uses.
+    filterList: filterList(filters, {
+      titles: 'Job Title',
+      excludeTitles: 'Job Title (exclude)',
+      seniorities: 'Seniority',
+      departments: 'Department',
+      personLocations: 'Location',
+      companyLocations: 'Company location',
+      industries: 'Industry',
+      keywords: 'Company Attributes (keywords)',
+      companyNames: 'Company',
+      companyDomains: 'Company',
+      companySize: 'Employee Headcount',
+      companyType: 'Company Attributes (type)',
+      technologies: 'Technologies',
+      revenueRange: 'Revenue',
+      fundingStage: 'Funding',
+    }),
+  };
+}
+
+export function buildForagerPreviewTarget(input: CanonicalIcpFilters | Partial<LeadGenFilters>): {
+  url: string;
+  filterList: string;
+} {
+  const filters = 'titles' in input && Array.isArray(input.titles)
+    ? (input as CanonicalIcpFilters)
+    : sanitizeIcpFilters(input);
+  return {
+    url: 'https://app.forager.ai/people-search',
+    // Forager has no seniority, department or company type filter.
+    filterList: filterList(filters, {
+      titles: 'Job title',
+      excludeTitles: 'Job title (exclude)',
+      personLocations: 'Person location',
+      companyLocations: 'Company location',
+      industries: 'Industry',
+      keywords: 'Company keywords',
+      companyNames: 'Company',
+      companyDomains: 'Company domain',
+      companySize: 'Employees',
+      technologies: 'Technologies',
+      revenueRange: 'Revenue',
+      fundingStage: 'Funding',
+    }),
+  };
+}
+
 export function buildPreviewLinks(
   input: CanonicalIcpFilters | Partial<LeadGenFilters>,
   platform: 'all' | Exclude<LeadGenProviderId, 'mock'> = 'all'
@@ -139,6 +225,12 @@ export function buildPreviewLinks(
   }
   if (platform === 'all' || platform === 'pdl') {
     bundle.pdl = buildPdlPreviewTarget(filters);
+  }
+  if (platform === 'all' || platform === 'prospeo') {
+    bundle.prospeo = buildProspeoPreviewTarget(filters);
+  }
+  if (platform === 'all' || platform === 'forager') {
+    bundle.forager = buildForagerPreviewTarget(filters);
   }
   return bundle;
 }

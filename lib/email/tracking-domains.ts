@@ -101,7 +101,7 @@ export async function createTrackingDomain(
     if (error.code === '23505') {
       throw new Error(`Tracking domain "${domain}" is already registered in this workspace.`);
     }
-    throw new Error(error.message);
+    throw new Error('The tracking domain could not be saved or loaded. Please try again.');
   }
 
   return data;
@@ -143,7 +143,7 @@ export async function checkAndVerifyTrackingDomain(
     .single();
 
   if (updateErr) {
-    throw new Error(updateErr.message);
+    throw new Error('The tracking domain could not be updated. Please try again.');
   }
 
   return { domain: updated, verification };
@@ -160,7 +160,7 @@ export async function listTrackingDomains(workspaceId: string): Promise<CustomTr
     .eq('workspace_id', workspaceId)
     .order('created_at', { ascending: false });
 
-  if (error) throw new Error(error.message);
+  if (error) throw new Error('The tracking domain could not be saved or loaded. Please try again.');
   return data || [];
 }
 
@@ -175,6 +175,6 @@ export async function deleteTrackingDomain(workspaceId: string, domainId: string
     .eq('id', domainId)
     .eq('workspace_id', workspaceId);
 
-  if (error) throw new Error(error.message);
+  if (error) throw new Error('The tracking domain could not be saved or loaded. Please try again.');
   return true;
 }

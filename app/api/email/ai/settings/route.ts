@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError, requireWorkspaceRole } from '@/lib/email/workspace';
 import { getWorkspaceAiSettings } from '@/lib/email/supabase-ai-copilot';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,8 @@ export async function PATCH(request: NextRequest) {
     } catch {
       return bad('Invalid JSON body');
     }
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return bad('Invalid settings payload');
     }

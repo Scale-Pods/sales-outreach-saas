@@ -5,6 +5,7 @@ import { ChevronDown, Clock, PhoneCall, PhoneIncoming, PhoneOutgoing, RefreshCw,
 import { Badge, Button, Callout, EmptyState, Select, StatCard, cx, fmtDate, toast } from "@/components/saas/ui";
 import { useAnalysisSettings, useVoiceApi } from "@/lib/voice/vapi/client";
 import type { CallAnalysis, VapiCall } from "@/lib/voice/vapi/client";
+import { Pager, usePaged } from "@/components/ui/pager";
 import type { VoiceAgent } from "@/lib/voice/agents/templates";
 
 const ACCENT = "#8B5CF6";
@@ -51,6 +52,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [api.vapiConnected, agentFilter]);
 
+    const paged = usePaged(calls ?? [], 10, agentFilter);
     if (!api.vapiConnected) return <EmptyState icon={PhoneCall} title="Connect Vapi to see calls" description="Calls, recordings and sentiment appear here once your Vapi account is connected." />;
 
     const list = calls ?? [];
@@ -99,7 +101,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
                             </tr>
                         </thead>
                         <tbody>
-                            {list.map((c) => {
+                            {paged.rows.map((c) => {
                                 const r = results[c.id];
                                 const isOpen = open === c.id;
                                 const Dir = c.type === "inboundPhoneCall" ? PhoneIncoming : PhoneOutgoing;
@@ -176,6 +178,7 @@ export function CallsPanel({ agents }: { agents: VoiceAgent[] }) {
                             })}
                         </tbody>
                     </table>
+                    <div className="px-4 pb-3"><Pager {...paged.pager} /></div>
                 </div>
             )}
             <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>

@@ -8,6 +8,7 @@
  */
 
 import { fetchAllRows } from './chunked-supabase';
+import { pickAbWinners } from './ab-winner';
 import { createAdminClient } from './supabase/admin';
 import { decryptCredential } from './crypto';
 import {
@@ -26,11 +27,13 @@ import { resolveLeadTimezone, scheduleForLead } from './lead-timezone';
 import {
   applyUnsubscribeBodyAndFooter,
   buildUnsubscribeUrl,
-  flattenHtmlForPlainText,
+  htmlToPlainEmail,
   formatListUnsubscribeHeader,
 } from './unsubscribe';
 import { renderSafeEmailTemplate } from './body-composer';
 import { isEmailSuppressed } from './suppression';
+import { mayContact, type MayContact } from '@/lib/outreach/contact';
+import { clientStore } from '@/lib/outreach/store';
 import { getAppUrl } from './config';
 import { getPublicLinkBase, isProductionRuntime } from './app-url';
 import { sendEmailViaGmail } from './google';
@@ -41,6 +44,7 @@ import {
   markAccountNeedsReconnect,
 } from './google-auth';
 import { sendEmailViaSmtp } from './smtp-imap';
+import { microsoftHostsFor, sendEmailViaMicrosoft } from './microsoft';
 import { InternalAccountRecord, StepVariant } from './types';
 import crypto from 'crypto';
 import { recordWorkerStart, recordWorkerFinish } from './worker-heartbeats';
@@ -66,6 +70,9 @@ import {
   resolveTouchTrackingFlags,
 } from './esp-matcher';
 import { logger } from './logger';
+import { decodeHtmlUrl } from './html-url';
+import { resolveCurrentStep, resolveNextStep } from './step-removal';
+import { leaveSubsequencePatch } from './subsequence-state';
 import { extractProviderCode, recordJobEvent, recordSendAttempt } from './ops-telemetry';
 
 // Global dispatch mutex on globalThis to prevent overlapping background execution
@@ -104,6 +111,8 @@ export function buildInternalAccountRecord(account: any): InternalAccountRecord 
 
   const isOAuth = account.provider === 'google_oauth';
   const isAppPassword = account.provider === 'google_app_password';
+  const isMicrosoft = account.provider === 'microsoft_oauth';
+  const msHosts = isMicrosoft ? microsoftHostsFor(parsedCreds.account_kind) : null;
 
   return {
     id: account.id,
@@ -112,7 +121,13 @@ export function buildInternalAccountRecord(account: any): InternalAccountRecord 
     picture: null,
     status: account.status || 'active',
     scope: parsedCreds.scope || null,
-    auth_type: isOAuth ? 'oauth' : isAppPassword ? 'app_password' : 'custom_imap_smtp',
+    auth_type: isOAuth
+      ? 'oauth'
+      : isMicrosoft
+      ? 'microsoft_oauth'
+      : isAppPassword
+      ? 'app_password'
+      : 'custom_imap_smtp',
     created_at: new Date(account.created_at).getTime(),
     updated_at: new Date(account.updated_at).getTime(),
     last_used_at: account.last_sent_at ? new Date(account.last_sent_at).getTime() : null,
@@ -127,12 +142,12 @@ export function buildInternalAccountRecord(account: any): InternalAccountRecord 
     access_token: parsedCreds.access_token || null,
     token_expiry: parsedCreds.expiry_date || null,
     app_password: parsedCreds.appPassword || parsedCreds.app_password || null,
-    smtp_host: account.smtp_host || parsedCreds.smtp_host || (isAppPassword ? 'smtp.gmail.com' : null),
-    smtp_port: account.smtp_port || parsedCreds.smtp_port || (isAppPassword ? 465 : null),
+    smtp_host: account.smtp_host || parsedCreds.smtp_host || (isAppPassword ? 'smtp.gmail.com' : msHosts?.smtpHost || null),
+    smtp_port: account.smtp_port || parsedCreds.smtp_port || (isAppPassword ? 465 : msHosts?.smtpPort || null),
     smtp_user: parsedCreds.smtp_user || account.email,
     smtp_password: parsedCreds.smtp_pass || parsedCreds.appPassword || null,
-    imap_host: account.imap_host || parsedCreds.imap_host || (isAppPassword ? 'imap.gmail.com' : null),
-    imap_port: account.imap_port || parsedCreds.imap_port || (isAppPassword ? 993 : null),
+    imap_host: account.imap_host || parsedCreds.imap_host || (isAppPassword ? 'imap.gmail.com' : msHosts?.imapHost || null),
+    imap_port: account.imap_port || parsedCreds.imap_port || (isAppPassword ? 993 : msHosts?.imapPort || null),
     imap_user: parsedCreds.imap_user || account.email,
     imap_password: parsedCreds.imap_pass || parsedCreds.appPassword || null,
   };
@@ -184,6 +199,9 @@ export async function rewriteHtmlLinksForTracking(
       continue;
     }
     const clickToken = crypto.randomBytes(24).toString('base64url');
+    // In HTML an address is written with "&amp;". The redirect needs the real address, or
+    // everything after the first "&" (UTM tags, for example) arrives broken.
+    const destinationUrl = decodeHtmlUrl(rawUrl);
     planned.push({
       fullMatch: m.fullMatch,
       newTag: `<a${m.before}href="${opts.baseUrl}/api/email/t/c/${clickToken}"${m.after}>`,
@@ -193,7 +211,7 @@ export async function rewriteHtmlLinksForTracking(
         campaign_id: opts.campaignId,
         campaign_lead_id: opts.campaignLeadId,
         type: 'click',
-        destination_url: rawUrl,
+        destination_url: destinationUrl,
       },
     });
   }
@@ -211,7 +229,8 @@ export async function rewriteHtmlLinksForTracking(
   }
 
   let rewritten = html;
-  for (const p of planned) rewritten = rewritten.replace(p.fullMatch, p.newTag);
+  // A function, so "$&" or "$1" inside a link is never read as a replacement pattern.
+  for (const p of planned) rewritten = rewritten.replace(p.fullMatch, () => p.newTag);
   return rewritten;
 }
 
@@ -463,7 +482,8 @@ export async function runDispatchPass(
     };
 
     const campRead = await fetchAllRows<any>(buildCampQuery, { maxRows: 50_000 });
-    const campaigns = campRead.rows;
+    // WhatsApp campaigns share the table and are sent by lib/whatsapp/campaigns.ts
+    const campaigns = campRead.rows.filter((c: any) => (c?.channel ?? 'email') === 'email');
     const campErr = campRead.error;
     if (campErr) {
       throw new Error(`Failed to query active campaigns: ${campErr.message}`);
@@ -601,6 +621,26 @@ export async function runDispatchPass(
         }
       }
 
+      // "New leads per day": once that many first emails went out today, only follow-ups are sent.
+      const newLeadCap = Number(campaign.new_leads_per_day) > 0 ? Number(campaign.new_leads_per_day) : null;
+      let newLeadsToday = 0;
+      if (newLeadCap) {
+        const { count, error: newCountErr } = await admin
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('workspace_id', campaign.workspace_id)
+          .eq('campaign_id', campaign.id)
+          .eq('direction', 'outbound')
+          .is('sent_by_user_id', null)
+          .is('in_reply_to', null)
+          .gte(
+            'received_at',
+            makeZonedDate(tzParts.year, tzParts.month, tzParts.day, 0, 0, campaign.timezone || 'Asia/Kolkata').toISOString()
+          );
+        // If today's count can't be read, start no new leads rather than go over the cap.
+        newLeadsToday = newCountErr ? newLeadCap : count || 0;
+      }
+
       // Check sending schedule window & days unless campaign has an exact step explicitly allowed outside Global Window
       const hasDueExactStep = steps.some(
         (s: any) =>
@@ -628,9 +668,10 @@ export async function runDispatchPass(
         .select('email_account_id, email_accounts(*)')
         .eq('campaign_id', campaign.id);
 
+      // Only this workspace's own mailboxes, whatever the campaign's rows say.
       const rawAssignedAccounts = (assignedLinks || [])
         .map((l: any) => l.email_accounts)
-        .filter(Boolean);
+        .filter((a: any) => a && a.workspace_id === campaign.workspace_id);
 
       if (rawAssignedAccounts.length === 0) {
         result.details.push({
@@ -665,6 +706,9 @@ export async function runDispatchPass(
         }
       } catch (_) {}
 
+      // Stop testing a step once one version is clearly ahead (when the campaign asks for that).
+      await pickAbWinners(admin, campaign, steps as any[], nowIso);
+
       // Claim eligible leads until rate limit or no pending leads
       let claimedCount = 0;
       const maxBatchPerCampaign = 10;
@@ -688,7 +732,11 @@ export async function runDispatchPass(
         let claimedLead: any = null;
         let claimErr: any = null;
 
-        if (options?.nowOverride) {
+        if (newLeadCap && newLeadsToday >= newLeadCap) {
+          const followUp = await claimNextFollowUp(admin, campaign.id, nowTs, nowIso);
+          claimErr = followUp.error;
+          claimedLead = followUp.lead;
+        } else if (options?.nowOverride) {
           // Deterministic time-travel claim matching SQL RPC eligibility against `nowIso`
           const { data: candidates, error: candErr } = await admin
             .from('campaign_leads')
@@ -763,6 +811,7 @@ export async function runDispatchPass(
           .from('leads')
           .select('*')
           .eq('id', claimedLead.lead_id)
+          .eq('workspace_id', campaign.workspace_id)
           .single();
 
         if (!leadData) {
@@ -772,6 +821,21 @@ export async function runDispatchPass(
               status: 'failed',
               dispatch_lock_until: null,
               last_error: 'Lead record missing from directory',
+              updated_at: nowIso,
+            })
+            .eq('id', claimedLead.id);
+          result.failed++;
+          continue;
+        }
+
+        // WhatsApp-only leads (a phone number, no email) can't get an email step.
+        if (!leadData.email || !String(leadData.email).includes('@')) {
+          await admin
+            .from('campaign_leads')
+            .update({
+              status: 'failed',
+              dispatch_lock_until: null,
+              last_error: 'Lead has no email address (WhatsApp-only lead)',
               updated_at: nowIso,
             })
             .eq('id', claimedLead.id);
@@ -792,7 +856,7 @@ export async function runDispatchPass(
         }
 
         // DNC Scrubbing: Check active workspace suppression (respecting resubscribed_at)
-        const blocklistHit = await isEmailSuppressed(admin, campaign.workspace_id, leadEmail);
+        const blocklistHit = await isEmailSuppressed(admin, campaign.workspace_id, leadEmail, { strict: true });
 
         if (blocklistHit) {
           await admin
@@ -849,11 +913,61 @@ export async function runDispatchPass(
             continue;
         }
 
+        // The rules every channel shares: opted out on any channel, replied, taken over, paused,
+        // today's limit. A follow-up written for someone who replied only stops on a later reply.
+        let may: MayContact;
+        try {
+          may = await mayContact(clientStore(admin), {
+            workspaceId: campaign.workspace_id,
+            channel: 'email',
+            leadId: claimedLead.lead_id,
+            email: leadEmail,
+            enrolledAt:
+              claimedLead.subsequence_id && claimedLead.replied_at
+                ? new Date(Date.parse(claimedLead.replied_at) + 1000).toISOString()
+                : claimedLead.created_at,
+            stopOnReply: campaign.stop_on_reply,
+            outreachId: campaign.outreach_id,
+            timezone: campaign.timezone,
+            now,
+          });
+        } catch (checkErr: any) {
+          // Not knowing whether they may be contacted, nothing is sent.
+          console.error('[dispatch] may contact:', checkErr?.message);
+          may = { ok: false, reason: 'paused', message: "Couldn't check whether this person may be emailed. It tries again in an hour." };
+        }
+        if (!may.ok) {
+          const patch: Record<string, unknown> =
+            may.reason === 'opted_out'
+              ? { status: 'unsubscribed', unsubscribed_at: nowIso, next_send_at: null }
+              : may.reason === 'replied'
+                ? { status: 'replied', next_send_at: null }
+                : may.reason === 'bad_address'
+                  ? { status: 'failed', next_send_at: null }
+                  : {
+                      status: 'pending',
+                      next_send_at: may.until ?? new Date(nowTs + (may.reason === 'paused' ? 1 : 24) * 3600_000).toISOString(),
+                    };
+          await admin
+            .from('campaign_leads')
+            .update({ ...patch, dispatch_lock_until: null, last_error: may.message, updated_at: nowIso })
+            .eq('id', claimedLead.id)
+            .eq('status', 'queued');
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: `skipped_${may.reason}`,
+            reason: may.message,
+          });
+          continue;
+        }
+
         // Determine step (or active subsequence follow-up)
         let isSubsequenceDispatch = false;
         let currentStepOrder = claimedLead.current_step_order || 1;
-        let currentStep =
-          steps.find((s) => s.step_order === currentStepOrder) || steps[0];
+        let currentStep: any = null;
 
         if (claimedLead.subsequence_id) {
           const { data: subseq } = await admin
@@ -881,7 +995,51 @@ export async function runDispatchPass(
                 },
               ],
             };
+          } else {
+            // The subsequence was paused or deleted while this lead waited for it. A lead that
+            // replied or finished the campaign must not get its last step a second time.
+            const leavePatch = await leaveSubsequencePatch(admin, claimedLead, nowIso);
+            if (leavePatch) {
+              await admin.from('campaign_leads').update(leavePatch).eq('id', claimedLead.id);
+              result.skipped++;
+              result.details.push({
+                campaignId: campaign.id,
+                campaignName: campaign.name,
+                leadEmail,
+                action: 'skipped_subsequence_off',
+                reason: 'The follow-up this lead was waiting for is paused or deleted',
+              });
+              continue;
+            }
           }
+        }
+
+        if (!isSubsequenceDispatch) {
+          // The step this lead waits for, or the next one when that step was removed.
+          currentStep = resolveCurrentStep(steps as any[], currentStepOrder);
+          if (!currentStep) {
+            // Steps were removed and nothing is left for this lead: it is done.
+            await admin
+              .from('campaign_leads')
+              .update({
+                status: 'sent',
+                next_send_at: null,
+                dispatch_lock_until: null,
+                subsequence_id: null,
+                updated_at: nowIso,
+              })
+              .eq('id', claimedLead.id);
+            result.skipped++;
+            result.details.push({
+              campaignId: campaign.id,
+              campaignName: campaign.name,
+              leadEmail,
+              action: 'skipped_no_step_left',
+              reason: 'The step this lead was waiting for was removed; no steps are left',
+            });
+            continue;
+          }
+          currentStepOrder = currentStep.step_order;
         }
 
         // Belt-and-suspenders step-level timing gate:
@@ -1181,10 +1339,7 @@ export async function runDispatchPass(
             );
           }
         } else {
-          body = flattenHtmlForPlainText(body)
-            .replace(/<br\s*\/?>/gi, '\n')
-            .replace(/<\/?(p|div)[^>]*>/gi, '\n')
-            .replace(/<[^>]+>/g, '');
+          body = htmlToPlainEmail(body);
         }
 
         // Open tracking pixel injection (only for HTML emails when track_opens is true)
@@ -1278,14 +1433,20 @@ export async function runDispatchPass(
         });
 
         // FINAL PRE-SEND SUPPRESSION GATE (right before SMTP / Gmail transport)
-        const [finalSuppression, freshLeadRow] = await Promise.all([
-          isEmailSuppressed(admin, campaign.workspace_id, leadEmail),
+        const [finalSuppression, freshLeadRow, freshCampaignRow] = await Promise.all([
+          isEmailSuppressed(admin, campaign.workspace_id, leadEmail, { strict: true }),
           admin
             .from('campaign_leads')
             .select('status')
             .eq('id', claimedLead.id)
             .maybeSingle(),
+          admin.from('campaigns').select('status').eq('id', campaign.id).maybeSingle(),
         ]);
+        if (freshLeadRow?.error || freshCampaignRow?.error) {
+          throw new Error(
+            `Could not re-check the lead before sending: ${(freshLeadRow?.error || freshCampaignRow?.error)?.message}`
+          );
+        }
 
         if (finalSuppression || freshLeadRow?.data?.status === 'unsubscribed') {
           await admin
@@ -1310,6 +1471,39 @@ export async function runDispatchPass(
             reason: 'suppressed: unsubscribed',
           });
           continue;
+        }
+
+        // The lead replied, bounced or was removed from the campaign since it was picked up:
+        // leave it as it now is and don't send. ('pending' = its lock ran out; still ours to send.)
+        const freshLeadStatus = freshLeadRow?.data?.status;
+        if (!['queued', 'pending'].includes(String(freshLeadStatus || ''))) {
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'skipped_lead_changed',
+            reason: `Lead is now ${freshLeadStatus || 'removed'}`,
+          });
+          continue;
+        }
+
+        // The campaign was paused (or deleted) after this run started: put the lead back and stop.
+        if (freshCampaignRow?.data?.status !== 'active') {
+          await admin
+            .from('campaign_leads')
+            .update({ status: 'pending', dispatch_lock_until: null, updated_at: nowIso })
+            .eq('id', claimedLead.id)
+            .eq('status', 'queued');
+          result.skipped++;
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            leadEmail,
+            action: 'stopped_campaign_not_active',
+            reason: `Campaign is now ${freshCampaignRow?.data?.status || 'deleted'}`,
+          });
+          break;
         }
 
         // Duplicate-send guard: if an earlier run already sent this step (the email went out
@@ -1409,6 +1603,20 @@ export async function runDispatchPass(
                 throw firstGmailErr;
               }
             }
+          } else if (internalAccount.auth_type === 'microsoft_oauth') {
+            const msRes = await sendEmailViaMicrosoft(selectedAccount, internalAccount, {
+              to: leadEmail,
+              subject,
+              body,
+              isHtml: !trackingFlags.isPlaintext,
+              inReplyTo: inReplyTo || null,
+              references: references || null,
+              listUnsubscribe,
+              listUnsubscribePost,
+              replyTo: selectedAccount.reply_to_email || null,
+            });
+            messageId = msRes.messageId || null;
+            returnedThreadId = msRes.threadId || threadId || null;
           } else {
             const smtpRes = await sendEmailViaSmtp({
               account: internalAccount,
@@ -1468,7 +1676,9 @@ export async function runDispatchPass(
               const withVariant = {
                 ...outboundRow,
                 step_order: isSubsequenceDispatch ? null : currentStepOrder,
-                variant_id: isSubsequenceDispatch ? null : (variant?.id ? String(variant.id) : null),
+                // A subsequence email carries the subsequence's id, so it is never sent twice
+                // (see subsequenceAlreadySent). Step statistics skip rows without a step_order.
+                variant_id: variant?.id ? String(variant.id) : null,
               };
               const first = await admin.from('messages').upsert(withVariant, { onConflict: 'email_account_id,message_id' });
               if (first?.error && isMissingColumnError(first.error, ['step_order', 'variant_id'])) {
@@ -1490,7 +1700,7 @@ export async function runDispatchPass(
           // Check for next sequence step (subsequence dispatches finish after sending)
           const nextStep = isSubsequenceDispatch
             ? null
-            : steps.find((s) => s.step_order === currentStepOrder + 1);
+            : resolveNextStep(steps as any[], currentStepOrder);
 
           if (nextStep) {
             // Compute next send time via Slice 2 scheduling engine
@@ -1571,6 +1781,7 @@ export async function runDispatchPass(
 
           result.sent++;
           campaignSentToday++;
+          if (!claimedLead.sent_at) newLeadsToday++;
           try {
             await incrementMonthlySends(campaign.workspace_id, 1);
             await recordSendAttempt({
@@ -1925,6 +2136,43 @@ export async function runDispatchPass(
 }
 
 /**
+ * Claims the next due follow-up (a lead that already got an email), for campaigns that reached
+ * their "new leads per day" cap. Same rules as claim_next_campaign_lead, minus new leads.
+ */
+export async function claimNextFollowUp(
+  admin: DispatchDb,
+  campaignId: string,
+  nowTs: number,
+  nowIso: string
+): Promise<{ lead: any; error: any }> {
+  // Give back follow-ups an earlier run claimed and never finished.
+  await admin
+    .from('campaign_leads')
+    .update({ status: 'pending', dispatch_lock_until: null })
+    .eq('campaign_id', campaignId)
+    .eq('status', 'queued')
+    .lt('dispatch_lock_until', nowIso);
+  const { data: candidates, error } = await admin
+    .from('campaign_leads')
+    .select('*')
+    .eq('campaign_id', campaignId)
+    .eq('status', 'pending')
+    .not('sent_at', 'is', null)
+    .or(`next_send_at.is.null,next_send_at.lte.${nowIso}`)
+    .order('next_send_at', { ascending: true, nullsFirst: true })
+    .limit(1);
+  const row = candidates?.[0];
+  if (error || !row) return { lead: null, error };
+  const { data: locked, error: lockErr } = await admin
+    .from('campaign_leads')
+    .update({ status: 'queued', dispatch_lock_until: new Date(nowTs + 5 * 60_000).toISOString(), updated_at: nowIso })
+    .eq('id', row.id)
+    .eq('status', 'pending')
+    .select('*');
+  return { lead: locked?.[0] || null, error: lockErr };
+}
+
+/**
  * Adds one to an inbox's sent-today counter in a single UPDATE (migration 057) and returns the new count.
  * Falls back to the old read-modify-write only when the function is not installed yet.
  */
@@ -2002,9 +2250,14 @@ export async function findPriorDispatchSend(
   }
 }
 
+/** Statuses that say the lead's sequence is over; a finished send must not reopen it. */
+const LEAD_STOPPED_STATUSES = ['replied', 'auto_replied', 'unsubscribed', 'bounced'];
+
 /**
  * Moves a lead on after its email went out. Checks the result and retries, because a
  * silent failure here leaves the lead due again and it would get the same email twice.
+ * If the lead replied, unsubscribed or bounced while the email was going out, that status
+ * stays and only the record of the send is saved, so no further follow-up goes out.
  */
 export async function updateCampaignLeadAfterSend(
   admin: DispatchDb,
@@ -2014,7 +2267,17 @@ export async function updateCampaignLeadAfterSend(
 ): Promise<boolean> {
   for (let i = 1; i <= attempts; i++) {
     try {
-      const res = await admin.from('campaign_leads').update(patch).eq('id', campaignLeadId);
+      const { data: current } = await admin
+        .from('campaign_leads')
+        .select('status')
+        .eq('id', campaignLeadId)
+        .maybeSingle();
+      let toSave = patch;
+      if (LEAD_STOPPED_STATUSES.includes(String(current?.status || ''))) {
+        const { status: _status, next_send_at: _nextSendAt, ...sendRecord } = patch;
+        toSave = { ...sendRecord, next_send_at: null };
+      }
+      const res = await admin.from('campaign_leads').update(toSave).eq('id', campaignLeadId);
       if (!res?.error) return true;
       console.error(`[dispatch] lead update after send failed (try ${i}/${attempts}):`, res.error?.message);
     } catch (err: any) {

@@ -5,7 +5,9 @@
 
 import { createAdminClient } from './supabase/admin';
 import { queryInChunks } from './chunked-supabase';
-import { assertCanAddInbox, getWorkspaceEntitlements } from './billing/quotas';
+import { applySendCycle, assertCanAddInbox, getWorkspaceEntitlements } from './billing/quotas';
+import { allowanceWindow, type CycleSubscription } from './billing/cycle';
+import { SUBSCRIPTION_CYCLE_COLUMNS, isMissingFunction } from './billing/plan-credits';
 import { formatQuotaLimit, getQuotaProgressPercent, isUnlimitedQuota } from './billing/format';
 
 export interface WorkspaceQuotaRecord {
@@ -40,19 +42,8 @@ export interface WorkspaceUsageSummary {
 }
 
 /**
- * Calculates next month reset date
- */
-function getNextMonthResetIso(): string {
-  const d = new Date();
-  d.setMonth(d.getMonth() + 1);
-  d.setDate(1);
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
-}
-
-/**
  * Gets or auto-initializes the workspace_quotas record for a workspace.
- * Automatically rolls over monthly usage counter when cycle_resets_at has passed.
+ * The monthly send counter starts again with the billing period (applySendCycle).
  */
 export async function getWorkspaceQuota(workspaceId: string): Promise<WorkspaceQuotaRecord> {
   const admin = createAdminClient();
@@ -67,11 +58,16 @@ export async function getWorkspaceQuota(workspaceId: string): Promise<WorkspaceQ
     throw new Error(`Failed to query workspace quota: ${error.message}`);
   }
 
-  const now = new Date();
+  const { data: sub } = await admin
+    .from('workspace_subscriptions')
+    .select(SUBSCRIPTION_CYCLE_COLUMNS)
+    .eq('workspace_id', workspaceId)
+    .maybeSingle();
 
   // Auto-initialize if missing (idempotent upsert prevents concurrent initialization races)
   if (!data) {
-    const nextReset = getNextMonthResetIso();
+    const { data: ws } = await admin.from('workspaces').select('created_at').eq('id', workspaceId).maybeSingle();
+    const nextReset = allowanceWindow(sub as CycleSubscription | null, (ws as any)?.created_at).end.toISOString();
     const { error: upsertErr } = await admin
       .from('workspace_quotas')
       .upsert(
@@ -103,26 +99,7 @@ export async function getWorkspaceQuota(workspaceId: string): Promise<WorkspaceQ
     return created;
   }
 
-  // Auto-reset monthly sends if cycle has expired
-  if (data.cycle_resets_at && now.getTime() >= new Date(data.cycle_resets_at).getTime()) {
-    const nextReset = getNextMonthResetIso();
-    const { data: updated, error: resetErr } = await admin
-      .from('workspace_quotas')
-      .update({
-        monthly_sends_used: 0,
-        cycle_resets_at: nextReset,
-        updated_at: now.toISOString(),
-      })
-      .eq('workspace_id', workspaceId)
-      .select('*')
-      .single();
-
-    if (!resetErr && updated) {
-      return updated;
-    }
-  }
-
-  return data;
+  return applySendCycle(admin, workspaceId, sub as CycleSubscription | null, data as WorkspaceQuotaRecord);
 }
 
 /**
@@ -298,7 +275,11 @@ export async function checkCanSendEmails(
 export async function incrementMonthlySends(workspaceId: string, count: number = 1): Promise<void> {
   const admin = createAdminClient();
   const quota = await getWorkspaceQuota(workspaceId);
+  const { error } = await admin.rpc('increment_monthly_sends', { p_workspace_id: workspaceId, p_count: count });
+  if (!error) return;
+  if (!isMissingFunction(error)) console.warn('[quotas] send count:', error.message);
 
+  // Before migration 085.
   await admin
     .from('workspace_quotas')
     .update({

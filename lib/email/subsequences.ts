@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/email/supabase/admin';
 import { scheduleForLead } from '@/lib/email/lead-timezone';
+import { subsequenceAlreadySent } from '@/lib/email/subsequence-state';
 import {
   DEFAULT_BUSINESS_DAYS,
   DEFAULT_WINDOW_END,
@@ -131,6 +132,18 @@ export async function evaluateAndEnrollSubsequences(
     existingLeadSub?.subsequence_id === matchedSub.id ||
     existingLeadSub?.status === 'unsubscribed' ||
     existingLeadSub?.status === 'bounced'
+  ) {
+    return { matched: false };
+  }
+
+  // Once per lead: the enrollment mark above is cleared when the email goes out, so a second
+  // click or another reply with the same status would otherwise send the same email again.
+  if (
+    await subsequenceAlreadySent(admin, {
+      workspaceId: input.workspaceId,
+      campaignLeadId: input.campaignLeadId,
+      subsequenceId: matchedSub.id,
+    })
   ) {
     return { matched: false };
   }

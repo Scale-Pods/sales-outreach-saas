@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
     });
     if (limited) return limited;
 
-    const body = await readBoundedJson<Record<string, any>>(request, { maxBytes: 4 * 1024 });
+    const body = await readBoundedJson<Record<string, any>>(request, { input: { names: { name: 'Key name' }, limits: { name: 80 } }, maxBytes: 4 * 1024 });
     if (!body.ok) return body.response;
     const input = validateApiKeyInput(body.data);
     if (!input.ok) return NextResponse.json({ success: false, error: input.error }, { status: 400 });

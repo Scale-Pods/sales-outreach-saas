@@ -7,6 +7,7 @@
  */
 
 import { VOICE_HELP_ARTICLES } from '@/lib/ai/kb/voice-articles';
+import { WHATSAPP_HELP_ARTICLES } from '@/lib/ai/kb/whatsapp-articles';
 
 export interface HelpKbArticle {
   slug: string;
@@ -47,8 +48,8 @@ export const BUNDLED_HELP_ARTICLES: HelpKbArticle[] = [
 
 Open **Email Accounts** (\`/dashboard/email?tab=fleet\`) and press **Connect inbox**. There are three tabs.
 
-### Gmail or Google Workspace: Google OAuth (easiest)
-1. Keep **Google OAuth** selected and press connect.
+### Gmail or Google Workspace: Google (easiest)
+1. Keep **Google** selected and press Continue with Google.
 2. Sign in with the Google account you send from and allow access.
 3. The inbox appears in the list as **Connected**.
 
@@ -59,14 +60,14 @@ If Google says **access blocked** or your admin doesn't allow the app, your Goog
 2. Create an app password at myaccount.google.com/apppasswords. Google shows 16 letters.
 3. In ScalePods, open the **App Password** tab and enter your email and those 16 letters.
 
-### Any other provider: IMAP / SMTP
+### Any other provider
 Use this for Zoho, Hostinger, Titan, GoDaddy and most others.
-1. Open the **IMAP / SMTP** tab.
-2. Pick your provider under **Quick Provider Presets**, or type the SMTP and IMAP server and port from your provider's help page.
+1. Open the **Other provider** tab.
+2. Under **Pick your provider**, choose yours, or type the SMTP and IMAP server and port from your provider's help page.
 3. Enter your email address and password. Some providers need an app password here too.
 
 ### Outlook and Microsoft 365
-One-click Microsoft sign-in is coming soon. Until then, the **Outlook / 365** preset in the IMAP / SMTP tab works if your Microsoft admin allows SMTP sign-in for your mailbox.
+One-click Microsoft sign-in is coming soon. Until then, the **Outlook / 365** preset in the Other provider tab works if your Microsoft admin allows SMTP sign-in for your mailbox.
 
 ## After you connect
 Press the pencil on the inbox to set the name people see, your signature, a daily limit (around 30 to start) and **Slow Ramp**, which starts a new inbox slowly and builds up over two weeks.
@@ -329,11 +330,11 @@ Apple Mail and some security scanners open emails automatically. ScalePods filte
     content_md: `## 4-Pane Unibox & Sales CRM
 
 - Open **Unibox** (\`/dashboard/email?tab=unibox\`) to read sanitized prospect threads, assign conversations to team members, update CRM stages, and log private **Internal Team Notes** (never sent externally).
-- Open **Sales CRM** (\`/dashboard/email?tab=crm\`) to manage deals across pipeline stages.
+- Open **Sales CRM** (\`/dashboard/crm\`) to manage deals from email and WhatsApp across pipeline stages.
 
 ## AI Reply Agents (\`/dashboard/email?tab=agents\`)
 
-Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=agents\`) or Copilot preferences under **AI Copilot** (\`/dashboard/email?tab=ai-settings\`):
+Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=agents\`) or Copilot preferences under **AI Copilot** in the Workspace menu (\`/dashboard/copilot\`):
 - **Modes:** \`review\` (creates drafts for human approval) or \`autopilot\`.
 - **Natural Reply Delay (\`reply_delay_minutes\`):** When \`reply_delay_minutes > 0\`, autopilot saves scheduled drafts with \`scheduled_send_at\` and dispatches them asynchronously on \`cron/tick\` after re-checking DNC and manual replies.
 - **Safety Gates:** \`skip_ooo\`, \`skip_auto_replies\`, \`skip_not_interested\`, \`max_auto_replies_per_lead\`, and prompt-injection delimiters.`,
@@ -368,6 +369,7 @@ Configure workspace AI Reply Agents under **AI Agents** (\`/dashboard/email?tab=
 When Lead Discovery Waterfall is enabled in your workspace (\`NEXT_PUBLIC_ENABLE_LEAD_WATERFALL=true\`), external provider reveals (Apollo, Hunter, People Data Labs) remain strictly separate from **ScalePods AI Credits**. The AI Copilot will never trigger paid external provider reveals automatically without your explicit confirmation.`,
   },
   ...VOICE_HELP_ARTICLES,
+  ...WHATSAPP_HELP_ARTICLES,
   {
     slug: 'ai-credits-audit-logs-and-security',
     title: 'ScalePods AI Credits, Free Chat Tier, Billing & Security Audit Logs',

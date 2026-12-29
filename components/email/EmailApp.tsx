@@ -3,6 +3,7 @@
 import { useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { SecurityAuditLog } from '@/components/email/ActivityLog';
@@ -25,7 +26,6 @@ import {
   KpiRowSkeleton,
   TableSkeleton,
   SplitPaneSkeleton,
-  CardGridSkeleton,
 } from '@/components/email/ui';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { resolveDeepLinkWorkspaceDecision } from '@/lib/email/url-safety';
@@ -43,12 +43,6 @@ const DynamicSkeleton = () => (
 );
 
 const DynamicSplitSkeleton = () => <SplitPaneSkeleton />;
-const DynamicCardsSkeleton = () => (
-  <div className="space-y-4">
-    <KpiRowSkeleton count={4} />
-    <CardGridSkeleton cards={4} />
-  </div>
-);
 
 const SupabaseEmailAccountsView = dynamic(
   () => import('@/components/email/SupabaseEmailAccountsView').then((m) => m.SupabaseEmailAccountsView),
@@ -61,14 +55,6 @@ const SupabaseCampaignsView = dynamic(
 const SupabaseUniboxView = dynamic(
   () => import('@/components/email/SupabaseUniboxView').then((m) => m.SupabaseUniboxView),
   { ssr: false, loading: DynamicSplitSkeleton }
-);
-const SupabaseCrmView = dynamic(
-  () => import('@/components/email/SupabaseCrmView').then((m) => m.SupabaseCrmView),
-  { ssr: false, loading: DynamicCardsSkeleton }
-);
-const SupabaseAiSettingsView = dynamic(
-  () => import('@/components/email/SupabaseAiSettingsView'),
-  { ssr: false, loading: DynamicSkeleton }
 );
 const SupabaseLeadsCrmView = dynamic(
   () => import('@/components/email/SupabaseLeadsCrmView').then((m) => m.SupabaseLeadsCrmView),
@@ -98,7 +84,6 @@ const VerificationResultsModal = dynamic(
 import { Popover, PopoverTrigger, PopoverContent, Select, InfoTooltip } from '@/components/email/ui';
 import type { WorkspaceRole, WorkspaceSummary } from '@/lib/email/workspace';
 import { ConnectedAccount, OutreachLog } from '@/lib/email/types';
-import { createClient } from '@/lib/email/supabase/client';
 import { getUrlParam, setUrlParams } from '@/lib/email/url-state';
 import {
   Inbox,
@@ -112,7 +97,6 @@ import {
   Zap,
   Ban,
   Webhook as WebhookIcon,
-  Sparkles,
   LogOut,
   Building2,
   User,
@@ -121,6 +105,7 @@ import {
   Users,
   Menu,
   Bot,
+  Brain,
   Settings,
   HelpCircle,
   Pin,
@@ -133,6 +118,9 @@ import {
   Search,
   LifeBuoy,
 } from 'lucide-react';
+
+import { CRM_PATH } from '@/lib/crm/shared';
+import { COPILOT_PATH } from '@/lib/ai/business-profile';
 
 type TabView =
   | 'fleet'
@@ -199,6 +187,20 @@ function DashboardContent() {
   const [sessionExpired, setSessionExpired] = useState(false);
 
   // Detect expired Supabase session (HTTP 401 with error === 'Unauthorized') without discarding unsaved form/modal state
+  // On a wide screen the Unibox's workspace, guide and account controls sit in the app's top bar.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (activeTab !== 'unibox') {
+      setHeaderSlot(null);
+      return;
+    }
+    const wide = window.matchMedia('(min-width: 1280px)');
+    const place = () => setHeaderSlot(wide.matches ? document.getElementById('sp-page-actions') : null);
+    place();
+    wide.addEventListener('change', place);
+    return () => wide.removeEventListener('change', place);
+  }, [activeTab]);
+
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
     const origFetch = window.fetch.bind(window);
@@ -256,6 +258,12 @@ function DashboardContent() {
       { history: 'push' }
     );
   };
+  // The CRM and the AI copilot have their own pages now; anything that still asks for one as an
+  // email section goes there.
+  useEffect(() => {
+    if (activeTab === 'crm') window.location.replace(CRM_PATH);
+    if (activeTab === 'ai-settings') window.location.replace(COPILOT_PATH);
+  }, [activeTab]);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [verificationJobs, setVerificationJobs] = useState<VerificationJobRecord[]>([]);
   const [reviewJob, setReviewJob] = useState<VerificationJobRecord | null>(null);
@@ -371,22 +379,26 @@ function DashboardContent() {
   // Load user & workspace profile metadata (including custom avatar)
   const loadProfileMeta = useCallback(async () => {
     try {
-      const supabase = createClient();
-      const { data: claimsData } = await supabase.auth.getClaims();
-      const claims = claimsData?.claims as Record<string, any> | undefined;
-
-      if (claims?.sub) {
-        if (typeof claims.email === 'string') {
-          setUserEmail(claims.email);
-        }
-        const userMeta = claims.user_metadata as Record<string, any> | undefined;
-        if (typeof userMeta?.avatar_url === 'string') {
-          setUserAvatarUrl(userMeta.avatar_url);
-        }
-        if (typeof userMeta?.full_name === 'string') {
-          setUserFullName(userMeta.full_name);
-        }
-      }
+      // The signed-in name and photo show straight away; the saved profile below replaces them,
+      // so they are only used until it has arrived. The auth library loads on its own, after the page.
+      let profileApplied = false;
+      void import('@/lib/email/supabase/client')
+        .then(({ createClient }) => createClient().auth.getClaims())
+        .then(({ data: claimsData }) => {
+          const claims = claimsData?.claims as Record<string, any> | undefined;
+          if (!claims?.sub || profileApplied) return;
+          if (typeof claims.email === 'string') {
+            setUserEmail(claims.email);
+          }
+          const userMeta = claims.user_metadata as Record<string, any> | undefined;
+          if (typeof userMeta?.avatar_url === 'string') {
+            setUserAvatarUrl(userMeta.avatar_url);
+          }
+          if (typeof userMeta?.full_name === 'string') {
+            setUserFullName(userMeta.full_name);
+          }
+        })
+        .catch((err) => console.error('Failed to load Supabase auth session:', err));
 
       const [ctxData, profData] = await Promise.all([
         cachedFetchJson('/api/email/workspace/context', { ttlMs: 30_000 }).catch(() => null),
@@ -443,6 +455,7 @@ function DashboardContent() {
         }
       }
       if (profData?.success && profData.profile) {
+        profileApplied = true;
         if (profData.profile.email) setUserEmail(profData.profile.email);
         setUserAvatarUrl(profData.profile.avatar_url || null);
         setUserFullName(profData.profile.full_name || '');
@@ -500,7 +513,12 @@ function DashboardContent() {
               name: a.display_name || a.email,
               picture: null,
               status: a.status,
-              auth_type: a.provider === 'google_oauth' ? 'oauth' : 'app_password',
+              auth_type:
+                a.provider === 'google_oauth'
+                  ? 'oauth'
+                  : a.provider === 'microsoft_oauth'
+                  ? 'microsoft_oauth'
+                  : 'app_password',
               created_at: new Date(a.created_at).getTime(),
               updated_at: new Date(a.updated_at).getTime(),
               last_used_at: a.last_sent_at ? new Date(a.last_sent_at).getTime() : null,
@@ -643,9 +661,10 @@ function DashboardContent() {
 
   const handleSignOut = async () => {
     try {
-      const supabase = createClient();
       await Promise.all([
-        supabase.auth.signOut().catch(() => {}),
+        import('@/lib/email/supabase/client')
+          .then(({ createClient }) => createClient().auth.signOut())
+          .catch(() => {}),
         fetch('/api/email/auth/logout', { method: 'POST' }).catch(() => {}),
         appLogout().catch(() => {}),
       ]);
@@ -673,17 +692,11 @@ function DashboardContent() {
       case 'unibox':
         void import('@/components/email/SupabaseUniboxView');
         break;
-      case 'crm':
-        void import('@/components/email/SupabaseCrmView');
-        break;
       case 'reports':
         void import('@/components/email/SupabaseReportsView');
         break;
       case 'agents':
         void import('@/components/email/SupabaseAgentsView');
-        break;
-      case 'ai-settings':
-        void import('@/components/email/SupabaseAiSettingsView');
         break;
       case 'settings':
         void import('@/components/email/SupabaseSettingsHub');
@@ -699,7 +712,7 @@ function DashboardContent() {
     { id: 'crm' as TabView, label: 'Sales CRM', icon: Briefcase, badge: null },
     { id: 'reports' as TabView, label: 'Reports', icon: BarChart3, badge: null },
     { id: 'agents' as TabView, label: 'AI Agents', icon: Bot, badge: null },
-    { id: 'ai-settings' as TabView, label: 'AI Copilot', icon: Sparkles, badge: null },
+    { id: 'ai-settings' as TabView, label: 'AI Copilot', icon: Brain, badge: null },
   ];
 
   const getSectionTitle = () => {
@@ -709,15 +722,15 @@ function DashboardContent() {
       case 'campaigns':
         return 'Campaigns';
       case 'leads':
-        return 'Master Leads CRM';
+        return 'Leads';
       case 'unibox':
         return 'Unibox';
       case 'crm':
-        return 'Sales CRM Pipeline';
+        return 'Sales CRM';
       case 'reports':
-        return 'Reports & Analytics';
+        return 'Reports';
       case 'agents':
-        return 'AI Agents Hub';
+        return 'AI agents';
       case 'ai-settings':
         return 'AI Copilot & Settings';
       case 'settings':
@@ -727,99 +740,118 @@ function DashboardContent() {
     }
   };
 
+  // These sections print their own title, so the top bar doesn't repeat it.
+  const hasOwnTitle = ['fleet', 'campaigns', 'unibox', 'ai-settings', 'settings'].includes(activeTab);
+
+  const headerContent = (
+    <>
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="hidden p-1.5 rounded-lg bg-surface border border-line text-fg-2 hover:text-fg"
+          aria-label="Open navigation menu"
+        >
+          <Menu className="w-4 h-4" />
+        </button>
+        {!hasOwnTitle && (
+          <>
+            <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[220px] sm:max-w-none">
+              {getSectionTitle()}
+            </h1>
+            <div className="hidden md:block h-4 w-px bg-surface-3" />
+          </>
+        )}
+        {workspaces.length > 1 ? (
+          <div className="hidden md:flex items-center gap-1.5 max-w-[230px]">
+            <Select
+              value={workspaceId}
+              onValueChange={handleSwitchWorkspace}
+              triggerClassName="h-8 px-2.5 py-1 rounded-md bg-surface border-line text-xs text-fg"
+              options={workspaces.map((w) => ({
+                value: w.id,
+                label: `${w.name} (${w.role})`,
+              }))}
+            />
+          </div>
+        ) : (
+          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-line text-xs text-fg-3 max-w-[190px]">
+            <Building2 className="w-3.5 h-3.5 text-brand shrink-0" />
+            <span className="font-medium text-fg truncate">{workspaceName}</span>
+          </div>
+        )}
+        {/* Only members need telling: some settings are closed to them. */}
+        {workspaceRole === 'member' && activeTab !== 'fleet' && activeTab !== 'settings' && (
+          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-line text-[11px] text-fg-2 shrink-0">
+            Member
+            <InfoTooltip content="Only the workspace owner or an admin can change workspace settings" />
+          </span>
+        )}
+      </div>
+
+      {/* Right Header Quick Controls */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <EmailSetupGuideHeaderPill />
+        {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
+          <Link
+            href="/dashboard/leads/discover"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-transparent hover:border-brand text-xs font-medium text-brand transition-colors shrink-0"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Discover Leads</span>
+          </Link>
+        )}
+        <button
+          type="button"
+          onClick={() => window.location.assign('/dashboard/settings#profile')}
+          className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+            activeTab === 'settings'
+              ? 'bg-brand/15 border-transparent text-brand'
+              : 'bg-surface border-line hover:border-tint/[0.16] text-fg-3 hover:text-fg'
+          }`}
+          aria-label="Open Account Profile & Settings"
+          title="Open Settings & Workspace Preferences"
+        >
+          {userAvatarUrl ? (
+            <img
+              src={userAvatarUrl}
+              alt={userFullName || userEmail || 'Profile'}
+              className="w-4 h-4 rounded-full object-cover border border-tint/[0.14] shrink-0"
+            />
+          ) : (
+            <div className="w-4 h-4 rounded-full bg-surface-2 border border-tint/[0.12] flex items-center justify-center text-[9px] font-semibold text-fg shrink-0">
+              {(userFullName || userEmail || 'U')[0].toUpperCase()}
+            </div>
+          )}
+          <span className="hidden xl:inline text-fg-2 max-w-[180px] truncate">
+            {userFullName || userEmail || 'Account'}
+          </span>
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <EmailGuideProvider onNavigateTab={navigateToTab}>
-      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex rounded-2xl border border-tint/[0.06] overflow-hidden`}>
+      <div className={`email-app ${inter.variable} ${jetbrainsMono.variable} bg-canvas text-fg flex overflow-clip`}>
       {/* Navigation lives in the dashboard sidebar (Email group); see app/dashboard/layout.tsx */}
       {/* ======================================================== */}
       {/* 2. MAIN APP CONTENT CONTAINER                            */}
       {/* ======================================================== */}
       <div
-        className="flex-1 flex flex-col min-h-[calc(100vh-7rem)] min-w-0 bg-canvas"
+        className={`flex-1 flex flex-col min-w-0 bg-canvas ${
+          // Unibox fills the screen and scrolls inside its own panes; other sections grow with their content
+          activeTab === 'unibox' ? 'h-[calc(100dvh-90px)] lg:h-[calc(100dvh-56px)] min-h-[520px]' : 'min-h-[calc(100vh-7rem)]'
+        }`}
       >
-        {/* Minimal Header */}
-        <header className="h-14 border-b border-line bg-canvas px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-30">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              className="hidden p-1.5 rounded-lg bg-surface border border-line text-fg-2 hover:text-fg"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            <h1 className="text-sm font-semibold text-fg tracking-tight truncate max-w-[220px] sm:max-w-none">
-              {getSectionTitle()}
-            </h1>
-            <div className="hidden md:block h-4 w-px bg-surface-3" />
-            {workspaces.length > 1 ? (
-              <div className="hidden md:flex items-center gap-1.5 max-w-[230px]">
-                <Select
-                  value={workspaceId}
-                  onValueChange={handleSwitchWorkspace}
-                  triggerClassName="h-8 px-2.5 py-1 rounded-md bg-surface border-line text-xs text-fg"
-                  options={workspaces.map((w) => ({
-                    value: w.id,
-                    label: `${w.name} (${w.role})`,
-                  }))}
-                />
-              </div>
-            ) : (
-              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-line text-xs text-fg-3 max-w-[190px]">
-                <Building2 className="w-3.5 h-3.5 text-brand shrink-0" />
-                <span className="font-medium text-fg truncate">{workspaceName}</span>
-              </div>
-            )}
-            {workspaceRole && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface border border-line text-[10px] font-mono text-fg-2 shrink-0">
-                Role: <span className="capitalize text-fg">{workspaceRole}</span>
-                {workspaceRole === 'member' && (
-                  <InfoTooltip content="Requires Workspace Admin or Owner permission for workspace administration" />
-                )}
-              </span>
-            )}
-          </div>
-
-          {/* Right Header Quick Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <EmailSetupGuideHeaderPill />
-            {process.env.NEXT_PUBLIC_ENABLE_LEAD_WATERFALL === 'true' && (
-              <Link
-                href="/dashboard/leads/discover"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand/15 border border-brand/30 hover:border-brand text-xs font-medium text-brand transition-colors shrink-0"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Discover Leads</span>
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => window.location.assign('/dashboard/settings#profile')}
-              className={`hidden sm:flex items-center gap-2 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors ${
-                activeTab === 'settings'
-                  ? 'bg-brand/15 border-brand/40 text-brand'
-                  : 'bg-surface border-line hover:border-tint/[0.16] text-fg-3 hover:text-fg'
-              }`}
-              aria-label="Open Account Profile & Settings"
-              title="Open Settings & Workspace Preferences"
-            >
-              {userAvatarUrl ? (
-                <img
-                  src={userAvatarUrl}
-                  alt={userFullName || userEmail || 'Profile'}
-                  className="w-4 h-4 rounded-full object-cover border border-tint/[0.14] shrink-0"
-                />
-              ) : (
-                <div className="w-4 h-4 rounded-full bg-surface-2 border border-tint/[0.12] flex items-center justify-center text-[9px] font-semibold text-fg shrink-0">
-                  {(userFullName || userEmail || 'U')[0].toUpperCase()}
-                </div>
-              )}
-              <span className="hidden xl:inline font-mono text-fg-2 max-w-[180px] truncate">
-                {userFullName || userEmail || 'Account'}
-              </span>
-            </button>
-          </div>
-        </header>
+        {/* Minimal Header. On the Unibox it moves into the app's top bar, so the mail gets its height. */}
+        {headerSlot ? (
+          createPortal(headerContent, headerSlot)
+        ) : (
+          <header className={`${activeTab === 'unibox' ? 'h-12' : 'h-14'} border-b border-line bg-canvas flex items-center justify-between shrink-0 relative z-30`}>
+            {headerContent}
+          </header>
+        )}
 
         {/* Expired Session Recovery Banner (z-[70] floats above open z-50 modals so Sign In Again stays clickable without discarding drafts) */}
         {sessionExpired && (
@@ -842,7 +874,7 @@ function DashboardContent() {
                     const current = `${window.location.pathname}${window.location.search}`;
                     window.location.href = `/dashboard/email?expired=1&returnTo=${encodeURIComponent(current)}`;
                   }}
-                  className="px-3 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold transition-colors"
+                  className="px-3 py-1.5 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-white font-semibold transition-colors"
                 >
                   Sign In Again
                 </button>
@@ -861,14 +893,14 @@ function DashboardContent() {
 
         {/* Floating Toast Notification */}
         {notification && (
-          <div className="px-6 pt-4">
+          <div className="pt-4">
             <div
               role="status"
               aria-live="polite"
               className={`p-3 rounded-lg border flex items-center justify-between gap-3 text-xs font-medium transition-all ${
                 notification.type === 'success'
-                  ? 'bg-success/10 border-success/30 text-success'
-                  : 'bg-danger/10 border-danger/30 text-danger'
+                  ? 'bg-success/10 border-transparent text-success'
+                  : 'bg-danger/10 border-transparent text-danger'
               }`}
             >
               <div className="flex items-center gap-2.5">
@@ -890,15 +922,15 @@ function DashboardContent() {
         )}
 
         {/* View Content Renderer with Tab Error Boundary & Smooth Page Transition */}
-        <main className="flex-1 p-4 sm:p-6 pb-24 overflow-y-auto overflow-x-hidden min-w-0">
+        <main className={`flex-1 min-w-0 overflow-x-clip ${activeTab === 'unibox' ? 'min-h-0' : 'pt-5 pb-24'}`}>
           {deepLinkWorkspaceState === 'switching' ? (
-            <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
+            <div className="max-w-lg mx-auto my-12 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin text-primary mx-auto" />
               <p className="text-sm font-medium text-fg">Switching to workspace...</p>
               <p className="text-xs text-fg-3">Aligning your active workspace before opening this conversation.</p>
             </div>
           ) : deepLinkWorkspaceState === 'no_access' ? (
-            <div className="max-w-lg mx-auto my-12 rounded-xl border border-tint/[0.08] bg-surface p-6 text-center space-y-3">
+            <div className="max-w-lg mx-auto my-12 text-center space-y-3">
               <Shield className="h-6 w-6 text-danger mx-auto" />
               <p className="text-sm font-semibold text-fg">No access to workspace</p>
               <p className="text-xs text-fg-3">
@@ -918,7 +950,7 @@ function DashboardContent() {
               </button>
             </div>
           ) : (
-          <div key={activeTab} className="animate-page-enter min-w-0">
+          <div key={activeTab} className={`animate-page-enter min-w-0 ${activeTab === 'unibox' ? 'h-full' : ''}`}>
             <TabErrorBoundary tabName={activeTab}>
               {activeTab === 'fleet' && (
                 <SupabaseEmailAccountsView
@@ -940,32 +972,20 @@ function DashboardContent() {
                 <SupabaseUniboxView onActiveThreadChange={setActiveThreadKey} />
               )}
 
-              {activeTab === 'crm' && (
-                <div className="max-w-7xl mx-auto">
-                  <SupabaseCrmView />
-                </div>
-              )}
-
               {activeTab === 'agents' && (
-                <div className="max-w-7xl mx-auto">
+                <div className="max-w-[1800px] mx-auto">
                   <SupabaseAgentsView />
                 </div>
               )}
 
-              {activeTab === 'ai-settings' && (
-                <div className="max-w-7xl mx-auto">
-                  <SupabaseAiSettingsView />
-                </div>
-              )}
-
               {activeTab === 'leads' && (
-                <div className="max-w-7xl mx-auto">
+                <div className="max-w-[1800px] mx-auto">
                   <SupabaseLeadsCrmView />
                 </div>
               )}
 
               {activeTab === 'reports' && (
-                <div className="max-w-7xl mx-auto">
+                <div className="max-w-[1800px] mx-auto">
                   <SupabaseReportsView
                     onOpenCampaign={() => {
                       navigateToTab('campaigns');
@@ -1036,7 +1056,7 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => setReviewJob(readyJob)}
-              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-success/10 hover:bg-success/10 border border-success/40 shadow-2xl flex items-center gap-2 text-xs font-medium text-success transition-colors cursor-pointer"
+              className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-success/10 hover:bg-success/10 border border-transparent shadow-2xl flex items-center gap-2 text-xs font-medium text-success transition-colors cursor-pointer"
             >
               <ScalePodsVerificationSweep
                 size={20}
@@ -1072,7 +1092,7 @@ export default function EmailApp() {
   return (
     <Suspense
       fallback={
-        <div className="email-app bg-canvas p-6 rounded-2xl">
+        <div className="email-app bg-canvas">
           <DynamicSkeleton />
         </div>
       }

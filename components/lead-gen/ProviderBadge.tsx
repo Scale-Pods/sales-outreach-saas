@@ -37,6 +37,15 @@ export function ProviderLogo({ provider, className = 'w-3.5 h-3.5' }: { provider
     );
   }
 
+  if (key === 'forager') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <circle cx="12" cy="12" r="10" fill="#38BDF8" fillOpacity="0.16" stroke="#38BDF8" strokeWidth="1.6" />
+        <path d="M9.5 17V7H15.5M9.5 12H14" stroke="#38BDF8" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
   if (key === 'pdl') {
     return (
       <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
@@ -63,7 +72,7 @@ export function ProviderLogo({ provider, className = 'w-3.5 h-3.5' }: { provider
 
 export function ProviderBadge({ provider }: { provider: string }) {
   const key = provider.toLowerCase();
-  const label = key === 'apollo' ? 'Apollo' : key === 'hunter' ? 'Hunter' : key === 'pdl' ? 'PDL' : key === 'prospeo' ? 'Prospeo' : provider;
+  const label = key === 'apollo' ? 'Apollo' : key === 'hunter' ? 'Hunter' : key === 'pdl' ? 'PDL' : key === 'prospeo' ? 'Prospeo' : key === 'forager' ? 'Forager' : provider;
   const styles =
     key === 'apollo'
       ? 'bg-warning/10 text-warning border-warning/25'
@@ -73,6 +82,8 @@ export function ProviderBadge({ provider }: { provider: string }) {
       ? 'bg-brand/10 text-brand border-brand/25'
       : key === 'prospeo'
       ? 'bg-success/10 text-success border-success/25'
+      : key === 'forager'
+      ? 'bg-brand/10 text-brand border-brand/25'
       : 'bg-surface-3 text-fg-2 border-tint/[0.08]';
 
   return (

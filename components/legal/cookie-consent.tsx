@@ -18,6 +18,12 @@ export function cookieChoice(): CookieChoice | null {
     return m ? { analytics: m[1] === "1" } : null;
 }
 
+/** Remembered for a year, so a returning visitor is not asked again. */
+function writeChoice(allow: boolean) {
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${CONSENT_COOKIE}=v2a${+allow}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
+}
+
 export const openCookieSettings = () => window.dispatchEvent(new Event(OPEN));
 
 /** Cookie notice on every page until a choice is made; reopened from "Manage cookies". */
@@ -30,23 +36,39 @@ export function CookieConsent() {
 
     useEffect(() => {
         if (window.self !== window.top) return; // inside the portal's heatmap preview
+        let alive = true;
         const saved = cookieChoice();
         if (saved) setAnalytics(saved.analytics);
-        else if (!portal) setOpen(true);
+        else if (!portal) {
+            // a returning signed-in user who answered before (another browser, cleared cookies) is not asked again
+            fetch("/api/analytics/consent", { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+                .then((r) => {
+                    if (!alive) return;
+                    if (typeof r?.analytics === "boolean") {
+                        writeChoice(r.analytics);
+                        setAnalytics(r.analytics);
+                        window.dispatchEvent(new Event(CONSENT_CHANGED));
+                    } else if (!cookieChoice()) setOpen(true);
+                });
+        }
         const reopen = () => {
             setAnalytics(cookieChoice()?.analytics ?? true);
             setManage(true);
             setOpen(true);
         };
         window.addEventListener(OPEN, reopen);
-        return () => window.removeEventListener(OPEN, reopen);
+        return () => {
+            alive = false;
+            window.removeEventListener(OPEN, reopen);
+        };
     }, [portal]);
 
     if (!open || portal) return null;
 
     const save = (allow: boolean) => {
-        const secure = location.protocol === "https:" ? "; Secure" : "";
-        document.cookie = `${CONSENT_COOKIE}=v2a${+allow}; Max-Age=15552000; Path=/; SameSite=Lax${secure}`;
+        writeChoice(allow);
         setAnalytics(allow);
         setOpen(false);
         setManage(false);

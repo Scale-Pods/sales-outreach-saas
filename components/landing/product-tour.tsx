@@ -65,7 +65,7 @@ export function ProductTour() {
 }
 
 const STEPS = [
-    { title: "Connect your accounts", text: "Add your inboxes, and your own Vapi, Twilio and AI keys for voice. A guided setup takes you through each one." },
+    { title: "Connect your accounts", text: "Add your inboxes, and your own calling provider and AI keys for voice. A guided setup takes you through each one." },
     { title: "Build the outreach", text: "Write email sequences or build a voice agent from a ready-made template and your own FAQs, then upload leads." },
     { title: "Follow the conversations", text: "Replies and calls come back scored, so your team talks to the interested people first." },
 ];

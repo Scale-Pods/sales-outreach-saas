@@ -3,6 +3,7 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace, handleWorkspaceError, requireWorkspaceRole } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,8 @@ export async function POST(
     } catch {
       return NextResponse.json({ success: false, error: 'Invalid JSON body.' }, { status: 400 });
     }
+    const badInput = inputError(body);
+    if (badInput) return badInput;
     const decision = body.decision === 'dismiss' ? 'dismiss' : body.decision === 'approve' ? 'approve' : null;
 
     if (!decision) {

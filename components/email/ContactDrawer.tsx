@@ -3,6 +3,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { FaWhatsapp } from 'react-icons/fa';
+import { contactLabel, dealTitle, emailThreadHref, whatsappChatHref } from '@/lib/crm/shared';
 import {
   X,
   Copy,
@@ -25,7 +28,6 @@ import {
   Loader2,
   RefreshCw,
   AlertCircle,
-  Sparkles,
   User,
   DollarSign,
 } from 'lucide-react';
@@ -40,6 +42,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { MAX } from '@/lib/validation/limits';
+import { DateField } from '@/components/whatsapp/date-field';
+import { AiMark } from '@/components/platform/ai-mark';
 
 const CONTACT_TIMEZONE_OPTIONS: string[] = getAllTimezoneOptions().map((o) => o.value);
 
@@ -77,14 +82,16 @@ const CRM_STAGE_OPTIONS = [
 ];
 
 const VERIFY_BADGE: Record<string, string> = {
-  valid: 'bg-success/15 text-success border-success/30',
-  safe: 'bg-success/15 text-success border-success/30',
-  risky: 'bg-warning/15 text-warning border-warning/30',
-  catchall: 'bg-warning/15 text-warning border-warning/30',
-  invalid: 'bg-danger/15 text-danger border-danger/30',
+  valid: 'bg-success/15 text-success border-transparent',
+  safe: 'bg-success/15 text-success border-transparent',
+  risky: 'bg-warning/15 text-warning border-transparent',
+  catchall: 'bg-warning/15 text-warning border-transparent',
+  invalid: 'bg-danger/15 text-danger border-transparent',
 };
 
 export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: ContactDrawerProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingField, setSavingField] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -97,7 +104,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [teamMembers, setTeamMembers] = useState<any[]>([]);
   const [timeline, setTimeline] = useState<any[]>([]);
-  const [timelineFilter, setTimelineFilter] = useState<'all' | 'email' | 'crm' | 'note'>('all');
+  const [timelineFilter, setTimelineFilter] = useState<'all' | 'email' | 'whatsapp' | 'crm' | 'note'>('all');
 
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [tagInput, setTagInput] = useState('');
@@ -211,6 +218,11 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
     return false;
   };
 
+  // Keeps what was saved, so leaving the same field again doesn't save it twice.
+  const saveField = async (key: string, value: string) => {
+    if (await autoSavePatch({ [key]: value })) setContact((prev: any) => (prev ? { ...prev, [key]: value } : prev));
+  };
+
   // Saves a location field, then reads back the stored and effective timezone
   // so the drawer shows what the next send will use.
   const saveLocationField = async (payload: Record<string, any>) => {
@@ -234,11 +246,13 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
   const handleOpenInUnibox = () => {
     if (!contact) return;
-    const targetUrl = contact.thread_key
-      ? `/dashboard/email?tab=unibox&thread=${encodeURIComponent(contact.thread_key)}`
-      : `/dashboard/email?tab=unibox`;
-    window.history.pushState(window.history.state, '', targetUrl);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    const targetUrl = contact.thread_key ? emailThreadHref(contact.thread_key) : '/dashboard/email?tab=unibox';
+    if (pathname === '/dashboard/email') {
+      window.history.pushState(window.history.state, '', targetUrl);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    } else {
+      router.push(targetUrl);
+    }
     onClose();
   };
 
@@ -258,7 +272,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
     setActionBusy('deal');
     try {
       const fullName = [contact.first_name, contact.last_name].filter(Boolean).join(' ').trim();
-      const title = company ? `${company}${fullName ? ` — ${fullName}` : ''}` : fullName || contact.email;
+      const title = dealTitle({ ...contact, company });
       const res = await fetch('/api/email/crm/deals', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -270,6 +284,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           company: company || null,
           contact_name: fullName || null,
           contact_email: contact.email,
+          contact_phone: contact.phone_e164 || null,
           stage: ['lead', 'interested', 'meeting_booked', 'meeting_completed', 'proposal_sent', 'won', 'lost'].includes(crmStatus)
             ? crmStatus
             : 'interested',
@@ -304,10 +319,11 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           body: JSON.stringify({
             lead_id: contact.id,
             campaign_lead_id: contact.primary_campaign_lead_id,
-            title: company ? `${company} — ${fullName || contact.email}` : fullName || contact.email,
+            title: dealTitle({ ...contact, company }),
             company: company || null,
             contact_name: fullName || null,
             contact_email: contact.email,
+            contact_phone: contact.phone_e164 || null,
             stage: 'interested',
             value_dollars: Number(dealValueDollars || 0),
           }),
@@ -363,29 +379,36 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
     }
   };
 
+  // both ways of reaching them: the email address and the WhatsApp number
+  const toBlock = () =>
+    [
+      contact?.email && !contact.email_blocked ? { value: contact.email as string, type: 'email' } : null,
+      contact?.phone_e164 && !contact.phone_blocked ? { value: contact.phone_e164 as string, type: 'phone' } : null,
+    ].filter(Boolean) as { value: string; type: string }[];
+
   const handleMoveToDnc = async () => {
     if (!contact) return;
+    const entries = toBlock();
+    if (!entries.length) return;
     setActionBusy('dnc');
     try {
-      const res = await fetch('/api/email/blocklist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          value: contact.email,
-          type: 'email',
-          reason: 'manual',
-        }),
-      });
-      if (res.ok) {
-        await autoSavePatch({ crm_status: 'unsubscribe' });
-        setCrmStatus('unsubscribe');
-        setFeedback({ type: 'success', message: `${contact.email} added to your blocklist.` });
-        await loadContact(contact.id);
-        onUpdated?.();
-      } else {
-        const d = await res.json().catch(() => ({}));
-        setFeedback({ type: 'error', message: d.error || 'Could not add this contact to your blocklist.' });
+      for (const entry of entries) {
+        const res = await fetch('/api/email/blocklist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...entry, reason: 'manual' }),
+        });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          setFeedback({ type: 'error', message: d.error || 'Could not add this contact to your blocklist.' });
+          return;
+        }
       }
+      await autoSavePatch({ crm_status: 'unsubscribe' });
+      setCrmStatus('unsubscribe');
+      await loadContact(contact.id);
+      setFeedback({ type: 'success', message: `${entries.map((e) => e.value).join(' and ')} added to your blocklist.` });
+      onUpdated?.();
     } finally {
       setActionBusy(null);
     }
@@ -393,7 +416,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
 
   const filteredTimeline = useMemo(() => {
     if (timelineFilter === 'all') return timeline;
-    if (timelineFilter === 'email') return timeline.filter((t) => t.channel === 'email');
+    if (timelineFilter === 'email' || timelineFilter === 'whatsapp') return timeline.filter((t) => t.channel === timelineFilter);
     if (timelineFilter === 'crm') return timeline.filter((t) => t.channel === 'crm' || t.channel === 'task');
     return timeline.filter((t) => t.channel === 'note');
   }, [timeline, timelineFilter]);
@@ -407,7 +430,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
   if (!leadId || typeof document === 'undefined') return null;
 
   const fullName = contact
-    ? [contact.first_name, contact.last_name].filter(Boolean).join(' ').trim() || contact.email
+    ? contactLabel(contact)
     : loading
     ? 'Loading Contact...'
     : 'Contact Unavailable';
@@ -436,7 +459,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
         <div className="px-5 pt-5 pb-3 border-b border-tint/[0.08] bg-surface shrink-0 space-y-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-brand/15 border border-brand/30 text-brand flex items-center justify-center font-semibold text-sm shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-brand/15 border border-transparent text-brand flex items-center justify-center font-semibold text-sm shrink-0">
                 {initials || 'C'}
               </div>
               <div className="min-w-0 space-y-1">
@@ -458,7 +481,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     </span>
                   )}
                   {contact?.is_dnc && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger/15 text-danger border border-danger/30">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger/15 text-danger border border-transparent">
                       Blocklisted
                     </span>
                   )}
@@ -470,8 +493,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   </p>
                 )}
 
-                {contact?.email && (
+                {(contact?.email || phone) && (
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    {contact?.email && (
                     <div className="inline-flex items-center gap-1 min-w-0">
                       <span className="text-xs text-fg-2 truncate">{contact.email}</span>
                       <button
@@ -487,6 +511,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         {copiedEmail ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                       </button>
                     </div>
+                    )}
                     {phone && (
                       <span className="inline-flex items-center gap-1 text-[11px] text-fg-3 tabular-nums">
                         <Phone className="w-3 h-3 text-fg-3" />
@@ -525,14 +550,25 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           {/* Quick Actions Bar */}
           {contact && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleOpenInUnibox}
-                className="h-9 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>Reply in Unibox</span>
-              </button>
+              {contact.email && (
+                <button
+                  type="button"
+                  onClick={handleOpenInUnibox}
+                  className="h-9 px-3 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Reply in Unibox</span>
+                </button>
+              )}
+              {contact.whatsapp_contact && (
+                <Link
+                  href={whatsappChatHref(contact.whatsapp_contact)}
+                  className="h-9 px-3 rounded-lg bg-success/10 border border-transparent text-xs font-semibold text-success inline-flex items-center gap-1.5"
+                >
+                  <FaWhatsapp className="w-3.5 h-3.5" />
+                  <span>Open WhatsApp chat</span>
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={handleCreateOrOpenDeal}
@@ -551,7 +587,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 onClick={() => setShowTaskForm((v) => !v)}
                 className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                   showTaskForm
-                    ? 'bg-brand/15 border-brand/35 text-brand'
+                    ? 'bg-brand/15 border-transparent text-brand'
                     : 'bg-surface hover:bg-surface-3 border-tint/[0.08] text-fg'
                 }`}
               >
@@ -561,11 +597,11 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <button
                 type="button"
                 onClick={handleMoveToDnc}
-                disabled={actionBusy === 'dnc' || contact?.is_dnc}
+                disabled={actionBusy === 'dnc' || toBlock().length === 0}
                 className="h-9 px-3 rounded-lg bg-surface hover:bg-danger/10 border border-tint/[0.08] hover:border-danger/40 text-xs font-medium text-danger inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 <Ban className="w-3.5 h-3.5" />
-                <span>{contact?.is_dnc ? 'On your blocklist' : 'Add to blocklist'}</span>
+                <span>{toBlock().length === 0 ? 'On your blocklist' : 'Add to blocklist'}</span>
               </button>
             </div>
           )}
@@ -574,8 +610,8 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
             <div
               className={`px-3 py-2 rounded-lg text-xs border flex items-center justify-between gap-2 ${
                 feedback.type === 'success'
-                  ? 'bg-success/10 border-success/30 text-success'
-                  : 'bg-danger/10 border-danger/30 text-danger'
+                  ? 'bg-success/10 border-transparent text-success'
+                  : 'bg-danger/10 border-transparent text-danger'
               }`}
             >
               <span>{feedback.message}</span>
@@ -598,17 +634,12 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <input
                 type="text"
                 required
-                value={taskTitle}
+                value={taskTitle} maxLength={MAX.title}
                 onChange={(e) => setTaskTitle(e.target.value)}
                 placeholder="e.g. Send tailored Loom video..."
                 className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
               />
-              <input
-                type="date"
-                value={taskDue}
-                onChange={(e) => setTaskDue(e.target.value)}
-                className="h-9 px-2.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
-              />
+              <DateField label="Task due date" placeholder="Due date" value={taskDue || null} onChange={(date) => setTaskDue(date)} onClear={() => setTaskDue('')} className="h-9 text-xs" />
               <button
                 type="submit"
                 disabled={actionBusy === 'task'}
@@ -667,7 +698,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
               <SkeletonBlock className="h-32 w-full" />
             </div>
           ) : !contact ? (
-            <div className="rounded-xl border border-danger/25 bg-danger/10 p-5 text-center space-y-3">
+            <div className="rounded-xl border border-transparent bg-danger/10 p-5 text-center space-y-3">
               <AlertCircle className="w-6 h-6 text-danger mx-auto" />
               <div className="space-y-1">
                 <p className="text-sm font-medium text-fg">Unable to load contact</p>
@@ -756,7 +787,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         value={dealValueDollars}
                         onChange={(e) => setDealValueDollars(e.target.value)}
                         onBlur={() =>
-                          hasSalesCrm && autoSavePatch({ deal_value_dollars: Number(dealValueDollars || 0) })
+                          hasSalesCrm &&
+                          Number(dealValueDollars || 0) !== Math.round(Number(deals[0]?.value_cents || 0) / 100) &&
+                          autoSavePatch({ deal_value_dollars: Number(dealValueDollars || 0) })
                         }
                         title={hasSalesCrm ? 'Estimated deal value in USD' : 'Upgrade plan to track Deal Values'}
                         className="h-9 w-full min-w-0 pl-7 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono tabular-nums text-fg focus:outline-none focus:border-brand disabled:opacity-50"
@@ -779,7 +812,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         type="text"
                         value={company}
                         onChange={(e) => setCompany(e.target.value)}
-                        onBlur={() => autoSavePatch({ company })}
+                        onBlur={() => company !== (contact?.company || '') && saveField('company', company)}
                         placeholder="Company name"
                         className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                       />
@@ -790,9 +823,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                     <label className="text-[11px] text-fg-3 block mb-1.5">Job Title</label>
                     <input
                       type="text"
-                      value={jobTitle}
+                      value={jobTitle} maxLength={MAX.title}
                       onChange={(e) => setJobTitle(e.target.value)}
-                      onBlur={() => autoSavePatch({ job_title: jobTitle })}
+                      onBlur={() => jobTitle !== (contact?.job_title || '') && saveField('job_title', jobTitle)}
                       placeholder="Role / title"
                       className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                     />
@@ -806,7 +839,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         type="text"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        onBlur={() => autoSavePatch({ phone })}
+                        onBlur={() => phone !== (contact?.phone || '') && saveField('phone', phone)}
                         placeholder="+1 (555) 000-0000"
                         className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-brand"
                       />
@@ -821,7 +854,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                         type="url"
                         value={linkedinUrl}
                         onChange={(e) => setLinkedinUrl(e.target.value)}
-                        onBlur={() => autoSavePatch({ linkedin_url: linkedinUrl })}
+                        onBlur={() => linkedinUrl !== (contact?.linkedin_url || '') && saveField('linkedin_url', linkedinUrl)}
                         placeholder="https://linkedin.com/in/..."
                         className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                       />
@@ -850,7 +883,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           type="text"
                           value={country}
                           onChange={(e) => setCountry(e.target.value)}
-                          onBlur={() => saveLocationField({ country })}
+                          onBlur={() => country !== (contact?.country || '') && saveLocationField({ country })}
                           placeholder="e.g. US, Germany"
                           className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                         />
@@ -861,7 +894,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           type="text"
                           value={region}
                           onChange={(e) => setRegion(e.target.value)}
-                          onBlur={() => saveLocationField({ state: region })}
+                          onBlur={() => region !== (contact?.state || '') && saveLocationField({ state: region })}
                           placeholder="e.g. California"
                           className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                         />
@@ -872,7 +905,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           type="text"
                           value={city}
                           onChange={(e) => setCity(e.target.value)}
-                          onBlur={() => saveLocationField({ city })}
+                          onBlur={() => city !== (contact?.city || '') && saveLocationField({ city })}
                           placeholder="e.g. Austin"
                           className="h-9 w-full min-w-0 px-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg focus:outline-none focus:border-brand"
                         />
@@ -887,7 +920,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                           list="contact-timezone-options"
                           value={leadTimezone}
                           onChange={(e) => setLeadTimezone(e.target.value)}
-                          onBlur={() => saveLocationField({ timezone: leadTimezone })}
+                          onBlur={() => leadTimezone !== (contact?.timezone || '') && saveLocationField({ timezone: leadTimezone })}
                           placeholder={contact?.effective_timezone || 'Worked out from location'}
                           className="h-9 w-full min-w-0 pl-8 pr-2.5 rounded-lg bg-surface border border-tint/[0.08] text-xs font-mono text-fg focus:outline-none focus:border-brand"
                         />
@@ -1002,7 +1035,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  onBlur={() => autoSavePatch({ crm_notes: notes })}
+                  onBlur={() => notes !== (contact?.crm_notes || '') && saveField('crm_notes', notes)}
                   placeholder="Capture call notes, objections, budget, or next steps..."
                   className="w-full px-3 py-2 rounded-lg bg-surface border border-tint/[0.08] text-xs text-fg placeholder-zinc-500 focus:outline-none focus:border-brand leading-relaxed"
                 />
@@ -1011,10 +1044,10 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
           ) : activeSection === 'crm' ? (
             <div className="space-y-4">
               {!hasSalesCrm && deals.length === 0 && tasks.length === 0 && (
-                <div className="rounded-xl bg-brand/10 border border-brand/25 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-xl bg-brand/10 border border-transparent p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <p className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      <AiMark className="w-3.5 h-3.5 text-brand" />
                       Sales CRM Pipeline (Deals &amp; Tasks)
                     </p>
                     <p className="text-[11px] text-fg-2">
@@ -1148,6 +1181,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                   {[
                     { id: 'all', label: 'All' },
                     { id: 'email', label: 'Email' },
+                    { id: 'whatsapp', label: 'WhatsApp' },
                     { id: 'crm', label: 'Deals & Tasks' },
                     { id: 'note', label: 'Notes' },
                   ].map((tab) => (
@@ -1175,7 +1209,9 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                 <div className="space-y-2.5">
                   {filteredTimeline.map((item) => {
                     const ChannelIcon =
-                      item.kind === 'email_opened'
+                      item.channel === 'whatsapp'
+                        ? FaWhatsapp
+                        : item.kind === 'email_opened'
                         ? MailOpen
                         : item.kind === 'link_clicked'
                         ? MousePointerClick
@@ -1199,7 +1235,7 @@ export function ContactDrawer({ leadId, onClose, onUpdated, onOpenDeal }: Contac
                             </span>
                             <div className="min-w-0 flex items-center gap-1.5">
                               <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-tint/[0.05] border border-tint/[0.08] text-fg-2 capitalize">
-                                {item.channel}
+                                {item.channel === 'whatsapp' ? 'WhatsApp' : item.channel}
                               </span>
                               <span className="text-xs font-medium text-fg truncate">
                                 {item.title}

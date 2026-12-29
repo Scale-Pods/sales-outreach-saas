@@ -1,5 +1,6 @@
 'use client';
 
+import AgentTestPanel from './AgentTestPanel';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { setUrlParams } from '@/lib/email/url-state';
@@ -17,7 +18,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Sparkles,
   Activity,
   X,
   Power,
@@ -62,6 +62,8 @@ import {
   ScalePodsEmptyEmblem,
   ScalePodsHealthOrb,
 } from '@/components/email/ui/animations';
+import { MAX } from '@/lib/validation/limits';
+import { AiMark } from '@/components/platform/ai-mark';
 
 interface AgentSummary {
   id: string;
@@ -115,9 +117,9 @@ interface MailboxDeliverabilityItem {
 }
 
 const MAILBOX_STATUS_LABEL: Record<MailboxDeliverabilityItem['status'], { label: string; cls: string }> = {
-  critical: { label: 'Pause advised', cls: 'text-danger bg-danger/10 border-danger/30' },
-  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-warning/30' },
-  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-success/30' },
+  critical: { label: 'Pause advised', cls: 'text-danger bg-danger/10 border-transparent' },
+  warning: { label: 'Watch', cls: 'text-warning bg-warning/10 border-transparent' },
+  healthy: { label: 'Healthy', cls: 'text-success bg-success/10 border-transparent' },
   paused: { label: 'Paused', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
   not_enough_data: { label: 'Too early', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
   idle: { label: 'Not sending', cls: 'text-fg-3 bg-surface-3 border-tint/[0.1]' },
@@ -198,14 +200,14 @@ interface CampaignOption {
 }
 
 const OUTCOME_BADGE: Record<string, string> = {
-  auto_replied: 'bg-success/15 text-success border-success/30',
-  drafted: 'bg-brand/15 text-brand border-brand/30',
-  escalated: 'bg-warning/15 text-warning border-warning/30',
+  auto_replied: 'bg-success/15 text-success border-transparent',
+  drafted: 'bg-brand/15 text-brand border-transparent',
+  escalated: 'bg-warning/15 text-warning border-transparent',
   skipped_ooo: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_auto_reply: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
   skipped_negative: 'bg-surface-3 text-fg-2 border-tint/[0.08]',
-  skipped_cap: 'bg-warning/15 text-warning border-warning/30',
-  error: 'bg-danger/15 text-danger border-danger/30',
+  skipped_cap: 'bg-warning/15 text-warning border-transparent',
+  error: 'bg-danger/15 text-danger border-transparent',
 };
 
 function renderInlineCycleMd(text: string): React.ReactNode[] {
@@ -796,8 +798,8 @@ export function SupabaseAgentsView() {
           <div
             className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
               toast.type === 'success'
-                ? 'bg-success/10 border-success/30 text-success'
-                : 'bg-danger/10 border-danger/30 text-danger'
+                ? 'bg-success/10 border-transparent text-success'
+                : 'bg-danger/10 border-transparent text-danger'
             }`}
           >
             {toast.type === 'success' ? (
@@ -810,7 +812,7 @@ export function SupabaseAgentsView() {
         )}
 
         {isLoadingDetail || !editingAgent ? (
-          <div className="p-12 rounded-xl border border-tint/[0.08] bg-surface flex items-center justify-center">
+          <div className="py-12 flex items-center justify-center">
             <ScalePodsOrbitalLoader
               size="md"
               label="Loading agent configuration..."
@@ -820,7 +822,7 @@ export function SupabaseAgentsView() {
         ) : (
           <>
             {/* Builder Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-tint/[0.08] bg-surface">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -836,7 +838,7 @@ export function SupabaseAgentsView() {
                 <div className="min-w-0">
                   <input
                     type="text"
-                    value={editingAgent.name}
+                    value={editingAgent.name} maxLength={MAX.name}
                     onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })}
                     className="bg-transparent text-base font-semibold text-fg focus:outline-none border-b border-transparent focus:border-brand pb-0.5"
                     aria-label="Agent Name"
@@ -917,7 +919,7 @@ export function SupabaseAgentsView() {
                   disabled={isTogglingAgentId === editingAgent.id}
                   className={`px-3 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
                     editingAgent.status === 'active'
-                      ? 'bg-warning/10 hover:bg-warning/10 border-warning/40 text-warning'
+                      ? 'bg-warning/10 hover:bg-warning/10 border-transparent text-warning'
                       : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
                   }`}
                 >
@@ -969,7 +971,7 @@ export function SupabaseAgentsView() {
 
             {/* DELIVERABILITY AGENT DETAIL OR REPLY AGENT 2-COL GRID */}
             {editingAgent.agent_type === 'reply_agent' && (
-              <div className="p-3.5 rounded-xl border border-brand/20 bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
+              <div className="p-3.5 rounded-xl border border-transparent bg-brand/10 flex flex-wrap items-start justify-between gap-3 text-xs text-fg-2">
                 <div className="flex items-start gap-2.5 max-w-3xl">
                   <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
                   <div className="space-y-1">
@@ -997,7 +999,7 @@ export function SupabaseAgentsView() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Left: Alert Settings + Recommended Actions */}
                 <div className="space-y-5">
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Bell className="w-3.5 h-3.5 text-warning" />
                       Critical issue alerts
@@ -1064,7 +1066,7 @@ export function SupabaseAgentsView() {
                     </div>
                   </section>
 
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-semibold text-fg flex items-center gap-2">
                         <ShieldCheck className="w-3.5 h-3.5 text-success" />
@@ -1076,7 +1078,7 @@ export function SupabaseAgentsView() {
                     </div>
 
                     {delivRecs.filter((r) => r.status === 'open').length === 0 ? (
-                      <div className="p-5 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                      <div className="py-5 text-xs text-fg-3 text-center">
                         No open recommendations. Click <strong className="text-fg">Run Check Now</strong> to audit your workspace.
                       </div>
                     ) : (
@@ -1094,8 +1096,8 @@ export function SupabaseAgentsView() {
                                     <span
                                       className={`px-1.5 py-0.5 rounded border text-[11.5px] font-medium ${
                                         rec.severity === 'critical'
-                                          ? 'bg-danger/15 text-danger border-danger/30'
-                                          : 'bg-warning/15 text-warning border-warning/30'
+                                          ? 'bg-danger/15 text-danger border-transparent'
+                                          : 'bg-warning/15 text-warning border-transparent'
                                       }`}
                                     >
                                       {rec.severity}
@@ -1141,14 +1143,14 @@ export function SupabaseAgentsView() {
                   </section>
 
                   {/* Per-mailbox bounce view (last 30 days, worst first) */}
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Mail className="w-3.5 h-3.5 text-brand" />
                       Mailboxes, last 30 days
                       <InfoTooltip content="Emails sent and bounced per inbox. Under 3% bounced is healthy; over 5% can hurt your domain. An inbox needs at least 10 sends before it's judged." />
                     </div>
                     {delivMailboxes.length === 0 ? (
-                      <div className="p-4 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                      <div className="py-4 text-xs text-fg-3 text-center">
                         No sending inboxes connected yet.
                       </div>
                     ) : (
@@ -1192,8 +1194,8 @@ export function SupabaseAgentsView() {
                 </div>
 
                 {/* Right: daily log, newest first, grouped by day */}
-                <section className="rounded-xl border border-line bg-surface">
-                  <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+                <section className="sp-block">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
                       <Activity className="w-3.5 h-3.5 text-brand" />
                       Daily log
@@ -1261,9 +1263,9 @@ export function SupabaseAgentsView() {
               {/* LEFT COLUMN: Mode, Campaign Scope & Knowledge Base */}
               <div className="space-y-5">
                 {/* Execution Mode */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-brand" />
+                    <AiMark className="w-3.5 h-3.5 text-brand" />
                     How replies go out
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1272,7 +1274,7 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'review' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'review'
-                          ? 'bg-brand/10 border-brand/50 text-fg'
+                          ? 'bg-brand/10 border-transparent text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
@@ -1286,7 +1288,7 @@ export function SupabaseAgentsView() {
                       onClick={() => setEditingAgent({ ...editingAgent, mode: 'autopilot' })}
                       className={`p-3 rounded-lg border text-left transition-colors ${
                         editingAgent.mode === 'autopilot'
-                          ? 'bg-success/10 border-success/50 text-fg'
+                          ? 'bg-success/10 border-transparent text-fg'
                           : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                       }`}
                     >
@@ -1356,9 +1358,9 @@ export function SupabaseAgentsView() {
 
                 {/* How the agent writes: tone, length and guidance */}
                 {editingAgent.agent_type === 'reply_agent' && (
-                  <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                  <section className="sp-block space-y-3">
                     <div className="text-xs font-semibold text-fg flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-brand" />
+                      <AiMark className="w-3.5 h-3.5 text-brand" />
                       How the agent writes
                     </div>
                     <div>
@@ -1376,7 +1378,7 @@ export function SupabaseAgentsView() {
                               onClick={() => setEditingAgent({ ...editingAgent, tone_preset: opt.id })}
                               className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
                                 active
-                                  ? 'bg-brand/15 border-brand/40 text-brand'
+                                  ? 'bg-brand/15 border-transparent text-brand'
                                   : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:border-tint/[0.16]'
                               }`}
                             >
@@ -1403,7 +1405,7 @@ export function SupabaseAgentsView() {
                               onClick={() => setEditingAgent({ ...editingAgent, reply_length: opt.id })}
                               className={`p-2 rounded-lg border text-left transition-colors ${
                                 active
-                                  ? 'bg-brand/15 border-brand/40 text-fg'
+                                  ? 'bg-brand/15 border-transparent text-fg'
                                   : 'bg-surface-2 border-tint/[0.08] text-fg-3 hover:border-tint/[0.16]'
                               }`}
                             >
@@ -1469,7 +1471,7 @@ export function SupabaseAgentsView() {
                 )}
 
                 {/* Campaign Assignment */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-fg">Campaign Assignment</div>
                     <div className="inline-flex rounded-lg border border-tint/[0.08] bg-surface-2 p-0.5 text-[11px]">
@@ -1517,12 +1519,7 @@ export function SupabaseAgentsView() {
                               className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-2 border border-tint/[0.06] hover:border-tint/[0.14] cursor-pointer text-xs"
                             >
                               <span className="flex items-center gap-2 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleCampaignSelection(cmp.id)}
-                                  className="rounded border-tint/[0.16] bg-canvas text-brand"
-                                />
+                                <Checkbox checked={checked} onCheckedChange={() => toggleCampaignSelection(cmp.id)} aria-label={cmp.name} />
                                 <span className="truncate text-fg">{cmp.name}</span>
                               </span>
                               <span className="text-[11.5px] px-1.5 py-0.5 rounded bg-canvas border border-tint/[0.08] text-fg-3 shrink-0">
@@ -1539,7 +1536,7 @@ export function SupabaseAgentsView() {
                 {/* Audience & Cost Guard */}
                 <section
                   aria-labelledby="agent-audience-heading"
-                  className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3.5 min-w-0"
+                  className="sp-block space-y-3.5"
                 >
                   <div
                     id="agent-audience-heading"
@@ -1610,7 +1607,7 @@ export function SupabaseAgentsView() {
                           }}
                           className={`w-full p-3 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                             isSelected
-                              ? 'bg-brand/10 border-brand/50 text-fg'
+                              ? 'bg-brand/10 border-transparent text-fg'
                               : 'bg-surface-2 border-tint/[0.08] text-fg-2 hover:border-tint/[0.16]'
                           }`}
                         >
@@ -1828,7 +1825,7 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Knowledge Base */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-semibold text-fg">Knowledge Base (KB)</div>
@@ -1975,12 +1972,36 @@ export function SupabaseAgentsView() {
                     </div>
                   )}
                 </section>
+
+                <AgentTestPanel
+                  agentId={editingAgent.id}
+                  settings={{
+                    mode: editingAgent.mode,
+                    skip_ooo: editingAgent.skip_ooo,
+                    skip_auto_replies: editingAgent.skip_auto_replies,
+                    skip_not_interested: editingAgent.skip_not_interested,
+                    max_auto_replies_per_lead: editingAgent.max_auto_replies_per_lead,
+                    reply_delay_minutes: editingAgent.reply_delay_minutes,
+                    calendar_link: editingAgent.calendar_link,
+                    tone_instructions: editingAgent.tone_instructions,
+                    custom_constraints: editingAgent.custom_constraints,
+                    escalation_email: editingAgent.escalation_email,
+                    escalation_triggers: editingAgent.escalation_triggers || [],
+                    ...(editingAgent.tone_preset ? { tone_preset: editingAgent.tone_preset } : {}),
+                    ...(editingAgent.reply_length ? { reply_length: editingAgent.reply_length } : {}),
+                    clarification_guidance: editingAgent.clarification_guidance ?? null,
+                    handover_guidance: editingAgent.handover_guidance ?? null,
+                    business_days_only: editingAgent.business_days_only ?? null,
+                    business_timezone: editingAgent.business_timezone ?? null,
+                    ...(editingAgent.excluded_domains ? { excluded_domains: editingAgent.excluded_domains } : {}),
+                  }}
+                />
               </div>
 
               {/* RIGHT COLUMN: Safety Constraints, Escalation & Activity Log */}
               <div className="space-y-5">
                 {/* Safety Constraints & Exclusions */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     Safety Constraints &amp; Exclusions
@@ -2051,7 +2072,7 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Escalation Notifications */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Bell className="w-3.5 h-3.5 text-warning" />
                     Escalation Notification
@@ -2083,7 +2104,7 @@ export function SupabaseAgentsView() {
                           key={tr.id}
                           className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer inline-flex items-center gap-1.5 ${
                             active
-                              ? 'bg-brand/15 border-brand/40 text-brand'
+                              ? 'bg-brand/15 border-transparent text-brand'
                               : 'bg-surface-2 border-tint/[0.08] text-fg-3'
                           }`}
                         >
@@ -2101,13 +2122,13 @@ export function SupabaseAgentsView() {
                 </section>
 
                 {/* Recent Activity Log */}
-                <section className="p-4 rounded-xl border border-tint/[0.08] bg-surface space-y-3">
+                <section className="sp-block space-y-3">
                   <div className="text-xs font-semibold text-fg flex items-center gap-2">
                     <Activity className="w-3.5 h-3.5 text-brand" />
                     Recent Activity Log (Last 20 Runs)
                   </div>
                   {runs.length === 0 ? (
-                    <div className="p-4 rounded-lg bg-surface-2 border border-tint/[0.06] text-xs text-fg-3 text-center">
+                    <div className="py-4 text-xs text-fg-3 text-center">
                       No runs recorded yet. Activate this agent and assign campaigns to begin.
                     </div>
                   ) : (
@@ -2142,14 +2163,14 @@ export function SupabaseAgentsView() {
                                 </span>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-brand/25">
+                                <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand border border-transparent">
                                   Classifier: {classifierLabel}
                                   {confPct ? ` · ${confPct}` : ''}
                                 </span>
                                 <span
                                   className={`px-1.5 py-0.5 rounded border ${
                                     run.draft_model
-                                      ? 'bg-success/10 text-success border-success/25'
+                                      ? 'bg-success/10 text-success border-transparent'
                                       : 'bg-surface text-fg-3 border-tint/[0.08]'
                                   }`}
                                 >
@@ -2199,7 +2220,7 @@ export function SupabaseAgentsView() {
                 <input
                   type="text"
                   placeholder="pricing-and-faq.md"
-                  value={pasteTitle}
+                  value={pasteTitle} maxLength={MAX.name}
                   onChange={(e) => setPasteTitle(e.target.value)}
                   className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-tint/[0.08] text-xs text-fg"
                 />
@@ -2249,8 +2270,8 @@ export function SupabaseAgentsView() {
         <div
           className={`p-3 rounded-lg border flex items-center gap-2 text-xs font-medium ${
             toast.type === 'success'
-              ? 'bg-success/10 border-success/30 text-success'
-              : 'bg-danger/10 border-danger/30 text-danger'
+              ? 'bg-success/10 border-transparent text-success'
+              : 'bg-danger/10 border-transparent text-danger'
           }`}
         >
           {toast.type === 'success' ? (
@@ -2263,7 +2284,7 @@ export function SupabaseAgentsView() {
       )}
 
       {/* Top Filter & Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-tint/[0.08] bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
           <div className="relative flex-1 min-w-[200px] max-w-xs">
             <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2283,7 +2304,7 @@ export function SupabaseAgentsView() {
               options={[
                 { value: 'all', label: 'All types' },
                 { value: 'reply_agent', label: 'Reply Agent' },
-                { value: 'deliverability_agent', label: 'Deliverability' },
+                { value: 'deliverability_agent', label: 'Inbox health' },
               ]}
             />
           </div>
@@ -2319,11 +2340,11 @@ export function SupabaseAgentsView() {
 
       {/* Agents Card Grid */}
       {isLoading ? (
-        <div className="p-12 rounded-xl border border-tint/[0.08] bg-surface flex items-center justify-center">
+        <div className="py-12 flex items-center justify-center">
           <ScalePodsOrbitalLoader size="md" label="Loading workspace agents..." className="text-brand" />
         </div>
       ) : filteredAgents.length === 0 ? (
-        <div className="p-12 rounded-xl border border-tint/[0.08] bg-surface text-center space-y-3">
+        <div className="py-12 text-center space-y-3">
           <ScalePodsEmptyEmblem size={48} icon={<Bot className="w-5 h-5 text-brand" />} />
           <h3 className="text-sm font-semibold text-fg">No AI Reply Agents yet</h3>
           <p className="text-xs text-fg-3 max-w-md mx-auto">
@@ -2361,9 +2382,9 @@ export function SupabaseAgentsView() {
                 <span
                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-medium capitalize shrink-0 ${
                     agent.status === 'active'
-                      ? 'bg-success/15 text-success border-success/30'
+                      ? 'bg-success/15 text-success border-transparent'
                       : agent.status === 'paused'
-                      ? 'bg-warning/15 text-warning border-warning/30'
+                      ? 'bg-warning/15 text-warning border-transparent'
                       : 'bg-surface-3 text-fg-2 border-tint/[0.08]'
                   }`}
                 >
@@ -2415,7 +2436,7 @@ export function SupabaseAgentsView() {
                         onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                         className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
                           agent.status === 'active'
-                            ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                            ? 'bg-warning/10 border-transparent text-warning hover:bg-warning/10'
                             : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                         }`}
                       >
@@ -2439,7 +2460,7 @@ export function SupabaseAgentsView() {
                       onClick={(e) => handleQuickToggleAgentStatus(agent, e)}
                       className={`px-2 py-0.5 rounded border text-[10px] font-semibold shrink-0 transition-colors ${
                         agent.status === 'active'
-                          ? 'bg-warning/10 border-warning/35 text-warning hover:bg-warning/10'
+                          ? 'bg-warning/10 border-transparent text-warning hover:bg-warning/10'
                           : 'bg-emerald-600/20 border-success/40 text-success hover:bg-emerald-600/35'
                       }`}
                     >

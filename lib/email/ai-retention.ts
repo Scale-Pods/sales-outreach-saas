@@ -1,3 +1,4 @@
+import { inWorkspaceFolder } from '@/lib/email/storage-paths';
 import { createAdminClient } from './supabase/admin';
 
 /**
@@ -19,7 +20,7 @@ export async function cleanupExpiredAiRetention(options?: { now?: Date }): Promi
   // 1. Find all expired uploads (either expires_at < now OR created_at < now - 30d)
   const { data: expiredUploads, error: uploadSelErr } = await admin
     .from('ai_agent_uploads')
-    .select('id, storage_path')
+    .select('id, storage_path, workspace_id')
     .or(`expires_at.lt.${nowIso},created_at.lt.${thirtyDaysAgoIso}`);
 
   if (uploadSelErr) {
@@ -37,18 +38,18 @@ export async function cleanupExpiredAiRetention(options?: { now?: Date }): Promi
   }
 
   const expiredSessionIds = (expiredSessions || []).map((s: any) => s.id);
-  let sessionUploadRows: Array<{ id: string; storage_path: string }> = [];
+  let sessionUploadRows: Array<{ id: string; storage_path: string; workspace_id: string }> = [];
   if (expiredSessionIds.length > 0) {
     const { data: sUploads } = await admin
       .from('ai_agent_uploads')
-      .select('id, storage_path')
+      .select('id, storage_path, workspace_id')
       .in('session_id', expiredSessionIds);
-    sessionUploadRows = (sUploads || []) as Array<{ id: string; storage_path: string }>;
+    sessionUploadRows = (sUploads || []) as Array<{ id: string; storage_path: string; workspace_id: string }>;
   }
 
   const allUploadMap = new Map<string, string>();
   for (const row of [...(expiredUploads || []), ...sessionUploadRows]) {
-    if (row.id && row.storage_path) {
+    if (row.id && inWorkspaceFolder(row.workspace_id, row.storage_path)) {
       allUploadMap.set(row.id, row.storage_path);
     }
   }

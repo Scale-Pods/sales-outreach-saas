@@ -165,14 +165,14 @@ export default function ApiKeysPanel() {
       </div>
 
       {error && (
-        <div className="m-4 p-3 rounded-lg border border-danger/30 bg-danger/10 text-xs text-danger flex items-center gap-2">
+        <div className="m-4 p-3 rounded-lg border border-transparent bg-danger/10 text-xs text-danger flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {newKey && (
-        <div className="m-4 p-4 rounded-lg border border-success/30 bg-success/10 space-y-2">
+        <div className="m-4 p-4 rounded-lg border border-transparent bg-success/10 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs font-semibold text-fg">
               Copy the key for “{newKey.name}” now. It won&apos;t be shown again.
@@ -268,7 +268,7 @@ export default function ApiKeysPanel() {
               </button>
             </div>
             {formError && (
-              <div className="p-2.5 rounded-lg border border-danger/30 bg-danger/10 text-xs text-danger">{formError}</div>
+              <div className="p-2.5 rounded-lg border border-transparent bg-danger/10 text-xs text-danger">{formError}</div>
             )}
             <div>
               <label className="block text-xs font-medium text-fg-2 mb-1">Name</label>

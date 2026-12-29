@@ -8,7 +8,8 @@ import { Monitor, Moon, Sun } from "lucide-react";
 /** Light, dark or follow the device. The choice is only a display preference. */
 export function AppThemeProvider({ children }: { children: ReactNode }) {
     return (
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+        // the library's own inline script is switched off; public/theme-init.js does that job
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange scriptProps={{ type: "text/plain" }}>
             {children}
         </ThemeProvider>
     );

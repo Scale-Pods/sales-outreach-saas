@@ -21,6 +21,7 @@ const SUBPROCESSORS = [
     ["Vapi", "Running AI voice calls", "Phone numbers, agent instructions, call audio and transcripts"],
     ["Twilio", "Phone numbers and carrying calls", "Phone numbers, call details"],
     ["Maqsam", "Carrying calls on numbers connected through it", "Phone numbers, call audio"],
+    ["Dialnexa", "Running AI voice calls and phone numbers in India", "Phone numbers, agent instructions, call audio and transcripts"],
     ["ElevenLabs, Deepgram, Cartesia, Microsoft Azure", "Speech synthesis and transcription, depending on the voice chosen", "Call audio and text"],
     ["Anthropic, OpenAI, Google Gemini, OpenRouter", "AI drafting, reply triage and call analysis", "The message or transcript being processed"],
     ["Google", "Sign in with Google and connected Gmail inboxes", "Name, email address; mail in inboxes you connect"],
@@ -35,7 +36,7 @@ const SECURITY_MEASURES = [
     "Connected mailbox credentials and OAuth tokens are encrypted with AES-256-GCM before storage. Voice provider keys are kept encrypted in Supabase Vault.",
     "Each workspace's data is separated with database row-level security and workspace checks on the server.",
     "Passwords are stored only as salted hashes. New email accounts must confirm their address. Two-factor authentication (TOTP) can be turned on from the email workspace's account security settings.",
-    "Session cookies are HttpOnly and, in production, Secure. The main session expires after 8 hours.",
+    "Session cookies are HttpOnly and, in production, Secure. The main session expires after 8 hours, or after 30 days if you choose “Keep me signed in” on the sign-in page.",
     "Rate limits on sign-in, password reset and public forms.",
     "Audit logs for security-relevant actions.",
     "Outbound webhooks are blocked from reaching private network addresses, and incoming email HTML is sanitised before it is shown.",
@@ -266,11 +267,11 @@ export const LEGAL_DOCS: LegalDoc[] = [
                         table: {
                             head: ["Name", "Purpose", "Lasts"],
                             rows: [
-                                ["auth_token", "Keeps you signed in", "8 hours"],
+                                ["auth_token", "Keeps you signed in", "8 hours, or 30 days if you choose “Keep me signed in”"],
                                 ["sb-…-auth-token (one or more)", "Sign-in session for the email workspace and Google sign-in", "Until sign-out or expiry"],
                                 ["__Host-sp_workspace_id", "Remembers the workspace you are in", "30 days"],
                                 ["sp_email_session_tried", "Prevents a sign-in redirect loop", "Up to 1 minute"],
-                                ["sp_consent", "Stores your cookie choice", "6 months"],
+                                ["sp_consent", "Stores your cookie choice. When you are signed in, the same choice is also saved to your account so we do not ask again on another browser", "1 year"],
                             ],
                         },
                     },
@@ -441,7 +442,10 @@ export const LEGAL_DOCS: LegalDoc[] = [
                             head: ["Data", "Kept for"],
                             rows: [
                                 ["Account and workspace settings", "Until the account or workspace is deleted"],
-                                ["Leads, campaigns, call logs, recordings, transcripts, knowledge base", "Until you delete them or the workspace is deleted"],
+                                ["Campaigns, call logs, recordings, transcripts, knowledge base", "Until you delete them or the workspace is deleted"],
+                                ["Leads and Lead Discovery results, on a paid plan", "Until you delete them or the workspace is deleted"],
+                                ["Leads not in a campaign or list, and saved Lead Discovery results, on Free", "14 days"],
+                                ["The same, after a paid plan ends", "14 days (Basic), 21 days (Growth) or 30 days (Enterprise) after it ends"],
                                 ["Synced inbox message records", "90 days"],
                                 ["AI assistant chats and uploaded files", "30 days"],
                                 ["Webhook delivery logs, finished email verification jobs", "30 days"],
@@ -459,7 +463,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
             {
                 title: "Closing your workspace",
                 blocks: [
-                    "Export what you need first. Ask us to delete the workspace and we remove it within 30 days of verifying the request, except for the records listed under [Data Deletion](/legal/data-deletion). Cancelling a paid plan alone does not delete your data: the workspace moves to the free tier.",
+                    "Export what you need first. Ask us to delete the workspace and we remove it within 30 days of verifying the request, except for the records listed under [Data Deletion](/legal/data-deletion). Cancelling a paid plan moves the workspace to the free tier. Your data is not deleted at once: leads that are not in a campaign or list, and saved Lead Discovery results, are kept for the period above, counted from the day the plan ends, and you are emailed before leads are removed. Subscribing again keeps everything.",
                     "Copies held by providers you connect with your own accounts, such as Vapi, Twilio or your mailbox, follow your settings with them.",
                 ],
             },

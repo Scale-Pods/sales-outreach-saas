@@ -7,6 +7,7 @@ import {
   requireWorkspaceRole,
 } from '@/lib/email/workspace';
 import { recordAuditLog } from '@/lib/email/audit-log';
+import { inputError } from '@/lib/validation/input';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,8 @@ export async function PATCH(
 
     const workspace = await getActiveWorkspace(supabase, user, request);
     const body = await request.json();
+    const badInput = inputError(body, { names: { display_name: 'Display name', sender_first_name: 'First name', sender_last_name: 'Last name' } });
+    if (badInput) return badInput;
     const updatePayload: Record<string, any> = {
       updated_at: new Date().toISOString(),
     };
@@ -208,7 +211,7 @@ export async function PATCH(
           {
             success: false,
             code: 'SYNC_SCOPE_MIGRATION_PENDING',
-            error: 'Inbox sync scope setting is not available yet until database migration 052 is applied.',
+            error: 'This inbox setting isn\'t switched on for your account yet. Please contact support.',
           },
           { status: 400 }
         );

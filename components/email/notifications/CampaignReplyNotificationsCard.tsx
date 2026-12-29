@@ -16,7 +16,7 @@ import {
   type NotificationCategoryKey,
   type NotificationRecipientRecord,
   type NotificationRoutingMode,
-} from '@/lib/email/notification-recipients';
+} from '@/lib/email/notification-recipient-rules';
 import { NotificationRecipientsCard } from './NotificationRecipientsCard';
 import type { NotificationRecipientItem } from './types';
 
@@ -135,7 +135,7 @@ export function CampaignReplyNotificationsCard({
   };
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-4 sm:p-5 space-y-5 min-w-0">
+    <div className="sp-block space-y-5">
       {/* Card Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-3.5">
         <div className="flex items-start gap-2.5 min-w-0">
@@ -199,6 +199,7 @@ export function CampaignReplyNotificationsCard({
       {/* Reused Recipient List Component (scope='campaign') when adding or overriding */}
       {routingMode !== 'inherit' && (
         <NotificationRecipientsCard
+          flat
           scope="campaign"
           campaignId={campaignId}
           recipients={campaignRecipients}
@@ -215,7 +216,7 @@ export function CampaignReplyNotificationsCard({
       )}
 
       {/* Live "Who will be notified" Resolved Preview */}
-      <div className="rounded-xl border border-line bg-canvas p-4 space-y-3">
+      <div className="border-t border-line pt-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-3.5 h-3.5 text-brand shrink-0" />
@@ -248,7 +249,7 @@ export function CampaignReplyNotificationsCard({
           <div
             role="status"
             aria-live="polite"
-            className="rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-warning"
+            className="rounded-lg border border-transparent bg-warning/10 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-warning"
           >
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
@@ -266,7 +267,7 @@ export function CampaignReplyNotificationsCard({
               <Badge
                 key={r.email}
                 variant="outline"
-                className="gap-1.5 py-1 px-2.5 border-success/30 bg-success/10 text-success font-mono text-[11px]"
+                className="gap-1.5 py-1 px-2.5 border-transparent bg-success/10 text-success font-mono text-[11px]"
               >
                 <CheckCircle2 className="w-3 h-3 shrink-0" />
                 <span>{r.email}</span>

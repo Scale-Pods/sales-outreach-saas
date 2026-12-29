@@ -7,19 +7,24 @@ import { ConnectModal } from "@/components/saas/connect-modal";
 import { CATEGORY_META, INTEGRATIONS as ALL_INTEGRATIONS, useCredentials } from "@/lib/saas/integrations";
 import type { Integration, IntegrationCategory } from "@/lib/saas/integrations";
 import { CHANNEL_META } from "@/lib/saas/channels";
+import { useVoiceProfile } from "@/lib/voice/use-profile";
+import { STACKS, type VoiceStack } from "@/lib/voice/stack";
 
 type Filter = "all" | "connected" | IntegrationCategory;
 
-/** Only the providers the voice platform actually uses (keys are saved encrypted in Supabase Vault). */
-const INTEGRATIONS = ALL_INTEGRATIONS.filter((i) => i.id === "vapi" || i.id === "twilio");
+/** Only the providers this workspace's calling setup uses (keys are saved encrypted in Supabase Vault). */
+const PROVIDERS: Record<VoiceStack, string[]> = { twilio_vapi: ["vapi", "twilio"], maqsam_vapi: ["vapi", "maqsam"], dialnexa: ["dialnexa"] };
 
 export default function CredentialsPage() {
     const { records } = useCredentials();
     const [filter, setFilter] = useState<Filter>("all");
     const [query, setQuery] = useState("");
     const [active, setActive] = useState<Integration | null>(null);
+    const { stack } = useVoiceProfile();
+    const setup = STACKS[stack];
+    const INTEGRATIONS = useMemo(() => ALL_INTEGRATIONS.filter((i) => PROVIDERS[stack].includes(i.id)), [stack]);
 
-    const connectedCount = Object.values(records).filter((r) => r.status === "connected").length;
+    const connectedCount = INTEGRATIONS.filter((i) => records[i.id]?.status === "connected").length;
     const byCat = (c: IntegrationCategory) => INTEGRATIONS.filter((i) => i.category === c && records[i.id]).length;
 
     const visible = useMemo(() => {
@@ -30,7 +35,7 @@ export default function CredentialsPage() {
             if (q && !`${i.name} ${i.description}`.toLowerCase().includes(q)) return false;
             return true;
         });
-    }, [filter, query, records]);
+    }, [filter, query, records, INTEGRATIONS]);
 
     const grouped = (Object.keys(CATEGORY_META) as IntegrationCategory[])
         .map((c) => ({ cat: c, items: visible.filter((i) => i.category === c) }))
@@ -43,7 +48,7 @@ export default function CredentialsPage() {
                 accent="#6366F1"
                 eyebrow="Workspace"
                 title="Credentials & integrations"
-                description="Your Vapi and Twilio connections. Keys are stored encrypted for this workspace only; the app only ever shows a masked version."
+                description={`Your ${stack === "dialnexa" ? "Dialnexa connection" : `${setup.voice} and ${setup.telephony} connections`}. Keys are stored encrypted for this workspace only; the app only ever shows a masked version.`}
                 actions={
                     <>
                         <Button href="/dashboard/voice/setup#setup" variant="primary" size="sm" icon={Settings2}>
@@ -55,8 +60,8 @@ export default function CredentialsPage() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <StatCard label="Connected" value={connectedCount} hint={`of ${INTEGRATIONS.length} available`} icon={CheckCircle2} accent="#10B981" />
-                <StatCard label="Voice AI (Vapi)" value={byCat("voice") ? "Connected" : "Not connected"} hint="Runs your AI agents" icon={Plug} accent={CHANNEL_META.voice.color} />
-                <StatCard label="Telephony (Twilio)" value={byCat("telephony") ? "Connected" : "Not connected"} hint="Your phone numbers" icon={Plug} accent="#F22F46" />
+                <StatCard label={`Voice AI (${setup.voice})`} value={byCat("voice") ? "Connected" : "Not connected"} hint="Runs your AI agents" icon={Plug} accent={CHANNEL_META.voice.color} />
+                <StatCard label={`Telephony (${setup.telephony})`} value={byCat(stack === "dialnexa" ? "voice" : "telephony") ? "Connected" : "Not connected"} hint="Your phone numbers" icon={Plug} accent="#F22F46" />
             </div>
 
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

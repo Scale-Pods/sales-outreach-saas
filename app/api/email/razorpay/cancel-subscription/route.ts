@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     const rateLimited = await enforceBillingRateLimit('rzp_cancel_sub', workspace.id, request);
     if (rateLimited) return rateLimited;
 
-    const parsedBody = await readBoundedJson<Record<string, any>>(request, { allowEmpty: true });
+    const parsedBody = await readBoundedJson<Record<string, any>>(request, { input: {}, allowEmpty: true });
     if (!parsedBody.ok) return parsedBody.response;
     const body = parsedBody.data;
     const mode: 'cycle_end' | 'immediate' | 'resume' =
@@ -52,6 +52,19 @@ export async function POST(request: NextRequest) {
     const razorpay = getRazorpayClient();
 
     if (mode === 'resume') {
+      // This only changes our own record. With a cancellation or plan change already booked at
+      // Razorpay, saying "resumed" would be wrong: Razorpay would still carry it out.
+      if (subRow.cancel_at_cycle_end || subRow.scheduled_plan_slug) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: subRow.cancel_at_cycle_end
+              ? 'Razorpay has already booked the end of this subscription. You can start a fresh one once this period ends.'
+              : 'A plan change is booked for the end of this period. Choose "keep current plan" to withdraw it.',
+          },
+          { status: 409 }
+        );
+      }
       const fetched: any = await razorpay.subscriptions.fetch(subRow.razorpay_subscription_id);
       if (fetched?.status === 'cancelled' || fetched?.ended_at) {
         return NextResponse.json(
