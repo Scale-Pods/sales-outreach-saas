@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw, Send } from "lucide-react";
 import { Button, Field, Input, Select, cx, toast } from "@/components/saas/ui";
+import { ChangeReply, type Kept } from "@/components/platform/change-reply";
+import { lessonLine, addLesson, type Lesson } from "@/lib/agents/reply-lessons";
 import type { AiConfig } from "@/lib/saas/channels";
 import { CreditCoin } from "@/components/platform/credit-coin";
 import { TypingDots } from "@/components/platform/typing-dots";
@@ -13,7 +15,7 @@ import { TypingDots } from "@/components/platform/typing-dots";
  */
 type Lead = { id: string; first_name: string | null; last_name: string | null; company: string | null };
 type Info = { credits_left: number | null; limits: { person: number; replies: number; test: number } };
-type Result = { outcome: string; note: string; reply: string | null; holding: string | null; rule: string | null; sources: string[]; lead: string; credits: number; saved: boolean; tests_left: number; credits_left: number | null };
+type Result = { template?: boolean; outcome: string; note: string; reply: string | null; holding: string | null; rule: string | null; sources: string[]; lead: string; credits: number; saved: boolean; tests_left: number; credits_left: number | null };
 type Line = { from: "customer" | "business"; text: string } | { from: "note"; result: Result };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -26,7 +28,16 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 const leadName = (l: Lead) => [[l.first_name, l.last_name].filter(Boolean).join(" "), l.company].filter(Boolean).join(", ") || "Lead";
 const credits = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} credit${n === 1 ? "" : "s"}`;
 
-export function TestChat({ config }: { config: AiConfig }) {
+/** The most of the instructions box that reaches the AI (lib/whatsapp/ai-reply.ts). */
+const INSTRUCTIONS_MAX = 4000;
+const KINDS = [
+    { value: "", label: "Text" },
+    { value: "photo", label: "With a photo" },
+    { value: "file", label: "With a file" },
+    { value: "voice note", label: "Voice note" },
+];
+
+export function TestChat({ config, onKeep }: { config: AiConfig; /** writes a correction into the instructions; saveNow is false while the settings were never saved */ onKeep: (line: string, saveNow: boolean) => Kept }) {
     const [lines, setLines] = useState<Line[]>([]);
     const [text, setText] = useState("");
     const [leads, setLeads] = useState<Lead[]>([]);
@@ -37,6 +48,8 @@ export function TestChat({ config }: { config: AiConfig }) {
     const list = useRef<HTMLDivElement>(null);
     // "Start over" while an answer is on its way: that answer belongs to the old chat
     const round = useRef(0);
+    // "Try again" sends the last message the same way it first went
+    const sentAs = useRef("");
 
     useEffect(() => {
         api<{ leads: Lead[] }>("/api/whatsapp/campaigns/sample-leads")
@@ -56,29 +69,49 @@ export function TestChat({ config }: { config: AiConfig }) {
         setBusy(false);
     }, []);
 
-    const send = async () => {
-        const message = attachment === "voice note" ? "Sent a voice note" : text.trim();
-        if (!message || busy) return;
+    const ask = async (next: Line[], settings: AiConfig, as: string, onFail: () => void) => {
         const at = round.current;
-        const next: Line[] = [...lines, { from: "customer", text: message }];
+        sentAs.current = as;
         setLines(next);
-        setText("");
         setBusy(true);
         try {
             const messages = next.flatMap((l) => (l.from === "note" ? [] : [{ from: l.from, text: l.text }])).slice(-12);
-            const result = await api<Result>("/api/whatsapp/ai-test", { method: "POST", body: JSON.stringify({ messages, lead_id: leadId || null, config, attachment: attachment || null }) });
+            const result = await api<Result>("/api/whatsapp/ai-test", { method: "POST", body: JSON.stringify({ messages, lead_id: leadId || null, config: settings, attachment: as || null }) });
             if (round.current !== at) return;
             setLines([...next, ...(result.reply ? [{ from: "business" as const, text: result.reply }] : []), { from: "note", result }]);
             setInfo((i) => (i ? { ...i, credits_left: result.credits_left } : i));
             setAttachment("");
         } catch (e: any) {
             if (round.current !== at) return;
-            setLines(lines);
-            setText(message);
+            onFail();
             toast("The test didn't run", { description: e.message, tone: "error" });
         } finally {
             if (round.current === at) setBusy(false);
         }
+    };
+
+    const send = async () => {
+        const message = attachment === "voice note" ? "Sent a voice note" : text.trim();
+        if (!message || busy) return;
+        const before = lines;
+        setText("");
+        await ask([...before, { from: "customer", text: message }], config, attachment, () => {
+            setLines(before);
+            setText(message);
+        });
+    };
+
+    // the newest reply the AI wrote, with the message it answered; a template is not the AI's words
+    const replyAt = lines.length >= 3 && lines[lines.length - 2].from === "business" ? lines.length - 2 : -1;
+    const last = lines[lines.length - 1];
+    const answered = replyAt > 0 ? lines[replyAt - 1] : null;
+    const written = replyAt > 0 && last.from === "note" && !last.result.template && answered?.from === "customer" ? { asked: answered.text, reply: (lines[replyAt] as { text: string }).text, saved: last.result.saved } : null;
+
+    const tryAgain = (lesson: Lesson) => {
+        const prompt = addLesson(config.systemPrompt, lessonLine(lesson), INSTRUCTIONS_MAX);
+        if (!prompt) return toast("Your instructions are full", { description: "Shorten them, then try again.", tone: "error" });
+        const before = lines;
+        void ask(before.slice(0, replyAt), { ...config, systemPrompt: prompt }, sentAs.current, () => setLines(before));
     };
 
     return (
@@ -142,27 +175,49 @@ export function TestChat({ config }: { config: AiConfig }) {
             {lines.some((l) => l.from === "note" && !l.result.saved) && (
                 <p className="border-t border-tint/[0.08] py-2.5 text-[12px] text-amber-500">These settings were never saved, so real chats get no AI reply yet. Save to switch them on.</p>
             )}
-            <div className="flex gap-2 border-t border-tint/[0.08] py-3">
-                <Select
-                    aria-label="Send as"
-                    className="!w-[130px] shrink-0"
-                    value={attachment}
-                    onChange={(e) => setAttachment(e.target.value)}
-                    options={[{ value: "", label: "Text" }, { value: "photo", label: "With a photo" }, { value: "file", label: "With a file" }, { value: "voice note", label: "Voice note" }]}
-                />
-                <Input
-                    className="min-w-0 flex-1"
-                    value={attachment === "voice note" ? "" : text}
-                    disabled={attachment === "voice note"}
-                    maxLength={1000}
-                    placeholder={attachment === "voice note" ? "A voice note has no words" : "Write as the customer"}
-                    aria-label="Write as the customer"
-                    onChange={(e) => setText(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void send()}
-                />
-                <Button variant="primary" icon={Send} loading={busy} disabled={busy || (!text.trim() && attachment !== "voice note")} onClick={send}>
-                    Send
-                </Button>
+            {written && !busy && (
+                <div className="border-t border-tint/[0.08] py-3">
+                    <ChangeReply
+                        key={`${lines.length}:${written.reply}`}
+                        asked={written.asked}
+                        reply={written.reply}
+                        busy={busy}
+                        onTry={tryAgain}
+                        onKeep={(lesson) => onKeep(lessonLine(lesson), written.saved)}
+                    />
+                </div>
+            )}
+            <div className="space-y-2.5 border-t border-tint/[0.08] py-3">
+                <div className="flex gap-2">
+                    <Input
+                        className="min-w-0 flex-1"
+                        value={attachment === "voice note" ? "" : text}
+                        disabled={attachment === "voice note"}
+                        maxLength={1000}
+                        placeholder={attachment === "voice note" ? "A voice note has no words" : "Write as the customer"}
+                        aria-label="Write as the customer"
+                        onChange={(e) => setText(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void send()}
+                    />
+                    <Button variant="primary" icon={Send} loading={busy} disabled={busy || (!text.trim() && attachment !== "voice note")} onClick={send}>
+                        Send
+                    </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Send as">
+                    <span className="mr-1 text-[12px] text-fg-3">Send as</span>
+                    {KINDS.map((k) => (
+                        <button
+                            key={k.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={attachment === k.value}
+                            onClick={() => setAttachment(k.value)}
+                            className={cx("rounded-full border px-3 py-1 text-[12px]", attachment === k.value ? "border-brand bg-brand/10 text-fg" : "border-tint/[0.1] text-fg-3 hover:text-fg")}
+                        >
+                            {k.label}
+                        </button>
+                    ))}
+                </div>
             </div>
             {info && (
                 <p className="border-t border-tint/[0.08] py-3 text-[11.5px] text-fg-3">

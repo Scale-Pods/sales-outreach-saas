@@ -29,6 +29,8 @@ export type TestResult =
           /** the "our team will get back to you" message they would get meanwhile */
           holding: string | null;
           rule: string | null;
+          /** the reply is an approved template's words, not the AI's */
+          template?: boolean;
           /** which knowledge the reply was written from, and what the AI was told about the lead */
           sources: string[];
           lead: string;
@@ -108,7 +110,7 @@ export async function runTestChat(input: { workspaceId: string; transcript: Test
               : outcome === "later"
                 ? `This template would go after ${waitWords(wait)}, unless they write again first.`
                 : "This template would be sent by itself.";
-        return { ok: true, outcome, note, reply, holding: !later && outcome === "approve" && inHours ? meanwhile : null, rule: trigger.name, sources: written?.ok ? written.sources : [], lead: lead.text, credits: written?.ok ? written.credits : 0, saved: saved.saved };
+        return { ok: true, outcome, note, reply, template: Boolean(made), holding: !later && outcome === "approve" && inHours ? meanwhile : null, rule: trigger.name, sources: written?.ok ? written.sources : [], lead: lead.text, credits: written?.ok ? written.credits : 0, saved: saved.saved };
     }
 
     const { trigger } = plan;

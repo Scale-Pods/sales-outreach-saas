@@ -8,6 +8,7 @@ import { BUSINESS_PROFILE_KEY, COPILOT_PATH, type BusinessSharing } from "@/lib/
 import { defaultAiConfig } from "@/lib/saas/channels";
 import type { AiConfig, ReplyTrigger } from "@/lib/saas/channels";
 import { TestChat } from "@/components/whatsapp/test-chat";
+import { addLesson } from "@/lib/agents/reply-lessons";
 import { FollowUpWait, TemplateFields, useRuleTemplates, type RuleTemplateRow } from "@/components/whatsapp/rule-template-fields";
 import { TEXT_FOLLOWUP_MAX_MINUTES, ruleReady, waitWords } from "@/lib/whatsapp/rule-wait";
 import { MAX } from '@/lib/validation/limits';
@@ -100,7 +101,7 @@ const FROM_PROFILE = { value: "", label: "Same as Your business" };
 
 function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave: boolean }) {
     const starting = defaultAiConfig("whatsapp");
-    const { draft, set, save, reset, dirty } = useDraft<AiConfig>("whatsapp.ai", shared ? { ...starting, tone: "" } : starting);
+    const { draft, set, save, saveOnly, reset, dirty } = useDraft<AiConfig>("whatsapp.ai", shared ? { ...starting, tone: "" } : starting);
     const tones = shared || !draft.tone ? [FROM_PROFILE, ...TONES.map((t) => ({ value: t, label: t }))] : TONES;
     const updateTrigger = (id: string, p: Partial<ReplyTrigger>) => set({ triggers: draft.triggers.map((t) => (t.id === id ? { ...t, ...p } : t)) });
     const templates = useRuleTemplates();
@@ -243,7 +244,20 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                 </div>
             </div>
 
-            <TestChat config={draft} />
+            <TestChat
+                config={draft}
+                onKeep={(line, saveNow) => {
+                    const systemPrompt = addLesson(draft.systemPrompt, line, 4000);
+                    if (!systemPrompt) return "full";
+                    // saving never-saved settings would switch automatic replies on, so that stays their press
+                    if (!saveNow) {
+                        set({ systemPrompt });
+                        return "added";
+                    }
+                    saveOnly({ systemPrompt });
+                    return "saved";
+                }}
+            />
 
             <SaveBar
                 floating={floatingSave}

@@ -1,6 +1,6 @@
 'use client';
 
-import AgentTestPanel from './AgentTestPanel';
+import AgentTestPanel, { rulesWithLesson } from './AgentTestPanel';
 import AgentGoLive from './AgentGoLive';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -515,6 +515,23 @@ export function SupabaseAgentsView() {
     } finally {
       setIsRunningReplies(false);
     }
+  };
+
+  /** A correction from "Test your agent": saves the "Other rules" box only, not the other unsaved edits. */
+  const handleKeepCorrection = async (line: string) => {
+    if (!editingAgent) return 'failed' as const;
+    const rules = rulesWithLesson(editingAgent.custom_constraints, line);
+    if (!rules) return 'full' as const;
+    const id = editingAgent.id;
+    const res = await fetch(`/api/email/agents/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ custom_constraints: rules }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) return 'failed' as const;
+    setEditingAgent((a) => (a && a.id === id ? { ...a, custom_constraints: rules } : a));
+    return 'saved' as const;
   };
 
   const handleSaveAgent = async () => {
@@ -1967,6 +1984,7 @@ export function SupabaseAgentsView() {
                 <div ref={testPanelRef}>
                 <AgentTestPanel
                   agentId={editingAgent.id}
+                  onKeep={handleKeepCorrection}
                   onTried={() => setTriedAgentIds((ids) => (ids.includes(editingAgent.id) ? ids : [...ids, editingAgent.id]))}
                   settings={{
                     mode: editingAgent.mode,

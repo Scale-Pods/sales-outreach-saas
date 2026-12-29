@@ -198,10 +198,19 @@ export function useDraft<T extends object>(key: string, initial: T) {
         setDirty(false);
     }, [draft, replace]);
 
+    /** Saves these fields now and leaves the other unsaved edits unsaved. */
+    const saveOnly = useCallback(
+        (partial: Partial<T>) => {
+            setDraft((d) => ({ ...d, ...partial }));
+            replace({ ...stored, ...partial });
+        },
+        [stored, replace],
+    );
+
     const reset = useCallback(() => {
         setDraft(stored);
         setDirty(false);
     }, [stored]);
 
-    return { draft, set, save, reset, dirty, hydrated };
+    return { draft, set, save, saveOnly, reset, dirty, hydrated };
 }

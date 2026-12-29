@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { TypingDots } from '@/components/platform/typing-dots';
+import { ChangeReply, type Kept } from '@/components/platform/change-reply';
+import { addLesson, lessonLine, type Lesson } from '@/lib/agents/reply-lessons';
+import { DEFAULT_CONSTRAINTS, GUIDANCE_MAX_CHARS } from '@/lib/email/reply-agent-settings';
 
 /**
  * Chat with a Reply Agent before customers do. Write as the customer and see what the agent would write
@@ -30,7 +33,10 @@ const HEADLINE: Record<Result['outcome'], string> = {
 /** A whole conversation a customer might have, one tap each. */
 const SAMPLES = ['Hi', 'Can you share more details?', 'How much does it cost?', 'Can we book a call?', 'Not now, maybe later', 'Thanks!', 'Please stop emailing me'];
 
-export default function AgentTestPanel({ agentId, settings, onTried }: { agentId: string; settings: Record<string, unknown>; onTried?: () => void }) {
+/** The "Other rules" box with a correction added. An empty box keeps the built-in safety rules it stood for. */
+export const rulesWithLesson = (rules: unknown, line: string) => addLesson(String(rules || '').trim() || DEFAULT_CONSTRAINTS, line, GUIDANCE_MAX_CHARS);
+
+export default function AgentTestPanel({ agentId, settings, onTried, onKeep }: { agentId: string; settings: Record<string, unknown>; onTried?: () => void; onKeep: (line: string) => Promise<Kept> }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,13 +52,9 @@ export default function AgentTestPanel({ agentId, settings, onTried }: { agentId
   };
   useEffect(restart, [agentId]);
 
-  const send = async (sample?: string) => {
-    const message = (sample ?? text).trim();
-    if (!message || busy) return;
+  const ask = async (next: Line[], used: Record<string, unknown>, onFail: () => void) => {
     const at = round.current;
-    const next: Line[] = [...lines, { from: 'customer', text: message }];
     setLines(next);
-    setText('');
     setError('');
     setBusy(true);
     try {
@@ -60,7 +62,7 @@ export default function AgentTestPanel({ agentId, settings, onTried }: { agentId
       const res = await fetch(`/api/email/agents/${agentId}/test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages, settings }),
+        body: JSON.stringify({ messages, settings: used }),
       });
       const data = await res.json().catch(() => ({}));
       if (round.current !== at) return;
@@ -69,12 +71,34 @@ export default function AgentTestPanel({ agentId, settings, onTried }: { agentId
       onTried?.();
     } catch (e: any) {
       if (round.current !== at) return;
-      setLines(lines);
-      setText(message);
+      onFail();
       setError(e?.message || 'The test did not run.');
     } finally {
       if (round.current === at) setBusy(false);
     }
+  };
+
+  const send = async (sample?: string) => {
+    const message = (sample ?? text).trim();
+    if (!message || busy) return;
+    const before = lines;
+    setText('');
+    await ask([...before, { from: 'customer', text: message }], settings, () => {
+      setLines(before);
+      setText(message);
+    });
+  };
+
+  // the newest reply the agent wrote, with the message it answered
+  const replyAt = lines.length >= 3 && lines[lines.length - 2].from === 'agent' ? lines.length - 2 : -1;
+  const answered = replyAt > 0 ? lines[replyAt - 1] : null;
+  const written = replyAt > 0 && answered?.from === 'customer' ? { asked: answered.text, reply: (lines[replyAt] as { text: string }).text } : null;
+
+  const tryAgain = (lesson: Lesson) => {
+    const rules = rulesWithLesson(settings.custom_constraints, lessonLine(lesson));
+    if (!rules) return setError('The "Other rules" box is full. Shorten it, then try again.');
+    const before = lines;
+    void ask(before.slice(0, replyAt), { ...settings, custom_constraints: rules }, () => setLines(before));
   };
 
   return (
@@ -124,6 +148,9 @@ export default function AgentTestPanel({ agentId, settings, onTried }: { agentId
         {busy && <TypingDots label="The agent is writing" className="ml-auto bg-brand/10" />}
       </div>
 
+      {written && !busy && (
+        <ChangeReply key={`${lines.length}:${written.reply}`} asked={written.asked} reply={written.reply} busy={busy} onTry={tryAgain} onKeep={(lesson) => onKeep(lessonLine(lesson))} />
+      )}
       {error && <p className="text-[11px] text-danger">{error}</p>}
       <div className="flex flex-wrap gap-1.5" aria-label="Sample messages">
         {SAMPLES.map((s) => (
