@@ -2,6 +2,8 @@
 
 /** What a cold email lives or dies by: how it looks in the inbox, and a few checks on the writing. */
 import React from 'react';
+import { fixAuthorSlips } from '@/lib/email/author-fixes';
+import { findUnrecognizedVariables } from '@/lib/email/spintax';
 import { bodyStats, inboxLine, LONG_BODY_WORDS, SUBJECT_CUT_OFF } from './sequence-model';
 
 type Sender = Parameters<typeof inboxLine>[2];
@@ -41,12 +43,16 @@ export function InboxLine({
   );
 }
 
-export function WritingChecks({ subject, body, textOnly }: { subject: string; body: string; textOnly: boolean }) {
+export function WritingChecks({ subject, body, textOnly, customFields = [] }: { subject: string; body: string; textOnly: boolean; customFields?: string[] }) {
   const s = bodyStats(body);
   const length = inboxLine(subject, '').subject.length;
   const items: { text: string; warn: boolean }[] = [];
   if (length) items.push({ text: length > SUBJECT_CUT_OFF ? `Subject is ${length} characters and may be cut off on phones` : `Subject ${length} characters`, warn: length > SUBJECT_CUT_OFF });
   items.push({ text: s.words > LONG_BODY_WORDS ? `${s.words} words, long for a cold email` : `${s.words} word${s.words === 1 ? '' : 's'}`, warn: s.words > LONG_BODY_WORDS });
+  // a misspelt field is left empty in the email, which reads as "Hi ,"
+  for (const name of findUnrecognizedVariables(fixAuthorSlips(`${subject}\n${body}`), customFields)) {
+    if (!/^unsubscribe/i.test(name)) items.push({ text: `{{${name}}} isn’t a field on your leads, so it may be left empty`, warn: true });
+  }
   if (s.links) items.push({ text: `${s.links} link${s.links === 1 ? '' : 's'}${s.links > 2 ? ', which can hurt delivery' : ''}`, warn: s.links > 2 });
   if (s.images) items.push({ text: textOnly ? 'Plain text is on, so pictures are left out' : `${s.images} picture${s.images === 1 ? '' : 's'}`, warn: textOnly });
   return (

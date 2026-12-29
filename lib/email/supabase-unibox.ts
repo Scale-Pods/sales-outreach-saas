@@ -273,7 +273,9 @@ export async function sendUniboxReply(params: SendUniboxReplyParams) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+    .replace(/'/g, '&#39;')
+    // [words](https://…), typed or written by the AI, arrives as linked words
+    .replace(/\[([^\[\]\n]+)\]\((https?:\/\/[^\s()<>]+|mailto:[^\s()<>]+)\)/g, '<a href="$2">$1</a>');
   const finalHtml = bodyHtml || `<p>${escapedText.replace(/\n/g, '<br/>')}</p>`;
   const finalText = bodyText || bodyHtml?.replace(/<[^>]+>/g, ' ') || '';
 
@@ -394,7 +396,9 @@ export async function forwardUniboxMessage(params: ForwardUniboxParams) {
 
   await assertNotSuppressed(admin, workspaceId, [...to, ...cc, ...bcc]);
 
-  let html: string | null = original.body_html;
+  // an older plain email was kept without tags: its line breaks would run together if quoted as HTML
+  let html: string | null = /<\/?[a-z][a-z0-9]*[\s/>]/i.test(original.body_html || '') ? original.body_html : null;
+  const plainText: string | null = html ? original.body_text : original.body_html || original.body_text;
   const files: OutgoingAttachment[] = [...(params.attachments || [])];
   // Only mail we received is read back from the mailbox; what we sent is already stored whole.
   if (original.direction === 'inbound' && params.includeOriginalFiles !== false) {
@@ -418,7 +422,7 @@ export async function forwardUniboxMessage(params: ForwardUniboxParams) {
       date: new Date(original.received_at).toUTCString(),
       subject: original.subject || '(no subject)',
       html,
-      text: original.body_text,
+      text: plainText,
     },
   });
 

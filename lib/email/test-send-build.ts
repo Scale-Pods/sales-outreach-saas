@@ -4,9 +4,9 @@
  */
 import { renderSafeEmailTemplate } from './body-composer';
 import { resolveTouchTrackingFlags } from './esp-matcher';
+import { finishOutgoingBody, keepLineBreaks } from './outgoing-body';
 import {
   applyUnsubscribeBodyAndFooter,
-  htmlToPlainEmail,
   formatListUnsubscribeHeader,
 } from './unsubscribe';
 
@@ -112,13 +112,7 @@ export function buildTestEmail(args: {
   });
   const isPlaintext = o.format === 'text' ? true : o.format === 'html' ? false : flags.isPlaintext;
 
-  if (!isPlaintext) {
-    if (!/<(p|div|table|ul|ol|blockquote|h[1-6])\b/i.test(body)) {
-      body = body.replace(/(<br\s*\/?>)?\r?\n/gi, (_m, existingBr) => (existingBr ? `${existingBr}\n` : '<br />\n'));
-    }
-  } else {
-    body = htmlToPlainEmail(body);
-  }
+  body = keepLineBreaks(body);
 
   const header = o.unsubscribeHeader ?? campaign.insert_unsubscribe_header !== false;
   const footer =
@@ -136,12 +130,13 @@ export function buildTestEmail(args: {
 
   body = applyUnsubscribeBodyAndFooter({
     body,
-    isHtml: !isPlaintext,
+    isHtml: true,
     unsubscribeUrl,
     shouldAppendFallbackFooter: footer,
     physicalAddress,
     includePhysicalAddress: includeAddress,
   });
 
-  return { subject, body, isHtml: !isPlaintext, listUnsubscribe, listUnsubscribePost };
+  const outgoing = finishOutgoingBody(body, isPlaintext);
+  return { subject, body: outgoing.body, isHtml: outgoing.isHtml, plain: isPlaintext, listUnsubscribe, listUnsubscribePost };
 }

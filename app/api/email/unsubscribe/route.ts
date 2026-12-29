@@ -32,6 +32,8 @@ export function renderUnsubscribePageHtml(opts: {
   mode: 'confirm' | 'unsubscribed' | 'resubscribed' | 'test_preview' | 'error';
   token?: string;
   message?: string;
+  /** From a test email: the same screens a lead gets, and nothing is saved. */
+  test?: boolean;
 }): string {
   const safeToken = escapeHtml(opts.token || '');
   const title =
@@ -57,6 +59,14 @@ export function renderUnsubscribePageHtml(opts: {
       ? 'This is a test unsubscribe link from a campaign preview email. In a live send, clicking this link marks the lead unsubscribed and adds them to your Global Blocklist. No address was suppressed.'
       : 'This unsubscribe link is invalid or could not be verified.');
 
+  const testNote = opts.test
+    ? `<p class="note">${
+        opts.mode === 'confirm'
+          ? 'This came from a test email. Press the button to see what a lead sees. Nobody is unsubscribed.'
+          : 'This was a test, so nobody was unsubscribed. In a campaign email the same button adds the person to your blocklist.'
+      }</p>`
+    : '';
+
   const badgeHtml =
     opts.mode === 'confirm' || opts.mode === 'test_preview'
       ? `<div class="badge badge-brand">&#9993;</div>`
@@ -70,7 +80,7 @@ export function renderUnsubscribePageHtml(opts: {
           <input type="hidden" name="action" value="confirm" />
           <button type="submit" class="btn btn-primary">Unsubscribe</button>
         </form>`
-      : opts.mode === 'unsubscribed' && safeToken
+      : opts.mode === 'unsubscribed' && safeToken && !opts.test
       ? `<form method="POST" action="/api/email/unsubscribe?token=${safeToken}" class="actions">
           <input type="hidden" name="action" value="resubscribe" />
           <button type="submit" class="btn btn-secondary">Re-subscribe</button>
@@ -154,6 +164,12 @@ export function renderUnsubscribePageHtml(opts: {
     .actions {
       margin-top: 24px;
     }
+    .note {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+    }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -186,6 +202,7 @@ export function renderUnsubscribePageHtml(opts: {
     <h1>${escapeHtml(title)}</h1>
     <p>${escapeHtml(bodyCopy)}</p>
     ${actionHtml}
+    ${testNote}
   </main>
 </body>
 </html>`;
@@ -225,20 +242,11 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  if (verified.isTest) {
-    return renderHtmlResponse(
-      renderUnsubscribePageHtml({
-        mode: 'test_preview',
-        token,
-      }),
-      200
-    );
-  }
-
   return renderHtmlResponse(
     renderUnsubscribePageHtml({
       mode: 'confirm',
       token,
+      test: verified.isTest,
     }),
     200
   );
@@ -332,8 +340,9 @@ export async function POST(request: NextRequest) {
     if (wantsHtml) {
       return renderHtmlResponse(
         renderUnsubscribePageHtml({
-          mode: 'test_preview',
+          mode: 'unsubscribed',
           token,
+          test: true,
         }),
         200
       );

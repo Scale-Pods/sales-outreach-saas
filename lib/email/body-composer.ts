@@ -15,6 +15,7 @@ import {
 import { rewriteStoredImageUrls } from './email-image-url';
 import { GREY, balanceParagraphs, parseStyle } from './text-style';
 import { getPublicLinkBase } from './app-url';
+import { fixAuthorSlips, withWebScheme } from './author-fixes';
 
 export {
   hasUnsubscribeLink,
@@ -301,6 +302,26 @@ function withAppImageAddress(html: string): string {
 }
 
 /**
+ * [words](address) and ![alt](picture) still in a body (typed in HTML mode, say) would arrive as
+ * those brackets. One that isn't a safe address stays as written.
+ */
+function writtenLinksToTags(body: string): string {
+  return tokenizeMarkdownLinksAndImages(body)
+    .map((tok) => {
+      if (tok.kind === 'text') return tok.text;
+      const url =
+        tok.kind === 'image'
+          ? sanitizeUrl(tok.url, { allowTemplateVars: false })
+          : sanitizeUrl(tok.url, { allowTemplateVars: true, allowInternalUnsubscribePath: true, allowMailtoTel: true });
+      if (!url) return tok.raw || '';
+      return tok.kind === 'image'
+        ? `<img src="${escapeBasicHtmlEntities(url)}" alt="${escapeBasicHtmlEntities(tok.alt)}" />`
+        : `<a href="${escapeBasicHtmlEntities(url)}">${tok.label.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</a>`;
+    })
+    .join('');
+}
+
+/**
  * Render/send-time pipeline shared by live dispatch and test-send:
  * 1) Preserves author's {{unsubscribe_url}} placeholders via a per-send unforgeable slot
  * 2) Pre-normalizes variable-resolved attribute URLs (e.g. `website = "example.com"` -> `https://example.com`)
@@ -325,7 +346,10 @@ export function renderSafeEmailTemplate(params: {
     authorUnsubPattern,
     ''
   );
-  const bodyProtected = String(params.bodyTemplate || '').replace(authorUnsubPattern, unsubSlot);
+  const bodyProtected = writtenLinksToTags(fixAuthorSlips(String(params.bodyTemplate || ''))).replace(
+    authorUnsubPattern,
+    unsubSlot
+  );
 
   // Normalize bare hostnames ONLY when a {{var}} sits inside href="..." or src="..."
   const bodyAttrNormalized = bodyProtected.replace(
@@ -639,7 +663,10 @@ function convertMarkdownAndTextLineToHtml(rawLine: string): string {
  */
 export function editableTextToHtml(text: string | null | undefined): string {
   if (!text) return '';
-  const normalized = String(text).replace(/\r\n?/g, '\n').trim();
+  const normalized = String(text)
+    .replace(/\r\n?/g, '\n')
+    .replace(/(\]\()([^\s)]+)(?=\))/g, (_m, open: string, url: string) => open + withWebScheme(url))
+    .trim();
   if (!normalized) return '';
 
   const hasBlockHtml =
@@ -848,9 +875,14 @@ function extractVisualTokensForPreview(htmlOrText: string): string {
  */
 export function renderPreviewLines(
   rawBody: string | null | undefined,
-  overrides: Record<string, string> = {}
+  overrides: Record<string, string> = {},
+  opts: { plain?: boolean } = {}
 ): PreviewInlineSegment[][] {
-  const editable = extractVisualTokensForPreview(markStyles(rawBody || ''));
+  const written = fixAuthorSlips(rawBody || '');
+  const source = opts.plain
+    ? written.replace(/<img\b[^>]*>|!\[[^\]]*\]\([^)]*\)/gi, '').replace(/<\/?(?:span|strong|b|em|i|u|s)\b[^>]*>/gi, '')
+    : written;
+  const editable = extractVisualTokensForPreview(markStyles(source));
   if (!editable) return [];
 
   const vars: Record<string, string> = { ...SAMPLE_PREVIEW_VARS, ...overrides };
