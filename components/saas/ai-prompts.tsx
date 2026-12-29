@@ -89,7 +89,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
 
     return (
         <div className="space-y-5">
-            <div className="sp-section divide-y divide-tint/[0.08]">
+            <div className="sp-panel divide-y divide-tint/[0.08] px-4 sm:px-5">
                 <Part
                     title="Who's replying"
                     text={
@@ -190,7 +190,7 @@ function ReplySettings({ shared, floatingSave }: { shared: boolean; floatingSave
                 </Part>
             </div>
 
-            <div className="sp-section">
+            <div className="sp-block">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
                     <div>
                         <h3 className="text-[14px] font-semibold text-fg">When a customer replies</h3>

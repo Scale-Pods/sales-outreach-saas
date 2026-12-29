@@ -143,7 +143,7 @@ export function WhatsAppOverview() {
                     </div>
                 )}
                 {d && nothingSent && (
-                    <Card flat>
+                    <Card panel>
                         <EmptyState
                             flat
                             icon={BarChart2}
@@ -156,7 +156,7 @@ export function WhatsAppOverview() {
                 {d && t && !nothingSent && (
                     <div className={cx("space-y-5 transition-opacity", stats.loading && "opacity-60")}>
                         {d.truncated && <Callout tone="blue" title="Showing the newest messages">There are more messages in these dates than this page counts at once. Pick fewer days for exact numbers.</Callout>}
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-tint/[0.08] pb-2 md:grid-cols-3 lg:grid-cols-6">
+                        <div className="sp-panel grid grid-cols-2 gap-x-4 gap-y-1 p-1 md:grid-cols-3 lg:grid-cols-6">
                             <Tile label="Sent" value={n(t.sent)} now={t.sent} before={before?.sent} />
                             <Tile label="Delivered" value={pct(t.delivered, t.sent)} detail={`${n(t.delivered)} of ${n(t.sent)}`} now={t.delivered} before={before?.delivered} />
                             <Tile label="Read" value={pct(t.read, t.sent)} detail={`${n(t.read)} of ${n(t.sent)}`} now={t.read} before={before?.read} hint="Some people turn off read receipts, so the real number can be higher." />
@@ -167,7 +167,7 @@ export function WhatsAppOverview() {
                         </div>
 
                         <div className="grid gap-5 lg:grid-cols-2">
-                            <Card flat title="From sent to interested" description="Each bar as a share of what was sent.">
+                            <Card panel title="From sent to interested" description="Each bar as a share of what was sent.">
                                 <Funnel
                                     steps={[
                                         { label: "Sent", count: t.sent, color: "var(--v-sent)" },
@@ -178,7 +178,7 @@ export function WhatsAppOverview() {
                                     ]}
                                 />
                             </Card>
-                            <Card flat title="What people said" description="Each person once, by what they meant.">
+                            <Card panel title="What people said" description="Each person once, by what they meant.">
                                 {d.groups.length ? (
                                     <Bars rows={[...d.groups].sort((a, b) => b.count - a.count).slice(0, 6).map((g) => ({ key: g.group, label: REPLY_LABEL[g.group], count: g.count }))} color="var(--v-positive)" />
                                 ) : (
@@ -188,16 +188,16 @@ export function WhatsAppOverview() {
                         </div>
 
                         <div className="grid gap-5 lg:grid-cols-2">
-                            <Card flat title="Messages by day">
+                            <Card panel title="Messages by day">
                                 <Trend data={d.days} series={SENDS} empty="Nothing sent on these days." />
                             </Card>
-                            <Card flat title="Replies by day">
+                            <Card panel title="Replies by day">
                                 <Trend data={d.days} series={REPLIES} empty="No replies on these days." />
                             </Card>
                         </div>
 
                         {d.failures.length > 0 && (
-                            <Card flat className="sp-rule" title="Why messages didn't arrive" description="The most common reasons Meta gave." actions={<More href="/dashboard/whatsapp/analytics">Full analytics</More>}>
+                            <Card panel title="Why messages didn't arrive" description="The most common reasons Meta gave." actions={<More href="/dashboard/whatsapp/analytics">Full analytics</More>}>
                                 <Bars rows={d.failures.slice(0, 3).map((f) => ({ key: `${f.category}:${f.reason}`, label: f.reason, note: f.guidance, count: f.count }))} color="var(--v-failed)" />
                             </Card>
                         )}
@@ -206,7 +206,7 @@ export function WhatsAppOverview() {
 
                 <div className="grid gap-5 lg:grid-cols-2">
                     <Card
-                        flat
+                        panel
                         title={waiting.length ? `Waiting for a reply · ${waiting.length}` : "Waiting for a reply"}
                         description={drafts ? `${drafts} AI ${drafts === 1 ? "reply is" : "replies are"} ready for you to check.` : "Chats where the last word is theirs."}
                         actions={<More href="/dashboard/whatsapp/messages">All conversations</More>}
@@ -235,7 +235,7 @@ export function WhatsAppOverview() {
                         )}
                     </Card>
 
-                    <Card flat title="Campaigns" description={list.length ? `${running} running of ${list.length}.` : "Your WhatsApp sequences."} actions={<More href="/dashboard/whatsapp/campaigns">All campaigns</More>}>
+                    <Card panel title="Campaigns" description={list.length ? `${running} running of ${list.length}.` : "Your WhatsApp sequences."} actions={<More href="/dashboard/whatsapp/campaigns">All campaigns</More>}>
                         {!campaigns.data && !campaigns.error ? (
                             <Placeholder className="h-[120px]" />
                         ) : list.length ? (
@@ -273,7 +273,7 @@ export function WhatsAppOverview() {
                     </Card>
                 </div>
 
-                <Card flat className="sp-rule" title="Latest messages" actions={<More href="/dashboard/whatsapp/messages">See all</More>}>
+                <Card panel title="Latest messages" actions={<More href="/dashboard/whatsapp/messages">See all</More>}>
                     {!latest.data && !latest.error ? (
                         <Placeholder className="h-[120px]" />
                     ) : latest.data?.recent.length ? (

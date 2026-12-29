@@ -158,7 +158,7 @@ export function WorkspaceAuditLogsView() {
       )}
 
       {/* Audit Table */}
-      <div className="border-t border-tint/[0.08] min-w-0">
+      <div className="sp-panel sp-table">
         {loading && logs.length === 0 ? (
           <div className="py-10 text-center text-xs text-fg-3">Loading workspace audit logs...</div>
         ) : logs.length === 0 ? (
@@ -174,22 +174,22 @@ export function WorkspaceAuditLogsView() {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-tint/[0.08] text-[11.5px] font-medium text-fg-3">
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">TIMESTAMP</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">ACTIVITY TYPE</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">IP ADDRESS</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">CAMPAIGN ID</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">LIST ID</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">WEBHOOK ID</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">API KEY ID</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">DETAILS</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap">USER NAME</th>
-                  <th className="py-2.5 px-3 first:pl-0 whitespace-nowrap text-right">AFFECTED COUNT</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">TIMESTAMP</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">ACTIVITY TYPE</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">IP ADDRESS</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">CAMPAIGN ID</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">LIST ID</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">WEBHOOK ID</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">API KEY ID</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">DETAILS</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap">USER NAME</th>
+                  <th className="py-2.5 px-3 first:pl-4 whitespace-nowrap text-right">AFFECTED COUNT</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-tint/[0.06]">
                 {logs.map((row) => (
                   <tr key={row.id} className="hover:bg-tint/[0.02]">
-                    <td className="py-2.5 pr-3 font-mono text-fg-3 whitespace-nowrap tabular-nums">
+                    <td className="py-2.5 pl-4 pr-3 font-mono text-fg-3 whitespace-nowrap tabular-nums">
                       {formatTimestamp(row.created_at)}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">

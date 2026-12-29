@@ -47,7 +47,7 @@ export function WhatsAppNumberHealth() {
 
     return (
         <Card
-            flat
+            panel
             title="Your numbers"
             description="How Meta rates each number, and how many people your business can message first in a day."
         >

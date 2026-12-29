@@ -135,7 +135,7 @@ export function CampaignReplyNotificationsCard({
   };
 
   return (
-    <div className="border-b border-line py-4 space-y-5 min-w-0">
+    <div className="sp-block space-y-5">
       {/* Card Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-3.5">
         <div className="flex items-start gap-2.5 min-w-0">

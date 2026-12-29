@@ -336,7 +336,7 @@ export function LeadUpload({ timezone, joins, onDone, onCancel }: { timezone: st
                     </div>
                     <div className="max-h-[380px] overflow-auto border-y" style={{ borderColor: "var(--line)" }}>
                         <table className="w-full min-w-[640px] text-left text-[12.5px]">
-                            <thead className="sticky top-0 z-[1] bg-canvas">
+                            <thead className="sticky top-0 z-[1] bg-surface">
                                 <tr className="whitespace-nowrap text-[11.5px] text-fg-3">
                                     {["Row", "Name", "WhatsApp number 1", ...(more[0] ? ["Number 2"] : []), ...(more[1] ? ["Number 3"] : []), ...details.map(([, label]) => label), ...custom.map((h) => names[h]?.trim() || h), "Status"].map((h, i) => (
                                         <th key={`${h}-${i}`} className="max-w-[180px] truncate px-3 py-2 font-medium">

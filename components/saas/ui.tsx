@@ -55,7 +55,7 @@ export function Card({
     className,
     bodyClassName,
     footer,
-    flat,
+    panel,
 }: {
     title?: ReactNode;
     description?: ReactNode;
@@ -66,14 +66,14 @@ export function Card({
     className?: string;
     bodyClassName?: string;
     footer?: ReactNode;
-    /** no box: the section sits on the page, with a hairline above it when something comes before it */
-    flat?: boolean;
+    /** a grey panel with a title strip and no border; never put one inside another */
+    panel?: boolean;
 }) {
     const hasHeader = title || actions;
     return (
-        <section className={cx("flex min-w-0 flex-col", flat ? "sp-section" : "glass rounded-lg", className)}>
+        <section className={cx("flex min-w-0 flex-col", panel ? "sp-panel" : "glass rounded-lg", className)}>
             {hasHeader && (
-                <header className={cx("flex flex-wrap items-start justify-between gap-x-4 gap-y-3 pb-4", !flat && "px-4 pt-5 sm:px-5")}>
+                <header className={cx("flex flex-wrap items-start justify-between gap-x-4 gap-y-3", panel ? "sp-panel-head" : "px-4 pb-4 pt-5 sm:px-5")}>
                     <div className="flex min-w-0 flex-[1_1_220px] items-start gap-3">
                         {Icon && <Icon size={16} className="mt-0.5 shrink-0 text-fg-3" />}
                         <div className="min-w-0 pt-0.5">
@@ -85,10 +85,10 @@ export function Card({
                 </header>
             )}
             {children !== undefined && (
-                <div className={cx(!flat && (hasHeader ? "px-4 pb-5 sm:px-5" : "p-4 sm:p-5"), "min-w-0 flex-1", bodyClassName)}>{children}</div>
+                <div className={cx(panel ? "sp-panel-body" : hasHeader ? "px-4 pb-5 sm:px-5" : "p-4 sm:p-5", "min-w-0 flex-1", bodyClassName)}>{children}</div>
             )}
             {footer && (
-                <footer className={cx("flex flex-wrap items-center justify-end gap-2 border-t py-3.5", !flat && "px-5")} style={{ borderColor: "var(--line)" }}>
+                <footer className={cx("flex flex-wrap items-center justify-end gap-2 border-t py-3.5", panel ? "px-4 sm:px-5" : "px-5")} style={{ borderColor: "var(--line)" }}>
                     {footer}
                 </footer>
             )}
