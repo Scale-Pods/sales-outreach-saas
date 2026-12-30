@@ -106,7 +106,7 @@ const QUALITY_HELP: Record<string, string> = {
 };
 const qualityLabel = (q: string | null) => {
     const v = String(q || "UNKNOWN").toUpperCase();
-    return v === "GREEN" ? "High" : v === "YELLOW" ? "Medium" : v === "RED" ? "Low" : "Not rated yet";
+    return v === "GREEN" ? "High quality" : v === "YELLOW" ? "Medium quality" : v === "RED" ? "Low quality" : "Not rated yet";
 };
 const limitLabel = (tier: string | null) => {
     const t = String(tier || "").toUpperCase();
