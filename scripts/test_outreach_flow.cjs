@@ -127,7 +127,8 @@ const check = async (name, run) => { await run(); passed++; console.log('ok', na
     assert.strictEqual(out.ok, true);
     assert.strictEqual(emailC && rows('campaigns').find((c) => c.id === emailC.id).status, 'active');
     assert.strictEqual(rows('campaigns').find((c) => c.id === waC.id).status, 'active');
-    assert.ok(Date.parse(enrolled(waC, L1).next_send_at) > Date.now() + 1.9 * 86_400_000);
+    // Day 3 starts at the sending window open (10:00 IST), which is >1d away regardless of current time of day
+    assert.ok(Date.parse(enrolled(waC, L1).next_send_at) > Date.now() + 86_400_000);
   });
 
   await check('a WhatsApp reply stops the email for that person only', async () => {
@@ -172,7 +173,7 @@ const check = async (name, run) => { await run(); passed++; console.log('ok', na
 
   await check('a started outreach cannot be deleted, a draft can', async () => {
     await assert.rejects(outreach.deleteOutreach(who, created.outreach.id), /hasn't started/);
-    const other = await outreach.createOutreach(who, draft('Draft only', [L2]));
+    const other = await outreach.createOutreach(who, draft('Draft only', [L1]));
     await outreach.deleteOutreach(who, other.outreach.id);
     assert.ok(!rows('outreaches').some((o) => o.id === other.outreach.id));
     assert.ok(!rows('campaigns').some((c) => c.outreach_id === other.outreach.id));
