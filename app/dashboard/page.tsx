@@ -56,7 +56,7 @@ type Overview = {
         bounceRate: number;
         perDay: { day: string; sent: number; replies: number }[];
     };
-    whatsapp: { live: boolean; sent: number; received: number };
+    whatsapp: { live: boolean; sent: number; received: number; conversations?: number };
 };
 
 const VOICE = "#8B5CF6";
