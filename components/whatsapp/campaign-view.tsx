@@ -13,7 +13,7 @@ import type { DeliveryFunnel, VersionResult } from "@/lib/whatsapp/funnel";
 import { SEND_IF, isSendIf, versionB } from "@/lib/whatsapp/step-options";
 import { SEGMENTS, type Segment } from "@/lib/whatsapp/segments";
 import { toast } from "@/components/saas/ui";
-import { parseParam, OPTIONAL_BLANK } from "@/lib/whatsapp/variables";
+import { parseParam, parseParamWithEmpty, OPTIONAL_BLANK } from "@/lib/whatsapp/variables";
 import { rowSlots } from "@/lib/whatsapp/meta-template";
 
 export type ViewCampaign = {
@@ -429,9 +429,11 @@ export function CampaignViewModal({
                                 header_format: tpl?.header_format,
                             });
                             const previewValues = (s.whatsapp_params || []).map((p, idx) => {
-                                const src = parseParam(p);
-                                if (src.kind === "ai") return `[AI line ${idx + 1}]`;
-                                return p || parsed.samples[idx] || `{{${idx + 1}}}`;
+                                // Preview only: strip |default:/|skip fallback syntax without changing stored/sent values.
+                                const { source, onEmpty } = parseParamWithEmpty(p);
+                                if (source.kind === "ai") return source.example || `[AI line ${idx + 1}]`;
+                                if (onEmpty.mode === "default" && onEmpty.value) return onEmpty.value;
+                                return source.template || parsed.samples[idx] || `{{${idx + 1}}}`;
                             });
                             const previewProps = buildPreviewFromTemplate(parsed, previewValues);
                             const second = versionB(s.variants);
