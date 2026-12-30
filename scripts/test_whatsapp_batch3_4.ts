@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { classifyReply } from "../lib/whatsapp/notify";
-import { computeDeliveryFunnel } from "../lib/whatsapp/funnel";
+import { computeDeliveryFunnel, computeVersionResults } from "../lib/whatsapp/funnel";
 import { aggregateEnrolmentCounts } from "../lib/whatsapp/campaign-admin";
 
 let passed = 0;
@@ -108,6 +108,23 @@ test("aggregateEnrolmentCounts aggregates multiple campaigns accurately in one p
 
     assert.equal(out.c3.total, 0);
     assert.equal(out.c3.finished, 0);
+});
+
+test("funnel and A/B version counts align with campaign_leads replied status", () => {
+    const msgs = [
+        { direction: "outbound", status: "delivered", contact: "+911", campaign_lead_id: "cl-1", meta: { step_order: 1, variant: "a" } },
+        { direction: "outbound", status: "delivered", contact: "+912", campaign_lead_id: "cl-2", meta: { step_order: 1, variant: "a" } },
+        { direction: "outbound", status: "delivered", contact: "+913", campaign_lead_id: "cl-3", meta: { step_order: 1, variant: "a" } },
+    ];
+    // Reply stopped cl-2 without quoting our template, so no inbound row has this campaign_id
+    const funnel = computeDeliveryFunnel(msgs, { repliedLeads: 1 });
+    assert.equal(funnel.sent, 3);
+    assert.equal(funnel.replied, 1);
+    assert.equal(funnel.replied_pct, 33.3);
+    const versions = computeVersionResults(msgs, [], ["cl-2"]);
+    assert.equal(versions.length, 1);
+    assert.equal(versions[0].sent, 3);
+    assert.equal(versions[0].replied, 1);
 });
 
 console.log(`${passed} passed, 0 failed`);

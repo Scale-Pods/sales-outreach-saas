@@ -511,7 +511,7 @@ export function CampaignViewModal({
                             </div>
                             {statusFilter === "not_on_whatsapp" && <p className="min-w-0 flex-1 text-[12px] text-fg-3">Meta has no check before sending. The first message to a number shows it, and after that it isn&apos;t tried again in any campaign.</p>}
                             <span className="text-[12px] tabular-nums text-fg-3">
-                                Showing {items.length} of {total}
+                                {loadingLeads && items.length === 0 ? "Loading…" : `Showing ${items.length} of ${total}`}
                             </span>
                         </div>
                         {leadError && <Callout tone="red" title="Could not load leads">{leadError}</Callout>}

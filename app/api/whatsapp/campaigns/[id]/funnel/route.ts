@@ -24,6 +24,16 @@ export const GET = handle(async (_req, ctx) => {
         if (page.length < 1000) break;
     }
 
-    const clicks = await campaignClicks(id);
-    return { funnel: computeDeliveryFunnel(rows), clicked: new Set(clicks.map((c) => c.contact)).size, versions: computeVersionResults(rows, clicks) };
+    const [clicks, repliedRows] = await Promise.all([
+        campaignClicks(id),
+        db
+            .get<{ id: string }[]>(`campaign_leads?campaign_id=${eq(id)}&status=eq.replied&select=id&limit=10000`)
+            .catch(() => [] as { id: string }[]),
+    ]);
+    const repliedLeadIds = repliedRows.map((r) => r.id);
+    return {
+        funnel: computeDeliveryFunnel(rows, { repliedLeads: repliedLeadIds.length }),
+        clicked: new Set(clicks.map((c) => c.contact)).size,
+        versions: computeVersionResults(rows, clicks, repliedLeadIds),
+    };
 });
