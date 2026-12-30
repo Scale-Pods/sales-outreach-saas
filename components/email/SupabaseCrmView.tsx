@@ -1617,13 +1617,13 @@ export function SupabaseCrmView({ openLeadId = null, openDealId = null }: { open
                         }
                       />
                     </th>
-                    <th className="py-3 px-3 sticky left-9 z-10 bg-surface border-r border-tint/[0.06]">Contact</th>
-                    <th className="py-3 px-3">Company</th>
-                    <th className="py-3 px-3">Email</th>
-                    <th className="py-3 px-3">Phone</th>
-                    <th className="py-3 px-3">Job Title</th>
-                    <th className="py-3 px-3">Status</th>
-                    <th className="py-3 px-3">Campaign</th>
+                    <th className="py-2.5 px-2 sticky left-9 z-10 bg-surface border-r border-tint/[0.06] whitespace-nowrap">Contact</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Company</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Email</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Phone</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Job Title</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Status</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Campaign</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-tint/[0.06]">
