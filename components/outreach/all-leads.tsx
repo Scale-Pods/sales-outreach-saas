@@ -176,8 +176,8 @@ export function AllLeads() {
             ) : data && rows.length === 0 ? (
                 <EmptyState icon={Users} title={query || has ? "No leads match" : "No leads yet"} description={query || has ? "Try another search or filter." : "Upload a CSV or Excel file, a Google Sheet or pasted rows."} />
             ) : (
-                <div className="glass overflow-x-auto rounded-2xl">
-                    <table className="w-full min-w-[820px] text-left text-[12.5px]">
+                <div className="glass w-full max-w-full overflow-x-auto rounded-2xl">
+                    <table className="w-full min-w-0 text-left text-[12.5px]">
                         <thead>
                             <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>
                                 <th className="w-10 px-4 py-3">
