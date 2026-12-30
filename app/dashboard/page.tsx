@@ -151,7 +151,7 @@ export default function DashboardPage() {
 
     const loading = !voice || !e;
     const reached = (voice?.calls ?? 0) + (e?.contacted ?? 0);
-    const conversations = (voice?.replyTracked ?? 0) + (e?.replied ?? 0);
+    const conversations = (voice?.replyTracked ?? 0) + (e?.replied ?? 0) + (ov?.whatsapp.received ?? 0);
     const positive = (voice?.positive ?? 0) + (e?.positive ?? 0);
     const outbound = (voice?.calls ?? 0) + (e?.sent ?? 0) + (ov?.whatsapp.sent ?? 0);
 
@@ -208,7 +208,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                     <StatCard label="Leads reached" icon={Users} accent="#6366F1" value={loading ? "…" : n(reached)} hint={`${n(voice?.calls)} called · ${n(e?.contacted)} emailed`} />
-                    <StatCard label="Conversations" icon={MessageSquareReply} accent="#10B981" value={loading ? "…" : n(conversations)} hint={`${n(voice?.replyTracked)} real calls · ${n(e?.replied)} email replies`} />
+                    <StatCard label="Conversations" icon={MessageSquareReply} accent="#10B981" value={loading ? "…" : n(conversations)} hint={`${n(voice?.replyTracked)} real calls · ${n(e?.replied)} email replies · ${n(ov?.whatsapp.received)} WhatsApp`} />
                     <StatCard label="Positive outcomes" icon={Target} accent="#DB2777" value={loading ? "…" : n(positive)} hint={`${n(voice?.positive)} calls · ${n(e?.positive)} email leads`} />
                     <StatCard label="Outbound activity" icon={Zap} accent="#F59E0B" value={loading ? "…" : n(outbound)} hint={`${n(voice?.calls)} calls · ${n(e?.sent)} emails · ${n(ov?.whatsapp.sent)} WhatsApp`} />
                 </div>
@@ -251,14 +251,12 @@ export default function DashboardPage() {
                     color={WA}
                     icon={FaWhatsapp}
                     title="WhatsApp"
-                    subtitle="Coming soon"
+                    subtitle="Business messaging"
                     href="/dashboard/whatsapp"
-                    badge="Soon"
                     rows={[
                         ["Messages sent", n(ov?.whatsapp.sent)],
                         ["Replies received", n(ov?.whatsapp.received)],
                     ]}
-                    muted
                 />
             </section>
 
