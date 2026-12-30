@@ -434,7 +434,7 @@ export function CopyField({ value, label }: { value: string; label?: string }) {
     );
 }
 
-export function Toggle({ checked, onChange, label, size = "md" }: { checked: boolean; onChange: (v: boolean) => void; label?: string; size?: "sm" | "md" }) {
+export function Toggle({ checked, onChange, label, size = "md", disabled = false }: { checked: boolean; onChange: (v: boolean) => void; label?: string; size?: "sm" | "md"; disabled?: boolean }) {
     const w = size === "sm" ? 32 : 38;
     const h = size === "sm" ? 18 : 22;
     const k = h - 4;
@@ -444,8 +444,11 @@ export function Toggle({ checked, onChange, label, size = "md" }: { checked: boo
             role="switch"
             aria-checked={checked}
             aria-label={label}
-            onClick={() => onChange(!checked)}
-            className="relative shrink-0 rounded-full transition-colors"
+            disabled={disabled}
+            onClick={() => {
+                if (!disabled) onChange(!checked);
+            }}
+            className="relative shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             style={{
                 width: w,
                 height: h,
