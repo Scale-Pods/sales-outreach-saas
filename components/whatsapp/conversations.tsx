@@ -208,8 +208,8 @@ export function WhatsAppConversations() {
                 </Button>
             </div>
             {error && <Callout tone="red" title="Couldn't load your chats">{error}</Callout>}
-            <div className="grid h-[calc(100dvh-196px)] min-h-[420px] grid-rows-[minmax(0,1fr)] overflow-hidden border-y lg:grid-cols-[340px_minmax(0,1fr)]" style={{ borderColor: "var(--line)" }}>
-                <div className={cx("min-h-0 flex-col lg:flex lg:border-r", active ? "hidden" : "flex")} style={{ borderColor: "var(--line)" }}>
+            <div className="grid h-[calc(100dvh-196px)] min-h-[420px] grid-rows-[minmax(0,1fr)] overflow-hidden border-y lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]" style={{ borderColor: "var(--line)" }}>
+                <div className={cx("min-h-0 min-w-0 overflow-hidden flex-col lg:flex lg:border-r", active ? "hidden" : "flex")} style={{ borderColor: "var(--line)" }}>
                     <ChatList
                         data={data}
                         loading={!ready || answered !== request}

@@ -138,7 +138,7 @@ export function ChatList({
                     </div>
                 </div>
                 {panel && (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid min-w-0 grid-cols-2 gap-2 [&>*]:min-w-0">
                         <Select aria-label="Reply tag" className={SMALL} value={filters.tag} onChange={(e) => onFilters({ tag: e.target.value, ...(filters.view === "interested" ? { view: "all" as const } : {}) })} options={tagOptions} />
                         <Select aria-label="Campaign" className={SMALL} value={filters.campaign} onChange={(e) => onFilters({ campaign: e.target.value })} options={campaignOptions} />
                         <Select
