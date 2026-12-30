@@ -623,7 +623,7 @@ export default function SupabaseAiSettingsView({ part }: { part: 'business' | 'e
         {/* One save bar for the whole page */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
           <span className="text-xs text-fg-3">
-            {edited ? 'You have unsaved changes.' : anyDirty ? 'Press Save to use these on WhatsApp too.' : 'All changes saved.'}
+            {edited ? 'You have unsaved changes.' : part === 'business' && anyDirty ? 'Press Save to use these on WhatsApp too.' : 'All changes saved.'}
           </span>
           <button
             type="submit"
