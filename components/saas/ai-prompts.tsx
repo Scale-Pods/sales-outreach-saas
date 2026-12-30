@@ -289,7 +289,15 @@ function RuleRow({ trigger: t, index, templates, approval, onChange, onRemove }:
                     </span>
                     <ChevronDown size={15} className={cx("shrink-0 text-fg-3 transition-transform", open && "rotate-180")} />
                 </button>
-                <Toggle size="sm" checked={t.enabled} onChange={(v) => onChange({ enabled: v })} label={`Use the rule ${t.name}`} />
+                <Toggle
+                    size="sm"
+                    checked={lacks ? false : t.enabled}
+                    disabled={Boolean(lacks)}
+                    onChange={(v) => {
+                        if (!lacks) onChange({ enabled: v });
+                    }}
+                    label={`Use the rule ${t.name}`}
+                />
             </div>
             {open && (
                 <div className="grid gap-4 bg-tint/[0.03] px-3 py-4 sm:px-7 md:grid-cols-2">

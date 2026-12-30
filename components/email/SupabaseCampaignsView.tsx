@@ -6628,34 +6628,34 @@ export function SupabaseCampaignsView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-line">
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Name
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Status
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap min-w-[140px]">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap min-w-[100px]">
                     Progress
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Sent
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Opened
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Clicked
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Replied
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     In pipeline
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap">
                     Inboxes
                   </th>
-                  <th className="py-2.5 px-4 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
+                  <th className="py-2.5 px-2.5 text-xs font-medium text-fg-3 whitespace-nowrap text-right">
                     Actions
                   </th>
                 </tr>
@@ -6671,7 +6671,7 @@ export function SupabaseCampaignsView({
                     onClick={(e) => opensCampaign(e) && viewCampaign(camp)}
                     className="hover:bg-surface-2 cursor-pointer transition-colors group"
                   >
-                    <td className="py-3.5 px-4 max-w-[300px]">
+                    <td className="py-3.5 px-2.5 max-w-[210px]">
                       <div className="flex items-center gap-2.5">
                         <CampaignIcon seed={camp.id} size={32} />
                         <div className="min-w-0">
@@ -6685,7 +6685,7 @@ export function SupabaseCampaignsView({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-2.5">
                       <span className="inline-flex items-center gap-1.5 text-xs text-fg-2">
                         <ScalePodsStatusBeacon
                           active={camp.status === 'active' && !camp.pause_reason}
@@ -6705,7 +6705,7 @@ export function SupabaseCampaignsView({
                       </span>
                     </td>
 
-                    <td className="py-3.5 px-4 min-w-[140px]">
+                    <td className="py-3.5 px-2.5 min-w-[100px]">
                       <div className="flex items-center gap-2 tabular-nums">
                         <span className="text-xs text-fg w-9 shrink-0">
                           {pct}%

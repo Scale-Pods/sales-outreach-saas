@@ -48,7 +48,7 @@ export function ChatDetails({ person, inbox, onClose }: { person: ChatPerson; in
     const name = lead ? [lead.first_name, lead.last_name].filter(Boolean).join(" ") : "";
     const owner = inbox.members.find((m) => m.id === person.assigned_to);
     return (
-        <aside aria-label="Details" className="sp-scroll absolute inset-y-0 right-0 z-10 w-[280px] max-w-full overflow-y-auto border-l bg-surface shadow-2xl xl:static xl:shrink-0 xl:shadow-none" style={{ borderColor: "var(--line)" }}>
+        <aside aria-label="Details" className="sp-scroll absolute inset-y-0 right-0 z-10 w-[260px] max-w-full overflow-y-auto border-l bg-surface shadow-2xl xl:static xl:shrink-0 xl:shadow-none 2xl:w-[280px]" style={{ borderColor: "var(--line)" }}>
             <div className="flex items-center justify-between border-b px-4 py-2" style={{ borderColor: "var(--line)" }}>
                 <p className="text-[13px] font-semibold text-fg">Details</p>
                 <button type="button" className="rounded p-1 text-fg-3 hover:text-fg" onClick={onClose} aria-label="Close details">

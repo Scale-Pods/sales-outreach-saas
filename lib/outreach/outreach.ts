@@ -383,7 +383,12 @@ export function outreachProgress(rows: Pick<ListRow, "lead_id" | "status" | "sen
         if (r.status === "replied" || r.replied_at) replied.add(r.lead_id);
         if (r.status === "unsubscribed") optedOut.add(r.lead_id);
     }
-    return { reached: reached.size, replied: replied.size, opted_out: optedOut.size };
+    // Only count replies from people this outreach actually reached on at least one channel.
+    let reachedReplies = 0;
+    for (const id of replied) {
+        if (reached.has(id)) reachedReplies++;
+    }
+    return { reached: reached.size, replied: reachedReplies, opted_out: optedOut.size };
 }
 
 /** Every enrolment of these campaigns. null when there are too many to count here. */

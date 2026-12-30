@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HttpError, UUID, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { enforcePersistentRateLimit } from "@/lib/email/rate-limit";
 import { leadDetails, updateLead } from "@/lib/leads/edit";
 import { addLeads } from "@/lib/outreach/outreach";
 import { readInput } from "@/lib/validation/input";
@@ -38,6 +39,14 @@ export const GET = handle(async (_req, ctx) => {
 
 export const PATCH = handle(async (req, ctx) => {
     const s = await requireRealWorkspace();
+    const limited = await enforcePersistentRateLimit({
+        namespace: "outreach_lead_update",
+        limit: 60,
+        windowMs: 60_000,
+        userId: s.userId,
+        request: req as any,
+    });
+    if (limited) return limited;
     const id = await leadId(ctx);
     const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Check the details and try again.");

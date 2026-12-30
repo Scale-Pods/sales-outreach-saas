@@ -1,4 +1,5 @@
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { enforcePersistentRateLimit } from "@/lib/email/rate-limit";
 import { OutreachInput, createOutreach, listOutreaches } from "@/lib/outreach/outreach";
 import { readInput } from "@/lib/validation/input";
 import { plainIssue } from "@/lib/validation/limits";
@@ -18,6 +19,14 @@ export const GET = handle(async () => {
 
 export const POST = handle(async (req) => {
     const s = await requireRealWorkspace();
+    const limited = await enforcePersistentRateLimit({
+        namespace: "outreach_create",
+        limit: 30,
+        windowMs: 60_000,
+        userId: s.userId,
+        request: req as any,
+    });
+    if (limited) return limited;
     const body = await readInput(req, null, { names: { name: "Outreach name" }, limits: { name: 120 } });
     const parsed = OutreachInput.safeParse(body);
     if (!parsed.success) throw new HttpError(400, plainIssue(parsed.error, "Check the outreach details."));

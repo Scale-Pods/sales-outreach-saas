@@ -191,7 +191,7 @@ export function WhatsAppOverview() {
                             <Card panel title="Messages by day">
                                 <Trend data={d.days} series={SENDS} empty="Nothing sent on these days." />
                             </Card>
-                            <Card panel title="Replies by day">
+                            <Card panel title="Campaign replies by day">
                                 <Trend data={d.days} series={REPLIES} empty="No replies on these days." />
                             </Card>
                         </div>
@@ -289,16 +289,24 @@ export function WhatsAppOverview() {
 
 function MessageList({ items }: { items: Msg[] }) {
     const [open, setOpen] = useState<string | null>(null);
+    const knownNames = new Map<string, string>();
+    for (const m of items) {
+        if (m.contact && m.contact_name && !knownNames.has(m.contact)) {
+            knownNames.set(m.contact, m.contact_name);
+        }
+    }
     return (
         <div className="divide-y divide-tint/[0.08]">
-            {items.map((x) => (
+            {items.map((x) => {
+                const displayName = x.contact_name || (x.contact ? knownNames.get(x.contact) : null) || null;
+                return (
                 <div key={x.id} className="py-2.5">
                     <button type="button" aria-expanded={open === x.id} onClick={() => setOpen(open === x.id ? null : x.id)} className="flex w-full items-center gap-3 text-left">
                         {x.direction === "inbound" ? <Reply size={14} className="shrink-0 text-success" aria-label="Received" /> : <Send size={14} className="shrink-0 text-fg-3" aria-label="Sent" />}
                         <span className="min-w-0 flex-1">
                             <span className="block truncate text-[13px] font-semibold text-fg">
-                                {x.contact_name || x.contact || "Unknown"}
-                                {x.contact_name && x.contact ? <span className="font-normal text-fg-3"> · {x.contact}</span> : null}
+                                {displayName || x.contact || "Unknown"}
+                                {displayName && x.contact ? <span className="font-normal text-fg-3"> · {x.contact}</span> : null}
                             </span>
                             <span className="block truncate text-[12px] text-fg-3">{(x.body ?? "").slice(0, 140)}</span>
                         </span>
@@ -319,7 +327,8 @@ function MessageList({ items }: { items: Msg[] }) {
                         </div>
                     )}
                 </div>
-            ))}
+                );
+            })}
         </div>
     );
 }

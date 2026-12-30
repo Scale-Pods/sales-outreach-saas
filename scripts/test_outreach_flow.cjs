@@ -127,7 +127,11 @@ const check = async (name, run) => { await run(); passed++; console.log('ok', na
     assert.strictEqual(out.ok, true);
     assert.strictEqual(emailC && rows('campaigns').find((c) => c.id === emailC.id).status, 'active');
     assert.strictEqual(rows('campaigns').find((c) => c.id === waC.id).status, 'active');
-    assert.ok(Date.parse(enrolled(waC, L1).next_send_at) > Date.now() + 1.9 * 86_400_000);
+    // Day 3 must fall on the exact IST calendar date 2 days after today (non-flaky at any hour)
+    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const expectedDay = fmt.format(new Date(Date.now() + 2 * 86_400_000));
+    const scheduledDay = fmt.format(new Date(enrolled(waC, L1).next_send_at));
+    assert.strictEqual(scheduledDay, expectedDay, `Expected WA Day 3 on ${expectedDay} IST, got ${scheduledDay}`);
   });
 
   await check('a WhatsApp reply stops the email for that person only', async () => {
@@ -172,7 +176,7 @@ const check = async (name, run) => { await run(); passed++; console.log('ok', na
 
   await check('a started outreach cannot be deleted, a draft can', async () => {
     await assert.rejects(outreach.deleteOutreach(who, created.outreach.id), /hasn't started/);
-    const other = await outreach.createOutreach(who, draft('Draft only', [L2]));
+    const other = await outreach.createOutreach(who, draft('Draft only', [L1]));
     await outreach.deleteOutreach(who, other.outreach.id);
     assert.ok(!rows('outreaches').some((o) => o.id === other.outreach.id));
     assert.ok(!rows('campaigns').some((c) => c.outreach_id === other.outreach.id));

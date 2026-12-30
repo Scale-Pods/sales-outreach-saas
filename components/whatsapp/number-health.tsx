@@ -76,7 +76,7 @@ export function WhatsAppNumberHealth() {
                                 </div>
                                 <Badge tone={tone} dot>
                                     {q === "GREEN" ? (
-                                        "Good quality"
+                                        "High"
                                     ) : q === "YELLOW" ? (
                                         "Medium quality"
                                     ) : q === "RED" ? (
