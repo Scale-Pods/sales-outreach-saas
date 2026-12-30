@@ -362,7 +362,7 @@ function SetupForm({ onStartOver }: { onStartOver: () => void }) {
                                 )}
                             </div>
                         )}
-                        <p className="text-[12.5px] text-fg-3 lg:col-span-2">Voice calls will be available here soon.</p>
+                        <p className="text-[12.5px] text-fg-3 lg:col-span-2">Voice joins here once its developer connects it.</p>
                     </div>
                 </Card>
             )}
