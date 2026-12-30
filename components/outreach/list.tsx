@@ -40,7 +40,7 @@ function Totals({ rows }: { rows: OutreachRow[] }) {
                     { label: "Running", value: rows.filter((r) => r.status === "active").length.toLocaleString() },
                     { label: "Leads", value: leads.toLocaleString() },
                     { label: "Reached", value: <CountShare count={reached} of={leads} />, title: "Leads who were sent at least one message" },
-                    { label: "Replied", value: <CountShare count={sum((r) => r.progress!.replied)} of={reached} />, title: "Out of the leads reached" },
+                    { label: "Replied", value: <CountShare count={sum((r) => r.progress!.replied)} of={reached} />, title: "Includes cross-channel replies, out of the leads reached" },
                     { label: "Opted out", value: <CountShare count={sum((r) => r.progress!.opted_out)} of={leads} /> },
                 ]}
             />

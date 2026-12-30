@@ -128,7 +128,7 @@ export function WhatsAppAnalytics() {
                         <Card panel title="Messages by day">
                             <Trend data={data.days} series={SENDS} empty="Nothing sent on these days." />
                         </Card>
-                        <Card panel title="Replies by day">
+                        <Card panel title="Campaign replies by day">
                             <Trend data={data.days} series={REPLIES} empty="No replies on these days." />
                         </Card>
                     </div>
