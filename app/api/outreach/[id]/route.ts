@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { enforcePersistentRateLimit } from "@/lib/email/rate-limit";
 import { RulesInput, deleteOutreach, outreachDetail, pauseOutreach, renameOutreach, startOutreach, updateRules } from "@/lib/outreach/outreach";
 
 /**
@@ -27,6 +28,14 @@ export const GET = handle(async (req, ctx) => {
 
 export const PATCH = handle(async (req, ctx) => {
     const s = await requireRealWorkspace();
+    const limited = await enforcePersistentRateLimit({
+        namespace: "outreach_update",
+        limit: 60,
+        windowMs: 60_000,
+        userId: s.userId,
+        request: req as any,
+    });
+    if (limited) return limited;
     const { id } = await ctx.params;
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, "Choose start or pause.");
@@ -39,8 +48,16 @@ export const PATCH = handle(async (req, ctx) => {
     return startOutreach(s, id, parsed.data.channel);
 });
 
-export const DELETE = handle(async (_req, ctx) => {
+export const DELETE = handle(async (req, ctx) => {
     const s = await requireRealWorkspace();
+    const limited = await enforcePersistentRateLimit({
+        namespace: "outreach_delete",
+        limit: 30,
+        windowMs: 60_000,
+        userId: s.userId,
+        request: req as any,
+    });
+    if (limited) return limited;
     const { id } = await ctx.params;
     await deleteOutreach(s, id);
     return { ok: true };

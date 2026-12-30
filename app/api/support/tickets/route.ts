@@ -1,5 +1,6 @@
 import { rangeFilter, readRange } from "@/lib/date-range";
 import { handle, requireRealWorkspace } from "@/lib/platform/api";
+import { enforcePersistentRateLimit } from "@/lib/email/rate-limit";
 import { SupabaseError, db, eq } from "@/lib/supabase/admin";
 import { createTicket } from "@/lib/support/server";
 import { readInput } from '@/lib/validation/input';
@@ -28,6 +29,14 @@ export const GET = handle(async (req) => {
 /** POST { subject, message, category?, priority?, source?, page?, guideStep? } — saves the ticket and e-mails the developer team. */
 export const POST = handle(async (req) => {
     const s = await requireRealWorkspace();
+    const limited = await enforcePersistentRateLimit({
+        namespace: "support_ticket_create",
+        limit: 15,
+        windowMs: 60_000,
+        userId: s.userId,
+        request: req as any,
+    });
+    if (limited) return limited;
     const body = await readInput(req, {}, { limits: { subject: 200, message: 8000 } });
     return createTicket({ workspaceId: s.workspaceId, userId: s.userId, email: s.email }, body);
 });

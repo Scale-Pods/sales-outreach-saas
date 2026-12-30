@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HttpError, handle, requireRealWorkspace } from "@/lib/platform/api";
+import { enforcePersistentRateLimit } from "@/lib/email/rate-limit";
 import { ENROL_LIMIT, enrolIntoCampaign, enrolSummary, targetCampaign } from "@/lib/outreach/enrol";
 import { readInput } from "@/lib/validation/input";
 
@@ -11,6 +12,14 @@ const Body = z.object({ campaign_id: z.string().uuid(), lead_ids: z.array(z.stri
 
 export const POST = handle(async (req) => {
     const s = await requireRealWorkspace();
+    const limited = await enforcePersistentRateLimit({
+        namespace: "outreach_enrol",
+        limit: 20,
+        windowMs: 60_000,
+        userId: s.userId,
+        request: req as any,
+    });
+    if (limited) return limited;
     const parsed = Body.safeParse(await readInput(req, null));
     if (!parsed.success) throw new HttpError(400, "Pick a campaign and the leads to add.");
     const campaign = await targetCampaign(s.workspaceId, parsed.data.campaign_id);
