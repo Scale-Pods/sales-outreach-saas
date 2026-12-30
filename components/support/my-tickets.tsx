@@ -36,7 +36,7 @@ export function MyTickets() {
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 className="text-[18px] font-semibold text-fg">Your support tickets</h2>
-                    <p className="text-[12.5px] text-fg-3">Our developer team gets every ticket by e-mail and answers here.</p>
+                    <p className="text-[12.5px] text-fg-3">Our developer team gets every ticket by e-mail and answers here. Open tickets always show; the date range filters resolved ones.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <DateRangePicker />
