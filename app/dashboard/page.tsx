@@ -192,7 +192,7 @@ export default function DashboardPage() {
             {e && e.inboxes.needsAttention > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4" style={{ background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.45)" }}>
                     <p className="text-[13px] text-fg">
-                        <b className="text-warning">{e.inboxes.needsAttention} email inbox{e.inboxes.needsAttention === 1 ? "" : "es"} need reconnecting.</b> Sending from {e.inboxes.needsAttention === 1 ? "it is" : "them is"} paused until you reconnect.
+                        <b className="text-warning">{e.inboxes.needsAttention} email inbox{e.inboxes.needsAttention === 1 ? "" : "es"} {e.inboxes.needsAttention === 1 ? "needs" : "need"} reconnecting.</b> Sending from {e.inboxes.needsAttention === 1 ? "it is" : "them is"} paused until you reconnect.
                     </p>
                     <Link href="/dashboard/email" className="sp-btn sp-btn-primary sp-btn-sm">
                         Open email accounts

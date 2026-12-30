@@ -1357,7 +1357,7 @@ export function SupabaseCrmView({ openLeadId = null, openDealId = null }: { open
                                   {deal.open_tasks_count}
                                 </span>
                               )}
-                              <span className="text-[10px] text-fg-3 tabular-nums" title={`${daysInStage} days since anything happened on this deal`}>{daysInStage}d</span>
+                              <span className="text-[10px] text-fg-3 tabular-nums" title={`${daysInStage} day${daysInStage === 1 ? "" : "s"} since anything happened on this deal`}>{daysInStage}d</span>
                             </div>
                           </div>
                         </div>
