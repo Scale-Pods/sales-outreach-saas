@@ -180,36 +180,36 @@ export function AllLeads() {
                     <table className="w-full min-w-0 text-left text-[12.5px]">
                         <thead>
                             <tr className="border-b text-[11px] text-fg-3" style={{ borderColor: "var(--line)" }}>
-                                <th className="w-10 px-4 py-3">
+                                <th className="w-10 px-3 py-3">
                                     <Checkbox checked={pageAll} onChange={(on) => setPicked((s) => { const next = new Set(s); rows.forEach((r) => (on ? next.add(r.id) : next.delete(r.id))); return next; })} />
                                 </th>
                                 {["Lead", "Email", "Phone", "Campaigns", ""].map((h, i) => (
-                                    <th key={i} className="px-4 py-3 font-semibold">{h}</th>
+                                    <th key={i} className="px-3 py-3 font-semibold whitespace-nowrap">{h}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
                             {rows.map((r) => (
                                 <tr key={r.id} className="border-b last:border-0 hover:bg-tint/[0.02]" style={{ borderColor: "var(--line)" }}>
-                                    <td className="px-4 py-3">
+                                    <td className="px-3 py-3">
                                         <Checkbox checked={picked.has(r.id)} onChange={(on) => setPicked((s) => { const next = new Set(s); if (on) next.add(r.id); else next.delete(r.id); return next; })} />
                                     </td>
-                                    <td className="px-4 py-3">
-                                        <p className="font-semibold text-fg">{r.name || "—"}</p>
-                                        <p className="text-[11.5px] text-fg-3">{r.company}</p>
+                                    <td className="max-w-[160px] px-3 py-3">
+                                        <p className="truncate font-semibold text-fg">{r.name || "—"}</p>
+                                        <p className="truncate text-[11.5px] text-fg-3">{r.company}</p>
                                     </td>
-                                    <td className="px-4 py-3 text-fg-2">{r.email ?? "—"}</td>
-                                    <td className="px-4 py-3 font-mono text-fg-2">{r.phone ?? "—"}</td>
-                                    <td className="px-4 py-3 text-fg-2">
+                                    <td className="max-w-[200px] truncate px-3 py-3 text-fg-2" title={r.email ?? undefined}>{r.email ?? "—"}</td>
+                                    <td className="whitespace-nowrap px-3 py-3 font-mono text-fg-2">{r.phone ?? "—"}</td>
+                                    <td className="max-w-[190px] px-3 py-3 text-fg-2">
                                         {r.campaigns.length === 0 ? "—" : r.campaigns.slice(0, 3).map((c) => (
-                                            <p key={c.id} className="truncate">
+                                            <p key={c.id} className="truncate" title={c.name}>
                                                 <span className="text-fg-3">{CHANNEL[c.channel]} · </span>
                                                 {c.name}
                                             </p>
                                         ))}
                                         {r.campaigns.length > 3 && <p className="text-fg-3">and {r.campaigns.length - 3} more</p>}
                                     </td>
-                                    <td className="space-x-1 whitespace-nowrap px-4 py-3">
+                                    <td className="space-x-1 whitespace-nowrap px-3 py-3 text-right">
                                         {r.blocked && <Badge tone="red">Opted out</Badge>}
                                         {r.replied && <Badge tone="green">Replied</Badge>}
                                         <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(r.id)}>
