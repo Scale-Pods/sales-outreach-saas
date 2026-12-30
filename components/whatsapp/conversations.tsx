@@ -719,7 +719,7 @@ function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaini
                     </button>
                 </p>
             )}
-            <div className="flex items-end gap-2">
+            <div className="flex flex-wrap items-end gap-2">
                 <AttachButton disabled={!!busy} onReady={setFile} />
                 {inbox.ready && <SavedReplies saved={inbox.saved} current={text} firstName={firstName} onPick={setText} onChanged={onInboxChanged} />}
                 <textarea
@@ -737,7 +737,7 @@ function TextComposer({ contact, inbox, firstName, takesOver, openUntil, remaini
                     }}
                     placeholder={file ? "Add a few words (optional)" : "Type a message"}
                     aria-label="Message"
-                    className="sp-input !min-h-[36px] min-w-0 flex-1 !resize-none !py-[7px]"
+                    className="sp-input !min-h-[36px] min-w-[160px] flex-1 !resize-none !py-[7px]"
                 />
                 {text.trim() && (
                     <Button variant="secondary" icon={Wand2} loading={busy === "polish"} disabled={!!busy} onClick={polish} title="Let the AI tidy up what you typed" aria-label="Polish">
