@@ -29,7 +29,7 @@ export async function buildDashboardOverview(workspaceId: string, range: ServerR
     const emailCampaignIds = new Set(steps.map((x) => x.campaign_id));
     const emailCampaigns = campaigns.filter((c) => emailCampaignIds.has(c.id));
 
-    const [sent, replies, unread, contacted, replied, positive, bounced, unsubscribed, opens, clicks, emailLeads, waSent, waReceived, perDayRows] = await Promise.all([
+    const [sent, replies, unread, contacted, replied, positive, bounced, unsubscribed, opens, clicks, emailLeads, waSent, waInbound, perDayRows] = await Promise.all([
         safe(db.count(`messages?${ws}&direction=eq.outbound${since("created_at")}`), 0),
         // Replies and unread count campaign conversations only, the same set the Unibox shows by default,
         // so the "1 unread" badge never links to an empty inbox (newsletters and other mail are left out).
@@ -46,7 +46,7 @@ export async function buildDashboardOverview(workspaceId: string, range: ServerR
             ? safe(db.count(`campaign_leads?${ws}&campaign_id=in.(${[...emailCampaignIds].join(",")})`), 0)
             : Promise.resolve(0),
         safe(db.count(`channel_messages?${ws}&channel=eq.whatsapp&direction=eq.outbound${since("created_at")}`), 0),
-        safe(db.count(`channel_messages?${ws}&channel=eq.whatsapp&direction=eq.inbound${since("created_at")}`), 0),
+        safe(whatsappInboundSummary(ws, range), { messages: 0, conversations: 0 }),
         perDay(ws, range),
     ]);
 
@@ -74,8 +74,32 @@ export async function buildDashboardOverview(workspaceId: string, range: ServerR
             bounceRate: pct(bounced, contacted),
             perDay: perDayRows,
         },
-        whatsapp: { live: false, sent: waSent, received: waReceived },
+        whatsapp: { live: false, sent: waSent, received: waInbound.messages, conversations: waInbound.conversations },
     };
+}
+
+/** Pure helper: counts distinct non-empty contact identifiers from inbound rows. */
+export function countDistinctContacts(rows: { contact?: string | null }[]): number {
+    const seen = new Set<string>();
+    for (const r of rows) {
+        const c = String(r.contact ?? "").trim();
+        if (c) seen.add(c);
+    }
+    return seen.size;
+}
+
+/** Inbound WhatsApp message total and distinct contacts who wrote in the selected range. */
+async function whatsappInboundSummary(ws: string, range: ServerRange): Promise<{ messages: number; conversations: number }> {
+    const filter = rangeFilter("created_at", range);
+    const rows: { contact?: string | null }[] = [];
+    for (let page = 0; page < 20; page++) {
+        const chunk = await db.get<{ contact?: string | null }[]>(
+            `channel_messages?${ws}&channel=eq.whatsapp&direction=eq.inbound${filter}&select=contact&order=id.asc&limit=1000&offset=${page * 1000}`,
+        );
+        rows.push(...chunk);
+        if (chunk.length < 1000) break;
+    }
+    return { messages: rows.length, conversations: countDistinctContacts(rows) };
 }
 
 /** Emails sent and replies per day (reads only the timestamp + direction, at most 20k messages). */
