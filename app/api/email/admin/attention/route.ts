@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getPlatformAttention } from '@/lib/email/admin/attention';
+import { getAllAttention } from '@/lib/email/admin/attention-all';
 import { withAdminAction } from '@/lib/email/admin/withAdminAction';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   return withAdminAction(
     { perm: 'workspace.inspect', action: 'admin.platform.attention', req: request },
     async (opsDb, publicDb) => {
-      const attention = await getPlatformAttention(publicDb as any, opsDb as any);
+      const attention = await getAllAttention(publicDb as any, opsDb as any);
       return {
         after: {
           workspaces: attention.workspaces.length,

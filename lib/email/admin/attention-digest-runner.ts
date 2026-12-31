@@ -7,7 +7,7 @@ import { createAdminClient } from '@/lib/email/supabase/admin';
 import { sendMail } from '@/lib/platform/mailer';
 import { EMAIL_ERROR_EMAILS } from '@/lib/platform/recipients';
 import { logger } from '@/lib/email/logger';
-import { getPlatformAttention } from './attention';
+import { getAllAttention } from './attention-all';
 import {
   buildAttentionDigest,
   DigestMail,
@@ -29,7 +29,7 @@ export async function runDailyAttentionDigest(admin = createAdminClient()): Prom
       if (error) throw new Error(error.message || 'lock_error');
       return Boolean(data);
     },
-    loadAttention: () => getPlatformAttention(admin as any, admin.schema('ops') as any),
+    loadAttention: () => getAllAttention(admin as any, admin.schema('ops') as any),
     loadTickets: () => loadDigestTickets(admin as any),
     send: sendDigest,
     recipients: EMAIL_ERROR_EMAILS,
@@ -48,7 +48,7 @@ export async function sendAttentionDigestNow(
   opts: { preview?: boolean } = {}
 ): Promise<{ sent: boolean; preview: DigestMail; recipients: string[] }> {
   const [attention, tickets] = await Promise.all([
-    getPlatformAttention(publicDb, opsDb),
+    getAllAttention(publicDb, opsDb),
     loadDigestTickets(publicDb),
   ]);
   const mail = buildAttentionDigest(attention, tickets, { appUrl: appUrl(), force: true })!;

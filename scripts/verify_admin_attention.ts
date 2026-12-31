@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createFakeSupabase } = require('./fixtures/fake-supabase.cjs');
 import { getPlatformAttention } from '../lib/email/admin/attention';
+import { getAllAttention } from '../lib/email/admin/attention-all';
+import { buildAttentionDigest } from '../lib/email/admin/attention-digest';
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111';
 const B = 'bbbbbbbb-2222-4222-8222-222222222222';
@@ -91,6 +93,23 @@ async function main() {
   const r2 = await getPlatformAttention(broken, null, now);
   assert.deepEqual(r2.checksFailed, ['webhooks: boom']);
   assert.ok(r2.workspaces.some((w) => w.name === 'Acme'), 'other checks still run');
+
+  // WhatsApp problems are in the same list: added to an email workspace, and on their own for another
+  db.tables.whatsapp_connections = [
+    { id: 'n1', workspace_id: A, status: 'error', quality_rating: null },
+    { id: 'n2', workspace_id: C, status: 'active', quality_rating: 'RED', last_error: 'x' },
+  ];
+  db.tables.whatsapp_ai_drafts = [{ workspace_id: B, status: 'pending', created_at: ago(30 * H) }];
+  const all = await getAllAttention(db, healthyOps, now);
+  assert.deepEqual(all.checksFailed, []);
+  const byName = Object.fromEntries(all.workspaces.map((w) => [w.name, w.issues.map((i) => i.label)]));
+  assert.ok(byName.Acme.some((l) => l.startsWith('WhatsApp: ') && /reconnect/.test(l)) && byName.Acme.includes('1 inbox to reconnect'));
+  assert.ok(byName.Calm.length >= 2 && byName.Calm.every((l) => l.startsWith('WhatsApp: ')), 'a WhatsApp-only workspace is listed');
+  assert.ok(byName.Beta.includes('WhatsApp: 1 AI reply waiting over a day'));
+  const mail = buildAttentionDigest(all, null, { appUrl: 'https://app.example.com', now })!;
+  assert.match(mail.text, new RegExp(`/admin/whatsapp/workspaces/${C}`));
+  assert.match(mail.text, new RegExp(`/admin/email/workspaces/${A}`));
+  assert.match(mail.html, /WhatsApp: 1 number to reconnect/);
 
   console.log('ALL_ADMIN_ATTENTION_TESTS_PASS');
 }

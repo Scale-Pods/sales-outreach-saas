@@ -25,6 +25,8 @@ export interface AttentionIssue {
   severity: 'critical' | 'warning' | 'info';
   count: number;
   label: string;
+  /** set on WhatsApp items in the combined list */
+  channel?: 'whatsapp';
 }
 
 export interface AttentionWorkspace {
