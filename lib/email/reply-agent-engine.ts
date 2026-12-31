@@ -1069,13 +1069,15 @@ export async function executeReplyAgentForInbound(
     };
   }
 
-  // 1b. Never auto-reply to follow-up messages from leads already marked not_interested or unsubscribed
+  // 1b. Never auto-reply to leads already marked unsubscribed, or (unless the agent's "not interested"
+  // switch is off) not_interested. Removal requests stop the agent either way.
+  const skipNotInterested = agent.skip_not_interested !== false;
   const priorCrmLower = String(input.priorCrmStatus || '').toLowerCase().trim();
   const priorLeadStatusLower = String(input.campaignLeadStatus || '').toLowerCase().trim();
   if (
     priorLeadStatusLower === 'unsubscribed' ||
     priorCrmLower === 'unsubscribe' ||
-    priorCrmLower === 'not_interested'
+    (skipNotInterested && priorCrmLower === 'not_interested')
   ) {
     await log({
       workspaceId: input.workspaceId,
@@ -1337,7 +1339,24 @@ export async function executeReplyAgentForInbound(
   const isNegativeBranch =
     triage.is_unsubscribe_intent ||
     Boolean(input.isUnsubscribeIntent) ||
-    ['unsubscribe', 'not_interested', 'wrong_person', 'no_longer_at_company'].includes(intentLower);
+    ['unsubscribe', 'wrong_person', 'no_longer_at_company'].includes(intentLower) ||
+    (skipNotInterested && intentLower === 'not_interested');
+
+  const markCrm = async (mappedCrm: string, nowIso: string) => {
+    let crmUpdate = admin
+      .from('campaign_leads')
+      .update({
+        crm_status: mappedCrm,
+        updated_at: nowIso,
+      })
+      .eq('id', input.campaignLeadId);
+    // Never move a lead backwards from a later pipeline stage (e.g. meeting booked → out of office).
+    const protectedStatuses = crmStatusesProtectedFrom(mappedCrm);
+    if (protectedStatuses.length > 0) {
+      crmUpdate = crmUpdate.or(`crm_status.is.null,crm_status.not.in.(${protectedStatuses.join(',')})`);
+    }
+    await crmUpdate;
+  };
 
   if (isAutoReplyBranch || isOooBranch || isNegativeBranch) {
     const outcome: ReplyAgentExecutionResult['outcome'] = isOooBranch
@@ -1381,21 +1400,7 @@ export async function executeReplyAgentForInbound(
         })
         .eq('id', input.campaignLeadId);
     } else if (triage.confidence >= 0.65 || isAutoReplyBranch) {
-      let crmUpdate = admin
-        .from('campaign_leads')
-        .update({
-          crm_status: mappedCrm,
-          updated_at: nowIso,
-        })
-        .eq('id', input.campaignLeadId);
-      // Never move a lead backwards from a later pipeline stage (e.g. meeting booked → out of office).
-      const protectedStatuses = crmStatusesProtectedFrom(mappedCrm);
-      if (protectedStatuses.length > 0) {
-        crmUpdate = crmUpdate.or(
-          `crm_status.is.null,crm_status.not.in.(${protectedStatuses.join(',')})`
-        );
-      }
-      await crmUpdate;
+      await markCrm(mappedCrm, nowIso);
     }
 
     let escalated = false;
@@ -1443,6 +1448,10 @@ export async function executeReplyAgentForInbound(
       modelUsed: triage.classifier_model,
       triage,
     };
+  }
+
+  if (!dry && intentLower === 'not_interested' && triage.confidence >= 0.65) {
+    await markCrm(mapTriageIntentToCrmStatus(triage.crm_intent), new Date().toISOString());
   }
 
   if (paused) {
