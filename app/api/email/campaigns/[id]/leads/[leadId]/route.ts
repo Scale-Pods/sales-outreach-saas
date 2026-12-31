@@ -4,30 +4,12 @@ import { safeApiError } from '@/lib/email/security';
 import { getSessionUser } from '@/lib/email/supabase/server';
 import { getActiveWorkspace } from '@/lib/email/workspace';
 import { inputError } from '@/lib/validation/input';
+import { CAMPAIGN_LEAD_STATUSES, CRM_STAGES } from '@/lib/email/lead-statuses';
 
 export const dynamic = 'force-dynamic';
 
-const VALID_CAMPAIGN_LEAD_STATUSES = [
-  'pending',
-  'queued',
-  'sent',
-  'replied',
-  'bounced',
-  'unsubscribed',
-  'completed',
-  'paused',
-  'failed',
-];
-
-const VALID_CRM_STATUSES = [
-  'lead',
-  'interested',
-  'meeting_booked',
-  'won',
-  'out_of_office',
-  'wrong_person',
-  'not_interested',
-];
+const VALID_CAMPAIGN_LEAD_STATUSES: string[] = CAMPAIGN_LEAD_STATUSES.map((s) => s.value);
+const VALID_CRM_STATUSES: string[] = CRM_STAGES.map((s) => s.value);
 
 export async function PATCH(
   request: NextRequest,
