@@ -41,6 +41,8 @@ interface CreditsPayload {
     credits_added: number;
     credits_value_usd: number;
     platform_cost_usd: number;
+    lead_fee_usd: number;
+    verification_fee_usd: number;
     own_key_cost_usd: number;
     by_feature: Array<{ feature: string; credits: number; calls: number; provider_usd: number }>;
     by_model: Array<{ model: string; calls: number; input: number; output: number; usd: number; platform: boolean }>;
@@ -114,7 +116,9 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
   if (!data) return null;
 
   const { pool, month } = data;
-  const margin = month.credits_value_usd - month.platform_cost_usd;
+  const dataFees = month.lead_fee_usd + month.verification_fee_usd;
+  const cost = month.platform_cost_usd + dataFees;
+  const margin = month.credits_value_usd - cost;
 
   return (
     <div className="bg-surface border border-tint/[0.08] rounded-xl p-4 space-y-4 min-w-0">
@@ -137,10 +141,10 @@ export function AdminAiCreditsPanel({ workspaceId }: { workspaceId: string }) {
           sub={pool ? `of ${num(pool.monthly_allowance)} a month` : 'No credit row yet'}
         />
         <Stat info="Credits spent since the 1st of the month. 'Worth' is those credits at $0.01 each." label="Used this month" value={num(month.credits_used)} sub={`worth ${usd(month.credits_value_usd)}`} />
-        <Stat info="What AI providers charge ScalePods for this client's AI calls this month, at list prices. 'Own keys' is spend on the client's own AI keys, which they pay." label="Our model cost" value={usd(month.platform_cost_usd)} sub={`own keys: ${usd(month.own_key_cost_usd)}`} />
+        <Stat info={`What this client's use costs ScalePods this month: AI models ${usd(month.platform_cost_usd)}, lead data ${usd(month.lead_fee_usd)}, e-mail checks ${usd(month.verification_fee_usd)}. Lead and check prices are estimates from the providers' plans. 'Own keys' is spend on the client's own AI keys, which they pay.`} label="Our cost" value={usd(cost)} sub={`data fees ${usd(dataFees)} · own keys ${usd(month.own_key_cost_usd)}`} />
         <Stat
           label="Margin"
-          info="Worth of the credits used, minus our AI model cost. It does not take off lead data fees (Forager, Prospeo and others) or e-mail check fees, so the real margin is lower. Credits come with their plan, so this is not money received. Markup is how many times the provider's price we charge in credits."
+          info="Worth of the credits used, minus our cost (AI models, lead data and e-mail checks). Credits come with their plan, so this is not money received. Markup is how many times the provider's price we charge in credits."
           value={usd(margin)}
           sub={`markup ${data.markup}x`}
           tone={margin < 0 ? 'text-danger' : 'text-success'}

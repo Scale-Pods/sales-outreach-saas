@@ -1,5 +1,6 @@
 'use client';
 
+import { CAMPAIGN_LEAD_STATUSES, CRM_STAGES } from '@/lib/email/lead-statuses';
 import { AB_MIN_SENDS, AB_MIN_REPLIES } from '@/lib/email/ab-limits';
 import React, { Fragment, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -6306,17 +6307,7 @@ export function SupabaseCampaignsView({
                         setEditLeadForm({ ...editLeadForm, status: val })
                       }
                       className="w-full"
-                      options={[
-                        { value: 'pending', label: 'Pending' },
-                        { value: 'queued', label: 'Queued' },
-                        { value: 'sent', label: 'Sent' },
-                        { value: 'replied', label: 'Replied' },
-                        { value: 'completed', label: 'Completed' },
-                        { value: 'paused', label: 'Paused' },
-                        { value: 'bounced', label: 'Bounced' },
-                        { value: 'unsubscribed', label: 'Unsubscribed' },
-                        { value: 'failed', label: 'Failed' },
-                      ]}
+                      options={[...CAMPAIGN_LEAD_STATUSES]}
                     />
                   </div>
                   <div>
@@ -6329,15 +6320,7 @@ export function SupabaseCampaignsView({
                         setEditLeadForm({ ...editLeadForm, crm_status: val })
                       }
                       className="w-full"
-                      options={[
-                        { value: 'lead', label: 'Lead' },
-                        { value: 'interested', label: 'Interested' },
-                        { value: 'meeting_booked', label: 'Meeting Booked' },
-                        { value: 'won', label: 'Won' },
-                        { value: 'out_of_office', label: 'Out of Office' },
-                        { value: 'wrong_person', label: 'Wrong Person' },
-                        { value: 'not_interested', label: 'Not Interested' },
-                      ]}
+                      options={[...CRM_STAGES]}
                     />
                   </div>
                 </div>

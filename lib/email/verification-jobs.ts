@@ -149,7 +149,7 @@ export async function startVerificationJob(params: {
     .select('*')
     .single();
 
-  // Graceful fallback if Migration 047 (numeric credits_deducted) has not been applied yet
+  // Graceful fallback if Migration 089 (numeric credits_deducted) has not been applied yet
   if (jErr && /invalid input syntax for type integer/i.test(jErr.message || '')) {
     const retry = await admin
       .from('verification_jobs')

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Loader2, ShieldCheck, X } from 'lucide-react';
-import { createClient } from '@/lib/email/supabase/client';
+import { listTotpFactors, verifyTotp } from '@/lib/email/mfa-client';
 
 interface AdminStepUpModalProps {
   open: boolean;
@@ -29,18 +29,11 @@ export function AdminStepUpModal({
     try {
       setSubmitting(true);
       setError(null);
-      const supabase = createClient();
-      const { data: factorsData, error: listErr } = await supabase.auth.mfa.listFactors();
-      if (listErr) throw listErr;
-      const totp = (factorsData?.totp || []).find((f: any) => f.status === 'verified');
+      const [totp] = await listTotpFactors();
       if (!totp) {
         throw new Error('No verified TOTP factor found on this admin account.');
       }
-      const { error: verifyErr } = await supabase.auth.mfa.challengeAndVerify({
-        factorId: totp.id,
-        code: code.trim(),
-      });
-      if (verifyErr) throw verifyErr;
+      await verifyTotp(totp.id, code.trim());
 
       setCode('');
       await onVerified();

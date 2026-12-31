@@ -147,13 +147,13 @@ export function AdminAttentionPanel({ channel = 'email' }: { channel?: 'email' |
                 </div>
                 <div className="flex flex-wrap gap-1.5 flex-1 min-w-0">
                   {w.issues.map((i) => (
-                    <span key={i.kind} className={`text-[10.5px] px-1.5 py-0.5 rounded border ${TONE[i.severity]}`}>
+                    <span key={`${i.channel || ''}${i.kind}`} className={`text-[10.5px] px-1.5 py-0.5 rounded border ${TONE[i.severity]}`}>
                       {i.label}
                     </span>
                   ))}
                 </div>
                 <Link
-                  href={`/admin/${wa ? 'whatsapp' : 'email'}/workspaces/${w.workspaceId}?tab=diagnose`}
+                  href={`/admin/${wa || w.issues.every((i) => i.channel === 'whatsapp') ? 'whatsapp' : 'email'}/workspaces/${w.workspaceId}?tab=diagnose`}
                   className="inline-flex items-center gap-1 text-[11px] text-brand hover:underline shrink-0"
                 >
                   Diagnose

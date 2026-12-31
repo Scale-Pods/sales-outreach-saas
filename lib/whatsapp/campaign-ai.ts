@@ -74,6 +74,25 @@ export async function applyCampaignAi(setup: WhatsAppAiSetup, ai: CampaignAi, wo
     return { ...setup, config, files: wanted(setup.files) };
 }
 
+/**
+ * For a reply to someone a campaign wrote to: when that campaign (the latest one for them) picked an agent,
+ * the reply uses that agent's knowledge and writing rules too. Otherwise the workspace's setup stands.
+ */
+export async function applyChatCampaignAgent(setup: WhatsAppAiSetup, workspaceId: string, contact: string): Promise<WhatsAppAiSetup> {
+    try {
+        const [last] = await db.get<{ campaign_id: string }[]>(
+            `channel_messages?workspace_id=${eq(workspaceId)}&channel=eq.whatsapp&contact=${eq(contact)}&direction=eq.outbound&campaign_id=not.is.null&select=campaign_id&order=sent_at.desc&limit=1`,
+        );
+        if (!last) return setup;
+        const ai = await loadCampaignAi(workspaceId, last.campaign_id);
+        return ai.source === "agent" && ai.agent_id ? await applyCampaignAi(setup, ai, workspaceId) : setup;
+    } catch (e) {
+        // the workspace's own knowledge is still a safe answer
+        console.error("[whatsapp/campaign-ai] campaign agent for a reply:", (e as Error)?.message);
+        return setup;
+    }
+}
+
 export type AiSources = {
     whatsapp: { brief: boolean; faqs: number; files: { id: string; name: string }[] };
     agents: { id: string; name: string; files: { id: string; name: string }[] }[];

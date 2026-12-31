@@ -48,7 +48,7 @@ function useWorkspaceCtx(): Ctx {
         let alive = true;
         Promise.all([
             cachedFetchJson("/api/email/workspace/context", { ttlMs: 30_000 }).catch(() => null),
-            fetch("/api/auth/session").then((r) => r.json()).catch(() => null),
+            cachedFetchJson("/api/auth/session", { ttlMs: 0 }).catch(() => null),
         ]).then(([c, sess]) => {
             if (!alive) return;
             setCtx({
@@ -206,8 +206,7 @@ function GeneralTab() {
 function ProfileTab({ onOpenSecurity }: { onOpenSecurity: () => void }) {
     const [email, setEmail] = useState("");
     useEffect(() => {
-        fetch("/api/auth/session")
-            .then((r) => r.json())
+        cachedFetchJson("/api/auth/session", { ttlMs: 0 })
             .then((d) => setEmail(d.email ?? ""))
             .catch(() => {});
     }, []);

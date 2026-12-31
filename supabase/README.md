@@ -23,6 +23,7 @@ Every script is written to be safe to run again.
 - Keep each channel's timer separate: voice uses `voice_engine_settings` + `VOICE_ENGINE_SECRET`,
   email uses `email_engine_settings` + `CRON_SECRET`.
 - Never edit a script that has already been run in production; add a new one instead.
+- Every number is used once within a folder (files named by date may share a day; `npm test` checks the numbered ones).
 
 ## Run order for a brand-new Supabase project
 
@@ -52,9 +53,16 @@ they add voice columns and triggers to the shared `campaigns` / `campaign_leads`
 
 ## Status on the production project (jmnubeunijhfkjbfpnfa)
 
-- `email/001`–`041`: applied (by the original email app).
-- `voice/*`, `shared/*`: applied up to `voice/20261208_voice_engine.sql` (timer running).
-- `email/042_email_engine_timer.sql`: **to run** after the merged app is deployed. Fill step 3 first.
+The database keeps its own record of scripts run through Supabase's migration tool. Read it with:
+
+```sql
+select version, name from supabase_migrations.schema_migrations order by version;
+```
+
+Scripts pasted into the SQL editor do not appear there, so a missing line is not proof that a script
+never ran: check for what it creates.
+
+- `email/089_unified_fractional_credits.sql`: **not run** (checked Dec 31, 2026). Optional today.
 
 Check what is scheduled:
 

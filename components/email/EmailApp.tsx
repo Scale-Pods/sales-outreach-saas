@@ -379,27 +379,6 @@ function DashboardContent() {
   // Load user & workspace profile metadata (including custom avatar)
   const loadProfileMeta = useCallback(async () => {
     try {
-      // The signed-in name and photo show straight away; the saved profile below replaces them,
-      // so they are only used until it has arrived. The auth library loads on its own, after the page.
-      let profileApplied = false;
-      void import('@/lib/email/supabase/client')
-        .then(({ createClient }) => createClient().auth.getClaims())
-        .then(({ data: claimsData }) => {
-          const claims = claimsData?.claims as Record<string, any> | undefined;
-          if (!claims?.sub || profileApplied) return;
-          if (typeof claims.email === 'string') {
-            setUserEmail(claims.email);
-          }
-          const userMeta = claims.user_metadata as Record<string, any> | undefined;
-          if (typeof userMeta?.avatar_url === 'string') {
-            setUserAvatarUrl(userMeta.avatar_url);
-          }
-          if (typeof userMeta?.full_name === 'string') {
-            setUserFullName(userMeta.full_name);
-          }
-        })
-        .catch((err) => console.error('Failed to load Supabase auth session:', err));
-
       const [ctxData, profData] = await Promise.all([
         cachedFetchJson('/api/email/workspace/context', { ttlMs: 30_000 }).catch(() => null),
         cachedFetchJson('/api/email/profile', { ttlMs: 30_000 }).catch(() => null),
@@ -455,8 +434,7 @@ function DashboardContent() {
         }
       }
       if (profData?.success && profData.profile) {
-        profileApplied = true;
-        if (profData.profile.email) setUserEmail(profData.profile.email);
+                if (profData.profile.email) setUserEmail(profData.profile.email);
         setUserAvatarUrl(profData.profile.avatar_url || null);
         setUserFullName(profData.profile.full_name || '');
         if (!ctxData?.success && profData.workspace_role) {
@@ -495,11 +473,12 @@ function DashboardContent() {
   }, [loadProfileMeta]);
 
   // Load accounts from Supabase
-  const fetchAccounts = useCallback(async () => {
+  // `opening` is the first read as the page opens; every later read asks the server again
+  const fetchAccounts = useCallback(async (opening?: boolean) => {
     try {
       setIsLoadingAccounts(true);
-      const res = await fetch('/api/email/email-accounts');
-      const data = await res.json();
+      // the open page asks for the same list as it opens: one request answers both
+      const data = await cachedFetchJson('/api/email/email-accounts', { ttlMs: 3_000, force: opening !== true });
       if (data.success) {
         if (data.workspace?.name) {
           setWorkspaceName(data.workspace.name);
@@ -563,7 +542,7 @@ function DashboardContent() {
   }, [workspaceRole, dateQuery]);
 
   useEffect(() => {
-    fetchAccounts();
+    fetchAccounts(true);
   }, [fetchAccounts]);
 
   useEffect(() => {
@@ -661,10 +640,8 @@ function DashboardContent() {
 
   const handleSignOut = async () => {
     try {
+      // appLogout ends the e-mail session on the server, where its cookie can be read
       await Promise.all([
-        import('@/lib/email/supabase/client')
-          .then(({ createClient }) => createClient().auth.signOut())
-          .catch(() => {}),
         fetch('/api/email/auth/logout', { method: 'POST' }).catch(() => {}),
         appLogout().catch(() => {}),
       ]);

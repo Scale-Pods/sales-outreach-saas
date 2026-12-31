@@ -67,6 +67,8 @@ import { classifyUniboxMessage } from './decision-engine';
 import { agentTriageFrom } from './triage-map';
 import { detectSystemMail } from './system-mail';
 import { HOLDING_MODEL, getEmailReplyPolicy, sendHoldingReply } from './reply-policy';
+import { mayAnswerAutomatically } from './mailbox-claim';
+import { emailPause } from './contact-pause';
 import { isClosingAck } from '@/lib/agents/reply-policy';
 import { withoutQuotedHistory } from './notification-template';
 import { assertSafeMailServerHost } from './ssrf';
@@ -684,6 +686,8 @@ export async function answerByAutopilot(params: {
 }): Promise<void> {
   const { admin, account, threadKey, matchedLead, fromEmail, replyText, classification, settings } = params;
   const workspaceId = account.workspace_id;
+  // a teammate took over this person: nothing is written or sent for them
+  if (await emailPause(admin, workspaceId, fromEmail)) return;
   const policy = await getEmailReplyPolicy(workspaceId);
   const latestAtStart = await readThreadLatestMessageId(admin, workspaceId, threadKey);
 
@@ -711,7 +715,7 @@ export async function answerByAutopilot(params: {
     triage: classification,
   });
 
-  const blocker = canAutopilot
+  let blocker = canAutopilot
     ? workspaceAutopilotBlocker({
         inboundBody: replyText,
         draftBody: draft.suggested_body,
@@ -721,6 +725,11 @@ export async function answerByAutopilot(params: {
         senderEmail: account.email,
       })
     : 'not_eligible';
+
+  // the same mailbox in another workspace: only one of them sends anything by itself
+  const wouldSend = !blocker || Boolean(policy.holdingMessage);
+  const mine = !wouldSend || (await mayAnswerAutomatically(admin, { workspaceId, messageKey: params.triggerMessageId }));
+  if (!mine && !blocker) blocker = 'answered_by_another_workspace';
 
   if (!blocker) {
     // Never send instantly: queue it. The scheduled-reply worker re-checks for a
@@ -736,7 +745,7 @@ export async function answerByAutopilot(params: {
     console.info(`[autopilot] kept draft ${draft.id} for review: ${blocker}`);
   }
 
-  if (!policy.holdingMessage) return;
+  if (!mine || !policy.holdingMessage) return;
   const { data: workspace } = await admin.from('workspaces').select('name').eq('id', workspaceId).maybeSingle();
   await sendHoldingReply({
     workspaceId,
@@ -1851,16 +1860,17 @@ export async function runSupabaseReplySync(options?: {
 
         let newHistoryId: string | null | undefined = undefined;
 
-        const { data: sentThreadRows } = await admin
-          .from('messages')
-          .select('thread_key')
-          .eq('workspace_id', account.workspace_id)
-          .eq('direction', 'outbound')
-          .order('received_at', { ascending: false })
-          .limit(500);
-        const sentThreadIds = new Set<string>(
-          (sentThreadRows || []).map((r: any) => String(r.thread_key || '')).filter(Boolean)
-        );
+        // Read only when a first or catch-up import needs it: on every pass it was the largest download.
+        const loadSentThreadIds = async () => {
+          const { data: sentThreadRows } = await admin
+            .from('messages')
+            .select('thread_key')
+            .eq('workspace_id', account.workspace_id)
+            .eq('direction', 'outbound')
+            .order('received_at', { ascending: false })
+            .limit(500);
+          return new Set<string>((sentThreadRows || []).map((r: any) => String(r.thread_key || '')).filter(Boolean));
+        };
 
         if (internalAccount.auth_type === 'oauth') {
           const syncGmailInbox = async (forceRefresh = false): Promise<void> => {
@@ -1947,7 +1957,7 @@ export async function runSupabaseReplySync(options?: {
                 maxResults: limit * 2,
               });
               const rawMsgs = (listRes.data.messages || []).filter((m: any) => Boolean(m.id));
-              const { selected, hasMore } = prioritizeInitialBatch(rawMsgs, sentThreadIds, limit);
+              const { selected, hasMore } = prioritizeInitialBatch(rawMsgs, await loadSentThreadIds(), limit);
               for (const m of selected) {
                 if (m.id) messageIdsSet.add(m.id);
               }

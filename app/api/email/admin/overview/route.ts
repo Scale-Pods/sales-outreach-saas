@@ -4,6 +4,7 @@ import { isValidUuid } from '@/lib/email/admin/mask';
 import { resolveWorkspaceUsers } from '@/lib/email/workspace-users';
 import { fetchAllRows } from '@/lib/email/chunked-supabase';
 import { loadFreshRollup } from '@/lib/email/admin/metrics-rollup';
+import { loadRevenue } from '@/lib/email/admin/revenue';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,11 @@ export async function GET(request: NextRequest) {
     async (opsDb, publicDb) => {
       // 1. Latest daily metrics rollup, refreshed when it is from an earlier day or over 10 minutes old
       const metricsRow = await loadFreshRollup(opsDb);
+      // Revenue comes from what subscriptions pay; the rollup's own figure assumes ₹1 to ₹3 plans.
+      const revenue = await loadRevenue(publicDb).catch((e) => {
+        console.error('[admin-overview] revenue failed:', e?.message);
+        return null;
+      });
 
       // 2. Fetch live worker heartbeats
       const { data: hbRows } = await opsDb
@@ -250,7 +256,11 @@ export async function GET(request: NextRequest) {
 
       return {
         result: {
-          metrics: metricsRow,
+          metrics: metricsRow && {
+            ...metricsRow,
+            // unknown is shown as unknown, never as the old test-price figure
+            ...(revenue || { mrr_inr_paise: null, mrr_usd_cents: null }),
+          },
           heartbeats,
           workspaces: directory,
           recent_errors: recentErrors,

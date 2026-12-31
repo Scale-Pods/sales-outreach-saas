@@ -46,6 +46,8 @@ import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
 import { selectKnowledgeBase } from './kb-retrieval';
 import { HOLDING_MODEL, getEmailReplyPolicy, holdingBody, sendHoldingReply } from './reply-policy';
+import { mayAnswerAutomatically } from './mailbox-claim';
+import { emailPause } from './contact-pause';
 import { asksSomething, isClosingAck, isShortAck } from '@/lib/agents/reply-policy';
 import { layoutEmailReply } from '@/lib/agents/reply-layout';
 import {
@@ -194,7 +196,7 @@ export interface ReplyAgentExecutionResult {
   delivery?: 'send' | 'later' | 'review';
   sendAt?: string | null;
   /** why it waits or why nothing was written */
-  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed' | 'closing_message';
+  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed' | 'closing_message' | 'other_workspace';
   /** an alert goes (or in a test, would go) to the agent's escalation e-mail */
   wouldAlert?: boolean;
   /** the "our team has it" email that went (or in a test, would go) while this waits for a person */
@@ -795,8 +797,10 @@ export async function executeReplyAgentForInbound(
   // Autopilot only: while a real person's message waits for the team, they are told so.
   const policy = agent.mode === 'autopilot' ? await getEmailReplyPolicy(input.workspaceId) : null;
   let held = '';
+  // a teammate took over this person: the message is still sorted and opt-outs still count, but nothing is written or sent
+  const paused = dry ? null : await emailPause(admin, input.workspaceId, input.prospectEmail);
   const tellThem = async (triage: InboundTriageResult, greeting: string, signOff: string, expected: string | null) => {
-    if (!policy?.holdingMessage) return;
+    if (!policy?.holdingMessage || paused) return;
     // never to a machine, nor to someone who said no or asked to stop
     if (!isWaitingPerson(input, triage)) return;
     // the agent's business-days rule covers this email too
@@ -813,6 +817,7 @@ export async function executeReplyAgentForInbound(
       held = text;
       return;
     }
+    if (!(await mayAnswerAutomatically(admin, { workspaceId: input.workspaceId, messageKey: inboundMsgKey }))) return;
     const sent = await sendHoldingReply({
       workspaceId: input.workspaceId,
       threadKey: input.threadKey,
@@ -1064,13 +1069,15 @@ export async function executeReplyAgentForInbound(
     };
   }
 
-  // 1b. Never auto-reply to follow-up messages from leads already marked not_interested or unsubscribed
+  // 1b. Never auto-reply to leads already marked unsubscribed, or (unless the agent's "not interested"
+  // switch is off) not_interested. Removal requests stop the agent either way.
+  const skipNotInterested = agent.skip_not_interested !== false;
   const priorCrmLower = String(input.priorCrmStatus || '').toLowerCase().trim();
   const priorLeadStatusLower = String(input.campaignLeadStatus || '').toLowerCase().trim();
   if (
     priorLeadStatusLower === 'unsubscribed' ||
     priorCrmLower === 'unsubscribe' ||
-    priorCrmLower === 'not_interested'
+    (skipNotInterested && priorCrmLower === 'not_interested')
   ) {
     await log({
       workspaceId: input.workspaceId,
@@ -1332,7 +1339,24 @@ export async function executeReplyAgentForInbound(
   const isNegativeBranch =
     triage.is_unsubscribe_intent ||
     Boolean(input.isUnsubscribeIntent) ||
-    ['unsubscribe', 'not_interested', 'wrong_person', 'no_longer_at_company'].includes(intentLower);
+    ['unsubscribe', 'wrong_person', 'no_longer_at_company'].includes(intentLower) ||
+    (skipNotInterested && intentLower === 'not_interested');
+
+  const markCrm = async (mappedCrm: string, nowIso: string) => {
+    let crmUpdate = admin
+      .from('campaign_leads')
+      .update({
+        crm_status: mappedCrm,
+        updated_at: nowIso,
+      })
+      .eq('id', input.campaignLeadId);
+    // Never move a lead backwards from a later pipeline stage (e.g. meeting booked → out of office).
+    const protectedStatuses = crmStatusesProtectedFrom(mappedCrm);
+    if (protectedStatuses.length > 0) {
+      crmUpdate = crmUpdate.or(`crm_status.is.null,crm_status.not.in.(${protectedStatuses.join(',')})`);
+    }
+    await crmUpdate;
+  };
 
   if (isAutoReplyBranch || isOooBranch || isNegativeBranch) {
     const outcome: ReplyAgentExecutionResult['outcome'] = isOooBranch
@@ -1376,21 +1400,7 @@ export async function executeReplyAgentForInbound(
         })
         .eq('id', input.campaignLeadId);
     } else if (triage.confidence >= 0.65 || isAutoReplyBranch) {
-      let crmUpdate = admin
-        .from('campaign_leads')
-        .update({
-          crm_status: mappedCrm,
-          updated_at: nowIso,
-        })
-        .eq('id', input.campaignLeadId);
-      // Never move a lead backwards from a later pipeline stage (e.g. meeting booked → out of office).
-      const protectedStatuses = crmStatusesProtectedFrom(mappedCrm);
-      if (protectedStatuses.length > 0) {
-        crmUpdate = crmUpdate.or(
-          `crm_status.is.null,crm_status.not.in.(${protectedStatuses.join(',')})`
-        );
-      }
-      await crmUpdate;
+      await markCrm(mappedCrm, nowIso);
     }
 
     let escalated = false;
@@ -1438,6 +1448,25 @@ export async function executeReplyAgentForInbound(
       modelUsed: triage.classifier_model,
       triage,
     };
+  }
+
+  if (!dry && intentLower === 'not_interested' && triage.confidence >= 0.65) {
+    await markCrm(mapTriageIntentToCrmStatus(triage.crm_intent), new Date().toISOString());
+  }
+
+  if (paused) {
+    await log({
+      workspaceId: input.workspaceId,
+      agentId: agent.id,
+      campaignId: input.campaignId,
+      leadId: input.leadId,
+      threadKey: input.threadKey,
+      inboundMessageId: inboundMsgKey || null,
+      outcome: 'skipped_negative',
+      tokensUsed: classifierTokens,
+      summary: `AI paused for ${input.prospectEmail}: a teammate took over`,
+    });
+    return { handled: true, agentId: agent.id, outcome: 'skipped_negative', escalated: false, triage };
   }
 
   // 3. Load agent's isolated Knowledge Base + thread context + sender/workspace branding
@@ -1796,8 +1825,12 @@ ${promptBody}
   // autopilot never sends over the AI's own "a person should answer", or an answer it could not read
   const personNeeded = needsHumanHandoff || unreadable;
   const mayBeStopping = hasExplicitOptOutPhrase(input.inboundBody).matched;
-  const canAutoSend =
+  const allowedToSend =
     agent.mode === 'autopilot' && !unsureWaits && !exceededAgeGate && !personNeeded && !mayBeStopping;
+  // the same mailbox in another workspace: only one of them answers by itself
+  const answeredElsewhere =
+    allowedToSend && !dry && !(await mayAnswerAutomatically(admin, { workspaceId: input.workspaceId, messageKey: inboundMsgKey }));
+  const canAutoSend = allowedToSend && !answeredElsewhere;
   const delayMins = Math.max(0, Number(agent.reply_delay_minutes || 0));
   // "Business days only": a send that would land on a Saturday or Sunday waits for Monday morning.
   const plannedSend = businessDaySendTime(new Date(Date.now() + delayMins * 60_000), {
@@ -1874,7 +1907,9 @@ ${promptBody}
     draftModel: modelUsed,
     confidence: triage.confidence,
     summary:
-      (outcome === 'auto_replied'
+      (answeredElsewhere
+        ? `Held: another workspace with this inbox answers it, for ${input.prospectEmail}`
+        : outcome === 'auto_replied'
         ? `Auto-replied (${triage.classifier_model} -> ${modelUsed}, conf=${triage.confidence.toFixed(2)})`
         : heldForBusinessDay
         ? `Scheduled autopilot reply for the next business day (${scheduledSendAt}, ${businessTz})`
@@ -1923,7 +1958,7 @@ ${promptBody}
   }
 
   // the reply waits for a person, and the message is fresh: tell them it is with the team
-  if (!canAutoSend && !exceededAgeGate && agent.mode === 'autopilot') await tellThem(triage, greeting, signOff, threadLatestAtStart);
+  if (!canAutoSend && !answeredElsewhere && !exceededAgeGate && agent.mode === 'autopilot') await tellThem(triage, greeting, signOff, threadLatestAtStart);
 
   const delivery: 'send' | 'later' | 'review' = shouldScheduleLater
     ? 'later'
@@ -1932,6 +1967,8 @@ ${promptBody}
     : 'review';
   const heldBecause = delivery !== 'review'
     ? undefined
+    : answeredElsewhere
+    ? 'other_workspace'
     : needsHumanHandoff
     ? 'person_needed'
     : unreadable
@@ -2067,6 +2104,11 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       if (status === 'failed') stats.failed++;
       else stats.cancelled++;
     };
+
+    if (await emailPause(admin, draft.workspace_id, fromEmail)) {
+      await stop('pending', 'a teammate took over this person');
+      continue;
+    }
 
     // Safety check 1: Has a human already sent a manual outbound reply in this thread since draft creation?
     const { count: manualOutboundCount } = await admin

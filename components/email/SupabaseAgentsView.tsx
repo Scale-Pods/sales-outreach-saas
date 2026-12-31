@@ -2035,8 +2035,8 @@ export function SupabaseAgentsView() {
                       }
                     />
                     <ToggleRow
-                      label="Do not reply to Not Interested / Opt-outs"
-                      description="Stops straight away when someone says no or asks to be removed."
+                      label="Do not reply to Not Interested"
+                      description="Stays quiet when someone says no. Requests to be removed are always honoured, on or off."
                       checked={editingAgent.skip_not_interested}
                       onChange={(val) =>
                         setEditingAgent({ ...editingAgent, skip_not_interested: val })

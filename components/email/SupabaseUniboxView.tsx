@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetchJson } from '@/lib/email/client-cache';
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -19,6 +20,7 @@ import {
   type ForwardTarget,
 } from '@/components/email/UniboxMailExtras';
 import { ReminderButton, ReminderStrip, useReminders } from '@/components/email/UniboxReminders';
+import { AiPauseButton, AiPauseStrip, useAiPause } from '@/components/email/UniboxAiPause';
 import { isEmailAddress, parseAddressList } from '@/lib/email/mail-extras';
 import {
   Inbox,
@@ -545,6 +547,7 @@ export function SupabaseUniboxView({
   } | null>(null);
 
   const reminderState = useReminders(threadMessages.length ? threadMessages[threadMessages.length - 1].id : null);
+  const aiPause = useAiPause(selectedThreadKey);
 
   // AI Copilot State (default closed on viewports < 1600px so thread pane stays wide)
   const [aiPanelOpen, setAiPanelOpen] = useState(false);
@@ -581,8 +584,7 @@ export function SupabaseUniboxView({
         }
       })
       .catch(() => {});
-    fetch('/api/email/email-accounts', { cache: 'no-store' })
-      .then((r) => r.json())
+    cachedFetchJson('/api/email/email-accounts', { ttlMs: 0 })
       .then((d) => {
         if (d.success && Array.isArray(d.accounts)) {
           setAccountOptions(d.accounts.map((a: any) => ({ id: a.id, email: a.email })));
@@ -2779,6 +2781,8 @@ export function SupabaseUniboxView({
                     />
                   )}
 
+                  {selectedThreadKey && <AiPauseButton {...aiPause} />}
+
                   <ScalePodsTooltip content="Notes" side="bottom">
                     <button
                       type="button"
@@ -3153,6 +3157,8 @@ export function SupabaseUniboxView({
                     <span>{replyNotification.message}</span>
                   </div>
                 )}
+
+                <AiPauseStrip {...aiPause} />
 
                 {agentNote && (
                   <div role="status" className="px-3 py-2 rounded-lg border border-transparent bg-warning/10 text-xs text-warning">

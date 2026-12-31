@@ -520,6 +520,28 @@ export async function runDispatchPass(
       }
 
       try {
+      // Most passes have nothing to send. Then the plan, step, inbox and bounce reads below are skipped.
+      // A campaign with no lead left at all goes on, so that it is still marked completed.
+      const openLeads = () =>
+        admin
+          .from('campaign_leads')
+          .select('id', { count: 'exact', head: true })
+          .eq('campaign_id', campaign.id)
+          .in('status', ['pending', 'queued']);
+      const due = await openLeads().or(`next_send_at.is.null,next_send_at.lte.${nowIso}`);
+      if (!due.error && due.count === 0) {
+        const left = await openLeads();
+        if (!left.error && (left.count || 0) > 0) {
+          result.details.push({
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            action: 'skipped_nothing_due',
+            reason: 'No lead is due yet',
+          });
+          continue;
+        }
+      }
+
       // Pre-dispatch Bounce Guard check
       try {
         const bounceCheck = await evaluateAndEnforceCampaignBounceGuard(campaign.id);

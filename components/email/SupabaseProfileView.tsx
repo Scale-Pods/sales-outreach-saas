@@ -21,7 +21,6 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { Select, InfoTooltip } from '@/components/email/ui';
-import { createClient } from '@/lib/email/supabase/client';
 import { cachedFetchJson } from '@/lib/email/client-cache';
 import { formatQuotaLimit } from '@/lib/email/billing/format';
 import { compressImageForUpload } from '@/lib/email/compress-image';
@@ -249,8 +248,7 @@ export function SupabaseProfileView({
       onSignOut();
       return;
     }
-    const supabase = createClient();
-    await supabase.auth.signOut().catch(() => {});
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     window.location.href = '/dashboard/email';
   };
 

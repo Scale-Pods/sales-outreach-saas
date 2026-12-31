@@ -21,9 +21,23 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
 export function ledgerBucket(row: any): string {
   if (String(row.idempotency_key || '').startsWith('admin_adjust:')) return Number(row.credits_delta || 0) >= 0 ? 'admin.added' : 'admin.adjustment';
   if (row.feature) return String(row.feature);
-  if (row.model === 'reoon-power') return 'email.verification';
+  if (row.model === 'reoon-power' || String(row.idempotency_key || '').startsWith('reoon_verify')) return 'email.verification';
   if (row.tier === 'metered_agent' || row.tier === 'free_chat') return 'copilot';
   return String(row.tier || 'other');
+}
+
+/**
+ * What a lead provider or the e-mail checker charged ScalePods for one ledger row; null for anything
+ * else. Those are charged in credits at cost x markup, so a row with no recorded provider cost is
+ * worked back from its credits. AI rows (they name a model) are not data fees: their cost is in
+ * ai_usage_log.
+ */
+export function dataFee(row: any, markup: number): { kind: 'leads' | 'verification'; usd: number } | null {
+  const spent = -Number(row.credits_delta || 0);
+  if (spent <= 0 || (row.model && row.model !== 'reoon-power')) return null;
+  const bucket = ledgerBucket(row);
+  const kind = bucket === 'leads.search' || bucket === 'leads.enrich' ? 'leads' : bucket === 'email.verification' ? 'verification' : null;
+  return kind && { kind, usd: Number(row.provider_cost_usd || 0) || spent / CREDITS_PER_USD / markup };
 }
 
 /**
@@ -78,6 +92,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       const byFeature = new Map<string, { credits: number; calls: number; providerUsd: number }>();
       let creditsUsed = 0;
       let creditsAdded = 0;
+      const markup = getCreditMarkup();
+      const fees = { leads: 0, verification: 0 };
       for (const row of ledger.rows) {
         const delta = Number(row.credits_delta || 0);
         if (delta >= 0) {
@@ -89,7 +105,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
         const b = byFeature.get(k) || { credits: 0, calls: 0, providerUsd: 0 };
         b.credits += -delta;
         b.calls += 1;
-        b.providerUsd += Number(row.provider_cost_usd || 0);
+        const fee = dataFee(row, markup);
+        if (fee) fees[fee.kind] += fee.usd;
+        b.providerUsd += fee ? fee.usd : Number(row.provider_cost_usd || 0);
         byFeature.set(k, b);
       }
 
@@ -112,7 +130,6 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       }
 
       const pool = poolRes.data;
-      const markup = getCreditMarkup();
       const result = {
         month_start: since,
         markup,
@@ -133,6 +150,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
           // what those credits are worth to the customer, and what the platform keys actually cost us
           credits_value_usd: r4(creditsUsed / CREDITS_PER_USD),
           platform_cost_usd: r4(platformUsd),
+          lead_fee_usd: r4(fees.leads),
+          verification_fee_usd: r4(fees.verification),
           own_key_cost_usd: r4(ownKeyUsd),
           by_feature: [...byFeature.entries()]
             .map(([feature, b]) => ({ feature, credits: r2(b.credits), calls: b.calls, provider_usd: r4(b.providerUsd) }))

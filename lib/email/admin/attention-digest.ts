@@ -96,7 +96,9 @@ export function buildAttentionDigest(
   const subject = `ScalePods daily check ${date}: ${headline.length ? headline.join(', ') : 'all clear'}`;
 
   const link = (path: string) => (appUrl ? `${appUrl}${path}` : path);
-  const wsLink = (id: string) => link(`/admin/email/workspaces/${encodeURIComponent(id)}?tab=diagnose`);
+  // a workspace whose trouble is all WhatsApp opens its WhatsApp checks
+  const wsLink = (w: AttentionWorkspace) =>
+    link(`/admin/${w.issues.every((i) => i.channel === 'whatsapp') ? 'whatsapp' : 'email'}/workspaces/${encodeURIComponent(w.workspaceId)}?tab=diagnose`);
 
   // ---- plain text ----
   const lines: string[] = [];
@@ -111,7 +113,7 @@ export function buildAttentionDigest(
     lines.push('Workspaces, worst first:');
     shown.forEach((w, i) => {
       lines.push(`${i + 1}. ${oneLine(w.name, 80)}: ${w.issues.map((x) => x.label).join('; ')}`);
-      lines.push(`   ${wsLink(w.workspaceId)}`);
+      lines.push(`   ${wsLink(w)}`);
     });
     if (more > 0) lines.push(`And ${more} more on the admin overview.`);
   } else {
@@ -146,7 +148,7 @@ export function buildAttentionDigest(
     inner += `<table role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 12px">${shown
       .map(
         (w) =>
-          `<tr><td style="padding:10px 0;border-top:1px solid #E5E7EB;vertical-align:top"><a href="${esc(wsLink(w.workspaceId))}" style="font-size:14px;font-weight:bold;color:#111827;text-decoration:none">${esc(oneLine(w.name, 80))}</a><div style="margin-top:4px">${chips(w)}</div></td></tr>`
+          `<tr><td style="padding:10px 0;border-top:1px solid #E5E7EB;vertical-align:top"><a href="${esc(wsLink(w))}" style="font-size:14px;font-weight:bold;color:#111827;text-decoration:none">${esc(oneLine(w.name, 80))}</a><div style="margin-top:4px">${chips(w)}</div></td></tr>`
       )
       .join('')}</table>`;
     if (more > 0) inner += p(`And ${more} more on the admin overview.`);

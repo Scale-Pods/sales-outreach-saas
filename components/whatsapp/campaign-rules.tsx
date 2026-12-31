@@ -248,7 +248,7 @@ function AiKnowledge({ ai, locked, onChange }: { ai: CampaignAi; locked: boolean
         <div id="ai-knowledge" className="space-y-3 border-t pt-4" style={{ borderColor: "var(--line)" }}>
             <div>
                 <p className="text-[13px] font-semibold text-fg">What the AI knows</p>
-                <p className="text-[12px] text-fg-3">For the variables you leave to the AI. It always reads the lead&apos;s own data.</p>
+                <p className="text-[12px] text-fg-3">For the variables you leave to the AI, which also reads the lead&apos;s own data. An agent you pick here also answers this campaign&apos;s replies.</p>
             </div>
             <Select
                 value={value}

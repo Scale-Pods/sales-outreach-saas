@@ -1173,7 +1173,7 @@ async function main() {
       await drawer.waitFor({ state: 'visible', timeout: 10_000 });
 
       const chatRespPromise = page.waitForResponse(
-        (r) => r.url().includes('/api/email/ai-agent/chat') && r.request().method() === 'POST',
+        (r) => r.url().includes('/api/email/ai/chat') && r.request().method() === 'POST',
         { timeout: 30_000 }
       );
       const copilotInput = drawer.locator(

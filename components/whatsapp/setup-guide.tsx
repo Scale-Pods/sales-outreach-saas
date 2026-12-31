@@ -6,6 +6,7 @@
  * like the email guide (components/email/EmailSetupGuide). It never sends, saves or pays anything: at
  * most it opens a screen, or presses Connect with Meta, Add payment method, Verify now or Check status.
  */
+import { cachedFetchJson } from "@/lib/email/client-cache";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
@@ -46,10 +47,13 @@ function findTarget(names: string[]): HTMLElement | null {
     return null;
 }
 
-const readStatus = async (): Promise<WaSetupStatus | null> => {
-    const res = await fetch("/api/whatsapp/setup-status", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-    const json = await res.json().catch(() => null);
-    return res.ok && json?.status ? (json.status as WaSetupStatus) : null;
+const readStatus = async (opening: boolean): Promise<WaSetupStatus | null> => {
+    // shared with the getting-started card, which asks at the same moment; give up after 15 seconds
+    const json = await Promise.race([
+        cachedFetchJson("/api/whatsapp/setup-status", { ttlMs: 3_000, force: !opening }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 15_000)),
+    ]);
+    return json?.status ? (json.status as WaSetupStatus) : null;
 };
 
 export function WhatsAppGuideProvider({ children }: { children: React.ReactNode }) {
@@ -67,9 +71,9 @@ export function WhatsAppGuideProvider({ children }: { children: React.ReactNode 
         void fetch("/api/whatsapp/guide", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }).catch(() => undefined);
     }, []);
 
-    const refresh = useCallback(async (show = false) => {
+    const refresh = useCallback(async (show = false, opening = false) => {
         if (show) setChecking(true);
-        const next = await readStatus().catch(() => null);
+        const next = await readStatus(opening).catch(() => null);
         if (next) setStatus(next);
         setFailed(!next);
         if (show) setChecking(false);
@@ -82,7 +86,7 @@ export function WhatsAppGuideProvider({ children }: { children: React.ReactNode 
             fetch("/api/whatsapp/guide", { cache: "no-store" })
                 .then((r) => (r.ok ? r.json() : null))
                 .catch(() => null),
-            refresh(),
+            refresh(false, true),
         ]).then(([guide, setup]) => {
             if (!active) return;
             const saved: WaGuideState = guide?.state ?? { status: "unseen", stepId: "connect" };

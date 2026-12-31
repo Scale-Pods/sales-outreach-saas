@@ -77,6 +77,8 @@ function createFakeSupabase(seed = {}, rpcHandlers = {}, options = {}) {
             const items = inM[2].match(/"(?:[^"\\]|\\.)*"|[^,]+/g) || [];
             return [inM[1], 'in', items.map(unq)];
           }
+          const notIn = p.match(/^([\w]+)\.not\.in\.\((.*)\)$/);
+          if (notIn) return [notIn[1], 'in', (notIn[2].match(/"(?:[^"\\]|\\.)*"|[^,]+/g) || []).map(unq), true];
           const neg = p.match(/^([\w]+)\.not\.(eq|neq|is|lt|lte|gt|gte)\.(.*)$/);
           if (neg) return [neg[1], neg[2], parseVal(neg[3]), true];
           const m = p.match(/^([\w]+)\.(eq|neq|is|lt|lte|gt|gte)\.(.*)$/);
