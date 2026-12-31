@@ -1,5 +1,5 @@
 // Renders the campaign editor with a 2-step campaign and checks the Instantly-style sequence column:
-// step cards list each variant's subject, the wait between steps is shown, and timing is collapsed until opened.
+// step cards list each variant's subject, the wait between steps is shown and editable, and timing is collapsed until opened.
 require('tsx/cjs');
 const path = require('path');
 const assert = require('assert');
@@ -52,8 +52,9 @@ const text = () => document.body.textContent || '';
   for (let i = 0; i < 60 && !text().includes('Step 2'); i++) await act(async () => { await sleep(50); });
   assert.ok(text().includes('Sequence') && text().includes('Step 2'), 'sequence column rendered'); console.log('ok sequence column'); pass++;
   assert.ok(text().includes('Quick question for {{company}}') && text().includes('Idea for {{company}}'), 'variant subjects listed'); console.log('ok both variant subjects in step card'); pass++;
-  assert.ok(text().includes('Wait 3 days, then'), 'wait label between steps'); console.log('ok wait label'); pass++;
-  assert.ok(text().includes('Same thread (no subject)'), 'empty follow-up subject explained'); console.log('ok follow-up subject hint'); pass++;
+  const days = document.querySelector('input[aria-label="Days to wait before step 2"]');
+  assert.ok(days && days.value === '3' && text().includes('Wait'), 'wait between steps'); console.log('ok wait between steps'); pass++;
+  assert.ok(text().includes('Reply in the same thread'), 'empty follow-up subject explained'); console.log('ok follow-up subject hint'); pass++;
   const toggle = [...document.querySelectorAll('button[aria-expanded]')].find((b) => b.textContent.includes('When this step sends'));
   assert.ok(toggle && toggle.getAttribute('aria-expanded') === 'false', 'timing collapsed by default');
   assert.ok(!text().includes('Relative Gap'), 'timing controls hidden');

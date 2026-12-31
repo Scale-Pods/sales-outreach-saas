@@ -10,6 +10,8 @@
         "build": "next build",
         "start": "next start",
         "lint": "next lint",
+        "typecheck": "tsc --noEmit",
+        "test": "node scripts/run-tests.mjs",
         "email:worker": "tsx --env-file=.env.local scripts/email-worker.ts"
     },
     "dependencies": {
