@@ -1,5 +1,7 @@
--- Migration 047: Unified Fractional Credits (numeric(12,2)) & Multi-Channel Ledger Metadata
+-- Migration 089: Unified Fractional Credits (numeric(12,2)) & Multi-Channel Ledger Metadata
 -- Strictly additive & idempotent. Safe alongside Migration 046.
+-- Was numbered 047, the same as the unsubscribe script, and was never run on production.
+-- NOT YET RUN on production. The app works without it (it rounds verification credits up).
 
 -- 1. Extend ai_credit_ledger with channel, feature, provider, and COGS estimate metadata
 ALTER TABLE IF EXISTS public.ai_credit_ledger
