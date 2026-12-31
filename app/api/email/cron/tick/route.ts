@@ -31,6 +31,10 @@ export const maxDuration = 300;
 
 const GLOBAL_TICK_LOCK_KEY = 'scalepods_global_tick';
 const DAILY_PRUNE_LOCK_KEY = 'scalepods_daily_prune';
+// Two schedulers ping this route (every minute and every two minutes). A ping soon after a pass
+// started does nothing, so the same work isn't read twice.
+const TICK_PACE_LOCK_KEY = 'scalepods_tick_pace';
+const TICK_PACE_SECONDS = 45;
 const MAX_ACCOUNTS_PER_TICK = 12;
 
 function verifyCronSecret(authHeader: string | null, expectedSecret: string): boolean {
@@ -132,6 +136,15 @@ async function handleCronTick(request: NextRequest) {
           reason: 'already_running',
           duration_ms: Date.now() - startedAt,
         },
+        { headers: { 'x-correlation-id': correlationId } }
+      );
+    }
+
+    const pace = await acquireWorkerLock(admin, TICK_PACE_LOCK_KEY, TICK_PACE_SECONDS);
+    if (!pace.error && !pace.acquired) {
+      endHeartbeatWritten = true; // nothing ran, so there is nothing to report
+      return NextResponse.json(
+        { ok: true, status: 'ran_recently', correlation_id: correlationId, skipped: true, reason: 'ran_recently', duration_ms: Date.now() - startedAt },
         { headers: { 'x-correlation-id': correlationId } }
       );
     }

@@ -1860,16 +1860,17 @@ export async function runSupabaseReplySync(options?: {
 
         let newHistoryId: string | null | undefined = undefined;
 
-        const { data: sentThreadRows } = await admin
-          .from('messages')
-          .select('thread_key')
-          .eq('workspace_id', account.workspace_id)
-          .eq('direction', 'outbound')
-          .order('received_at', { ascending: false })
-          .limit(500);
-        const sentThreadIds = new Set<string>(
-          (sentThreadRows || []).map((r: any) => String(r.thread_key || '')).filter(Boolean)
-        );
+        // Read only when a first or catch-up import needs it: on every pass it was the largest download.
+        const loadSentThreadIds = async () => {
+          const { data: sentThreadRows } = await admin
+            .from('messages')
+            .select('thread_key')
+            .eq('workspace_id', account.workspace_id)
+            .eq('direction', 'outbound')
+            .order('received_at', { ascending: false })
+            .limit(500);
+          return new Set<string>((sentThreadRows || []).map((r: any) => String(r.thread_key || '')).filter(Boolean));
+        };
 
         if (internalAccount.auth_type === 'oauth') {
           const syncGmailInbox = async (forceRefresh = false): Promise<void> => {
@@ -1956,7 +1957,7 @@ export async function runSupabaseReplySync(options?: {
                 maxResults: limit * 2,
               });
               const rawMsgs = (listRes.data.messages || []).filter((m: any) => Boolean(m.id));
-              const { selected, hasMore } = prioritizeInitialBatch(rawMsgs, sentThreadIds, limit);
+              const { selected, hasMore } = prioritizeInitialBatch(rawMsgs, await loadSentThreadIds(), limit);
               for (const m of selected) {
                 if (m.id) messageIdsSet.add(m.id);
               }

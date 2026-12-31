@@ -104,6 +104,24 @@ const t = async (name, fn) => {
   ok++; console.log('ok', name);
 };
 (async () => {
+  await t('a campaign with nothing due costs two reads, not the plan, step and inbox reads', async () => {
+    db = seed({ inboxes: [inbox('i1')], leads: [lead(1, { next_send_at: new Date(NOW.getTime() + 3600_000).toISOString() })] });
+    const read = [];
+    const from = db.from;
+    db.from = (name) => { read.push(name); return from(name); };
+    const r = await pass();
+    assert.deepStrictEqual(actions(r), ['skipped_nothing_due']);
+    assert.deepStrictEqual(read, ['email_accounts', 'campaigns', 'campaign_leads', 'campaign_leads']);
+    assert.strictEqual(db.tables.campaigns[0].status, 'active');
+  });
+
+  await t('a campaign with no lead left is still marked completed', async () => {
+    db = seed({ inboxes: [inbox('i1')], leads: [sentLead(1, { status: 'replied', next_send_at: null })] });
+    const r = await pass();
+    assert.ok(actions(r).includes('completed'), JSON.stringify(r.res.details));
+    assert.strictEqual(db.tables.campaigns[0].status, 'completed');
+  });
+
   await t('a lead whose step was removed is finished, never sent step 1 again', async () => {
     db = seed({ inboxes: [inbox('i1')], leads: [sentLead(1, { current_step_order: 3 })] });
     const r = await pass();
@@ -179,6 +197,6 @@ const t = async (name, fn) => {
     assert.strictEqual(row.destination_url, 'https://acme.com/?a=1&b=2&c=$&');
   });
 
-  console.log(`\n${ok}/9 dispatch stop checks passed`);
+  console.log(`\n${ok}/11 dispatch stop checks passed`);
   process.exit(0);
 })().catch((e) => { Object.assign(console, real); console.error('FAIL', e); process.exit(1); });
