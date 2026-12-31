@@ -1,6 +1,5 @@
 "use client";
 
-import { cachedFetchJson } from "@/lib/email/client-cache";
 import { useEffect, useState } from "react";
 import type { PlanSummary } from "./plan-summary";
 
@@ -9,8 +8,8 @@ export function useVoicePlan(refresh: unknown = 0): Omit<PlanSummary, "note"> | 
     const [plan, setPlan] = useState<Omit<PlanSummary, "note"> | null>(null);
     useEffect(() => {
         let alive = true;
-        // the sidebar reads the same plan as a page opens: one request answers both
-        cachedFetchJson("/api/voice/plan", { ttlMs: 0 })
+        fetch("/api/voice/plan", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
             .then((j) => alive && j?.plan?.limits && setPlan(j.plan))
             .catch(() => undefined);
         return () => {
