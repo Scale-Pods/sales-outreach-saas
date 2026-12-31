@@ -31,6 +31,7 @@ interface PlatformDailyMetrics {
   active_subs_usd: number;
   mrr_inr_paise: number;
   mrr_usd_cents: number;
+  test_prices?: boolean;
   connected_inboxes: number;
   emails_sent_24h: number;
   bounce_rate_24h: number;
@@ -342,14 +343,14 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <span className="text-[11px] text-fg-3 truncate">MRR (INR)</span>
                 <InfoHoverCard
                   title="INR Subscriptions MRR"
-                  description="Monthly value of active rupee subscriptions. The database counts ₹1, ₹2 or ₹3 per plan (the test prices), so it will be too low for anyone charged the real price."
+                  description="What active rupee subscriptions pay each month: the newest paid invoice for the plan, or the plan's checkout price before the first invoice."
                 />
               </div>
               <div className="text-xl font-semibold text-fg tabular-nums">
-                {metrics ? formatInr(metrics.mrr_inr_paise) : '—'}
+                {metrics && metrics.mrr_inr_paise != null ? formatInr(metrics.mrr_inr_paise) : '—'}
               </div>
               <div className="text-[11px] text-fg-3 tabular-nums truncate">
-                {metrics ? `${metrics.active_subs_inr} active INR subs` : ''}
+                {metrics ? `${metrics.active_subs_inr} active INR subs${metrics.test_prices ? ' · test prices are on' : ''}` : ''}
               </div>
             </div>
 
@@ -358,11 +359,11 @@ export function AdminOverviewView({ directoryOnly = false }: AdminOverviewViewPr
                 <span className="text-[11px] text-fg-3 truncate">MRR (USD)</span>
                 <InfoHoverCard
                   title="USD Subscriptions MRR"
-                  description="Monthly value of active dollar subscriptions, counted apart from rupees. It uses the same test prices as the rupee figure, so do not rely on it."
+                  description="Monthly value of active subscriptions invoiced in dollars, counted apart from rupees."
                 />
               </div>
               <div className="text-xl font-semibold text-fg tabular-nums">
-                {metrics ? formatUsd(metrics.mrr_usd_cents) : '—'}
+                {metrics && metrics.mrr_usd_cents != null ? formatUsd(metrics.mrr_usd_cents) : '—'}
               </div>
               <div className="text-[11px] text-fg-3 tabular-nums truncate">
                 {metrics ? `${metrics.active_subs_usd} active USD subs` : ''}

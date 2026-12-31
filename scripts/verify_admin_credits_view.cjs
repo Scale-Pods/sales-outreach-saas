@@ -47,5 +47,21 @@ const old = new Date(Date.now() - 400 * 86400_000).toISOString();
   assert.deepStrictEqual(f, { 'email.reply_agent': 6, 'email.verification': 3.6, copilot: 0.4 });
   assert.strictEqual(j.month.by_model.length, 2);
   assert.ok(j.recent.length >= 4);
-  console.log('1/1 passed');
+  // email checks cost us their credits worked back from the markup (3x): 3.6 / 100 / 3
+  assert.deepStrictEqual([j.month.lead_fee_usd, j.month.verification_fee_usd], [0, 0.012]);
+
+  // lead data: a reveal and a search fee count; an AI step of a search does not (it is in ai_usage_log)
+  db = createFakeSupabase({
+    workspace_ai_credits: [],
+    ai_credit_ledger: [
+      { id: 'a', workspace_id: WS, status: 'settled', credits_delta: -300, feature: 'leads.enrich', provider_cost_usd: 0, created_at: now },
+      { id: 'b', workspace_id: WS, status: 'settled', credits_delta: -4, feature: 'leads.search', created_at: now },
+      { id: 'c', workspace_id: WS, status: 'settled', credits_delta: -0.1, feature: 'leads.search', model: 'gpt-6-luna', provider_cost_usd: 0.0003, created_at: now },
+      { id: 'd', workspace_id: WS, status: 'settled', credits_delta: -3, idempotency_key: 'reoon_verify:job1', provider_cost_usd: 0.0119, created_at: now },
+    ],
+    ai_usage_log: [],
+  });
+  const j2 = await (await route.GET({}, { params: Promise.resolve({ id: WS }) })).json();
+  assert.deepStrictEqual([j2.month.lead_fee_usd, j2.month.verification_fee_usd], [1.0133, 0.0119]);
+  console.log('2/2 passed');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });
