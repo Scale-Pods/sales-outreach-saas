@@ -47,6 +47,7 @@ import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context
 import { selectKnowledgeBase } from './kb-retrieval';
 import { HOLDING_MODEL, getEmailReplyPolicy, holdingBody, sendHoldingReply } from './reply-policy';
 import { mayAnswerAutomatically } from './mailbox-claim';
+import { emailPause } from './contact-pause';
 import { asksSomething, isClosingAck, isShortAck } from '@/lib/agents/reply-policy';
 import { layoutEmailReply } from '@/lib/agents/reply-layout';
 import {
@@ -796,8 +797,10 @@ export async function executeReplyAgentForInbound(
   // Autopilot only: while a real person's message waits for the team, they are told so.
   const policy = agent.mode === 'autopilot' ? await getEmailReplyPolicy(input.workspaceId) : null;
   let held = '';
+  // a teammate took over this person: the message is still sorted and opt-outs still count, but nothing is written or sent
+  const paused = dry ? null : await emailPause(admin, input.workspaceId, input.prospectEmail);
   const tellThem = async (triage: InboundTriageResult, greeting: string, signOff: string, expected: string | null) => {
-    if (!policy?.holdingMessage) return;
+    if (!policy?.holdingMessage || paused) return;
     // never to a machine, nor to someone who said no or asked to stop
     if (!isWaitingPerson(input, triage)) return;
     // the agent's business-days rule covers this email too
@@ -1442,6 +1445,21 @@ export async function executeReplyAgentForInbound(
     };
   }
 
+  if (paused) {
+    await log({
+      workspaceId: input.workspaceId,
+      agentId: agent.id,
+      campaignId: input.campaignId,
+      leadId: input.leadId,
+      threadKey: input.threadKey,
+      inboundMessageId: inboundMsgKey || null,
+      outcome: 'skipped_negative',
+      tokensUsed: classifierTokens,
+      summary: `AI paused for ${input.prospectEmail}: a teammate took over`,
+    });
+    return { handled: true, agentId: agent.id, outcome: 'skipped_negative', escalated: false, triage };
+  }
+
   // 3. Load agent's isolated Knowledge Base + thread context + sender/workspace branding
   const [{ data: kbRows }, { data: threadMsgs }, { workspaceName, signOff, greeting }] =
     await Promise.all([
@@ -2077,6 +2095,11 @@ export async function dispatchDueScheduledAutopilotReplies(): Promise<{
       if (status === 'failed') stats.failed++;
       else stats.cancelled++;
     };
+
+    if (await emailPause(admin, draft.workspace_id, fromEmail)) {
+      await stop('pending', 'a teammate took over this person');
+      continue;
+    }
 
     // Safety check 1: Has a human already sent a manual outbound reply in this thread since draft creation?
     const { count: manualOutboundCount } = await admin

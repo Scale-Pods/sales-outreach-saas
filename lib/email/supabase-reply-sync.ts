@@ -68,6 +68,7 @@ import { agentTriageFrom } from './triage-map';
 import { detectSystemMail } from './system-mail';
 import { HOLDING_MODEL, getEmailReplyPolicy, sendHoldingReply } from './reply-policy';
 import { mayAnswerAutomatically } from './mailbox-claim';
+import { emailPause } from './contact-pause';
 import { isClosingAck } from '@/lib/agents/reply-policy';
 import { withoutQuotedHistory } from './notification-template';
 import { assertSafeMailServerHost } from './ssrf';
@@ -685,6 +686,8 @@ export async function answerByAutopilot(params: {
 }): Promise<void> {
   const { admin, account, threadKey, matchedLead, fromEmail, replyText, classification, settings } = params;
   const workspaceId = account.workspace_id;
+  // a teammate took over this person: nothing is written or sent for them
+  if (await emailPause(admin, workspaceId, fromEmail)) return;
   const policy = await getEmailReplyPolicy(workspaceId);
   const latestAtStart = await readThreadLatestMessageId(admin, workspaceId, threadKey);
 
