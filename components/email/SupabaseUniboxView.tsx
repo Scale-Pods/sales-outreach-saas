@@ -1,5 +1,6 @@
 'use client';
 
+import { cachedFetchJson } from '@/lib/email/client-cache';
 import { DateRangePicker, useDateRange } from "@/components/ui/date-range-picker";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -583,8 +584,7 @@ export function SupabaseUniboxView({
         }
       })
       .catch(() => {});
-    fetch('/api/email/email-accounts', { cache: 'no-store' })
-      .then((r) => r.json())
+    cachedFetchJson('/api/email/email-accounts', { ttlMs: 0 })
       .then((d) => {
         if (d.success && Array.isArray(d.accounts)) {
           setAccountOptions(d.accounts.map((a: any) => ({ id: a.id, email: a.email })));

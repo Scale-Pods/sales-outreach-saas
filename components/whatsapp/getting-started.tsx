@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetchJson } from "@/lib/email/client-cache";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Circle, Compass, X } from "lucide-react";
@@ -33,9 +34,8 @@ export function WhatsAppGettingStarted() {
     const [hidden, setHidden] = useState(false);
     const guide = useWhatsAppGuide();
     useEffect(() => {
-        fetch("/api/whatsapp/setup-status", { cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then(setD)
+        cachedFetchJson("/api/whatsapp/setup-status", { ttlMs: 3_000 })
+            .then((j) => setD(j?.steps ? j : null))
             .catch(() => setD(null));
     }, []);
     if (!d || d.dismissed || hidden) return null;

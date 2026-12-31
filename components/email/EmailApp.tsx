@@ -473,11 +473,12 @@ function DashboardContent() {
   }, [loadProfileMeta]);
 
   // Load accounts from Supabase
-  const fetchAccounts = useCallback(async () => {
+  // `opening` is the first read as the page opens; every later read asks the server again
+  const fetchAccounts = useCallback(async (opening?: boolean) => {
     try {
       setIsLoadingAccounts(true);
-      const res = await fetch('/api/email/email-accounts');
-      const data = await res.json();
+      // the open page asks for the same list as it opens: one request answers both
+      const data = await cachedFetchJson('/api/email/email-accounts', { ttlMs: 3_000, force: opening !== true });
       if (data.success) {
         if (data.workspace?.name) {
           setWorkspaceName(data.workspace.name);
@@ -541,7 +542,7 @@ function DashboardContent() {
   }, [workspaceRole, dateQuery]);
 
   useEffect(() => {
-    fetchAccounts();
+    fetchAccounts(true);
   }, [fetchAccounts]);
 
   useEffect(() => {

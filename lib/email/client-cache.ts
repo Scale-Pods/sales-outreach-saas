@@ -6,7 +6,9 @@ interface CacheEntry {
 }
 
 const responseCache = new Map<string, CacheEntry>();
-const inFlightRequests = new Map<string, Promise<any>>();
+const inFlightRequests = new Map<string, { promise: Promise<any>; startedAt: number }>();
+/** With no caching asked for, only callers this close together share one request. */
+const SHARE_UNCACHED_MS = 2_000;
 
 /**
  * Deduplicates concurrent identical GET fetches and serves fresh cached JSON
@@ -29,7 +31,8 @@ export async function cachedFetchJson<T = any>(
       return cached.data as T;
     }
 
-    const existing = inFlightRequests.get(url);
+    const running = inFlightRequests.get(url);
+    const existing = running && (ttlMs > 0 || now - running.startedAt < SHARE_UNCACHED_MS) ? running.promise : null;
     if (existing) {
       if (options.signal) {
         if (options.signal.aborted) {
@@ -67,13 +70,13 @@ export async function cachedFetchJson<T = any>(
   })();
 
   if (!options.signal) {
-    inFlightRequests.set(url, reqPromise);
+    inFlightRequests.set(url, { promise: reqPromise, startedAt: now });
   }
 
   try {
     return (await reqPromise) as T;
   } finally {
-    inFlightRequests.delete(url);
+    if (inFlightRequests.get(url)?.promise === reqPromise) inFlightRequests.delete(url);
   }
 }
 

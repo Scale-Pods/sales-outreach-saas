@@ -168,8 +168,7 @@ function Shell({ children }: { children: ReactNode }) {
     const isLocked = (href: string) => mounted && href !== "/dashboard/crm" && tour.isLocked(href);
 
     useEffect(() => {
-        fetch("/api/auth/session")
-            .then((r) => r.json())
+        cachedFetchJson("/api/auth/session", { ttlMs: 0 })
             .then((d) => setUserEmail(d.email ?? null))
             .catch(() => setUserEmail(null));
         fetch("/api/admin/me", { cache: "no-store" })

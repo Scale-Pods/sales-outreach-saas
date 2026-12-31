@@ -1,4 +1,3 @@
-import { createClient } from '@/lib/email/supabase/client';
 import { supportFileProblem } from '@/lib/support/attachment-upload';
 import type { SupportAttachmentRef } from '@/lib/email/support-attachments';
 
@@ -19,6 +18,8 @@ export async function uploadSupportFile(endpoint: string, file: File): Promise<S
   }
 
   const { bucket, path, token, contentType } = json.upload;
+  // loaded only when a file is actually attached: it is large, and most page views never need it
+  const { createClient } = await import('@/lib/email/supabase/client');
   const { error } = await createClient()
     .storage.from(bucket)
     // the bucket checks the type the file arrives with, so send the one the server approved

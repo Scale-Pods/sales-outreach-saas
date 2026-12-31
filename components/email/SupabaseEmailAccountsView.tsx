@@ -228,12 +228,12 @@ export function SupabaseEmailAccountsView({
     }
   };
 
-  const fetchAccounts = useCallback(async () => {
+  // `opening` is the first read as the page opens; every later read asks the server again
+  const fetchAccounts = useCallback(async (opening?: boolean) => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/email/email-accounts', { cache: 'no-store' });
-      const data = await res.json();
+      const data = await cachedFetchJson('/api/email/email-accounts', { ttlMs: 3_000, force: opening !== true });
       if (data.success) {
         const nextAccounts = data.accounts || [];
         setAccounts(nextAccounts);
@@ -263,7 +263,7 @@ export function SupabaseEmailAccountsView({
   }, []);
 
   useEffect(() => {
-    fetchAccounts();
+    fetchAccounts(true);
     fetchGcpConfig();
   }, [fetchAccounts, fetchGcpConfig]);
 
