@@ -26,6 +26,9 @@ const PRICES: Record<string, [number, number, number]> = {
     "claude-sonnet-4-6": [3, 0.3, 15],
     "claude-sonnet-4-5": [3, 0.3, 15],
     "claude-haiku-4-5": [1, 0.1, 5],
+    // the sorting models answer with no output tokens
+    "gemini-decision-1": [0.1, 0.1, 0],
+    "gemini-decision-2": [0.1, 0.1, 0],
 };
 
 export function llmCost(model: string, input: number, cached: number, output: number): number | null {
@@ -88,14 +91,15 @@ export function llmFetch(meta: LlmMeta) {
             const model = String(json?.model || asked || url.match(/models\/([^:/?]+)/)?.[1] || "unknown");
             const cached = Number(usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? usage.cachedContentTokenCount ?? 0);
             // OpenAI and Gemini count cached tokens inside the prompt total, Anthropic counts them apart
-            const prompt = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokenCount ?? 0);
+            // the sorting (decisions) models name theirs total_input_tokens
+            const prompt = Number(usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokenCount ?? usage.total_input_tokens ?? usage.totalInputTokens ?? usage.total_tokens ?? 0);
             const { onUsage, ...rest } = meta;
             const report: LlmUsageReport = {
                 provider,
                 model,
                 input: provider === "anthropic" ? prompt + Number(usage.cache_creation_input_tokens ?? 0) : Math.max(0, prompt - cached),
                 cached,
-                output: Number(usage.completion_tokens ?? usage.output_tokens ?? usage.candidatesTokenCount ?? 0),
+                output: Number(usage.completion_tokens ?? usage.output_tokens ?? usage.candidatesTokenCount ?? usage.total_output_tokens ?? usage.totalOutputTokens ?? 0),
             };
             await recordLlm({ ...rest, ...report });
             if (onUsage) {
