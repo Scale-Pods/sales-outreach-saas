@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import DOMPurify from 'isomorphic-dompurify';
 import { ShieldAlert, ShieldCheck, Loader2, ArrowLeft, KeyRound } from 'lucide-react';
-import { createClient } from '@/lib/email/supabase/client';
+import { enrollTotp, listTotpFactors, verifyTotp } from '@/lib/email/mfa-client';
 
 interface AdminMfaGateProps {
   mode: 'mfa_required' | 'step_up_required' | 'forbidden';
@@ -28,12 +28,8 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
     (async () => {
       try {
         setLoading(true);
-        const supabase = createClient();
-        const { data, error } = await supabase.auth.mfa.listFactors();
-        if (error) throw error;
-        if (!cancelled) {
-          setFactors((data?.totp || []).filter((f: any) => f.status === 'verified'));
-        }
+        const verified = await listTotpFactors();
+        if (!cancelled) setFactors(verified);
       } catch (err: any) {
         if (!cancelled) setErrMsg(err?.message || 'Failed to load MFA factors');
       } finally {
@@ -49,26 +45,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
     try {
       setSubmitting(true);
       setErrMsg(null);
-      const supabase = createClient();
-      const { data: existing } = await supabase.auth.mfa.listFactors();
-      const unverifiedTotp = (existing?.all || []).filter(
-        (f: any) => f.factor_type === 'totp' && f.status === 'unverified'
-      );
-      for (const stale of unverifiedTotp) {
-        try {
-          await supabase.auth.mfa.unenroll({ factorId: stale.id });
-        } catch {}
-      }
-      const { data, error } = await supabase.auth.mfa.enroll({
-        factorType: 'totp',
-        friendlyName: 'ScalePods Ops Authenticator',
-      });
-      if (error) throw error;
-      setEnrollData({
-        id: data.id,
-        qr_code: data.totp.qr_code,
-        secret: data.totp.secret,
-      });
+      setEnrollData(await enrollTotp('ops'));
     } catch (err: any) {
       setErrMsg(err?.message || 'Failed to start TOTP setup');
     } finally {
@@ -83,12 +60,7 @@ export function AdminMfaGate({ mode, userEmail, errorMessage }: AdminMfaGateProp
     try {
       setSubmitting(true);
       setErrMsg(null);
-      const supabase = createClient();
-      const { error } = await supabase.auth.mfa.challengeAndVerify({
-        factorId: targetFactorId,
-        code: code.trim(),
-      });
-      if (error) throw error;
+      await verifyTotp(targetFactorId, code.trim());
       setCode('');
       setEnrollData(null);
       router.refresh();

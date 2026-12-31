@@ -1,4 +1,5 @@
 import { createServerClient } from '@supabase/ssr';
+import { sessionCookieOptions } from '@/lib/email/supabase/session-cookie';
 import { NextResponse, type NextRequest } from 'next/server';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
 
@@ -379,13 +380,7 @@ export async function emailProxy(request: NextRequest) {
           request: { headers: forwardedHeaders },
         });
         cookiesToSet.forEach(({ name, value, options }) => {
-          const { domain: _omitDomain, ...safeOptions } = options || {};
-          supabaseResponse.cookies.set(name, value, {
-            ...safeOptions,
-            path: safeOptions?.path || '/',
-            sameSite: (safeOptions?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
-            secure: process.env.NODE_ENV === 'production' ? true : safeOptions?.secure,
-          });
+          supabaseResponse.cookies.set(name, value, sessionCookieOptions(options));
         });
       },
     },

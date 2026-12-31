@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { sessionCookieOptions } from "@/lib/email/supabase/session-cookie";
 import { getHostOnlyCookieOptions, getWorkspaceCookieName } from "@/lib/email/cookies";
 import { linkAuthSession } from "@/lib/auth/sessions";
 
@@ -24,11 +25,7 @@ export async function serverClient() {
     return createServerClient(keys.url, keys.key, {
         cookies: {
             getAll: () => store.getAll(),
-            setAll: (list) =>
-                list.forEach(({ name, value, options }) => {
-                    const { domain: _omit, ...rest } = options || {};
-                    store.set(name, value, { ...rest, path: rest.path || "/", sameSite: "lax", secure: process.env.NODE_ENV === "production" });
-                }),
+            setAll: (list) => list.forEach(({ name, value, options }) => store.set(name, value, sessionCookieOptions(options))),
         },
     });
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { sessionCookieOptions } from '@/lib/email/supabase/session-cookie';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { setWorkspaceCookie } from '@/lib/email/cookies';
 import { sanitizeLocalRedirectPath } from '@/lib/email/url-safety';
@@ -90,8 +91,7 @@ export async function GET(request: NextRequest) {
 
     const response = NextResponse.redirect(new URL(returnTo === '/' ? '/dashboard' : returnTo, origin));
     for (const { name: cookie, value, options } of pending) {
-      const { domain: _omit, ...rest } = options || {};
-      response.cookies.set(cookie, value, { ...rest, path: rest.path || '/', sameSite: (rest.sameSite as 'lax') || 'lax', secure: process.env.NODE_ENV === 'production' ? true : rest.secure });
+      response.cookies.set(cookie, value, sessionCookieOptions(options));
     }
     const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || request.headers.get('x-real-ip');
     const session = await appSessionCookie({ userId: user.id, email, name, workspaceId, remember: params.get('remember') === '1', userAgent: request.headers.get('user-agent'), ip });

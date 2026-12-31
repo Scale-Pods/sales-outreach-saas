@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { cache } from 'react';
 import { createServerClient } from '@supabase/ssr';
+import { sessionCookieOptions } from '@/lib/email/supabase/session-cookie';
 import { cookies } from 'next/headers';
 import { User, SupabaseClient } from '@supabase/supabase-js';
 import { seedWorkspaceUserCache } from '@/lib/email/workspace-users';
@@ -86,13 +87,7 @@ export async function createClient(token?: string) {
       setAll(cookiesToSet) {
         try {
           cookiesToSet.forEach(({ name, value, options }) => {
-            const { domain: _omitDomain, ...safeOptions } = options || {};
-            cookieStore.set(name, value, {
-              ...safeOptions,
-              path: safeOptions?.path || '/',
-              sameSite: (safeOptions?.sameSite as 'lax' | 'strict' | 'none') || 'lax',
-              secure: process.env.NODE_ENV === 'production' ? true : safeOptions?.secure,
-            });
+            cookieStore.set(name, value, sessionCookieOptions(options));
           });
         } catch {
           // Can be safely ignored if middleware handles session refreshes

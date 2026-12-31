@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import DOMPurify from 'isomorphic-dompurify';
 import { ShieldCheck, Smartphone, X, CheckCircle2, AlertCircle, Loader2, Trash2, Download, ExternalLink } from 'lucide-react';
-import { createClient } from '@/lib/email/supabase/client';
+import { enrollTotp, listTotpFactors, removeTotp, verifyTotp } from '@/lib/email/mfa-client';
 
 import { InfoTooltip } from '@/components/email/ui';
 import { SessionList } from '@/components/auth/session-list';
@@ -43,10 +43,7 @@ export function AccountSecurityModal({
   const loadFactors = async () => {
     try {
       setLoading(true);
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.mfa.listFactors();
-      if (error) throw error;
-      setTotpFactors((data?.totp || []).filter((f: any) => f.status === 'verified'));
+      setTotpFactors(await listTotpFactors());
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err?.message || 'Failed to load 2FA status' });
     } finally {
@@ -69,26 +66,7 @@ export function AccountSecurityModal({
     try {
       setLoading(true);
       setStatusMsg(null);
-      const supabase = createClient();
-      const { data: existing } = await supabase.auth.mfa.listFactors();
-      const unverifiedTotp = (existing?.all || []).filter(
-        (f: any) => f.factor_type === 'totp' && f.status === 'unverified'
-      );
-      for (const stale of unverifiedTotp) {
-        try {
-          await supabase.auth.mfa.unenroll({ factorId: stale.id });
-        } catch {}
-      }
-      const { data, error } = await supabase.auth.mfa.enroll({
-        factorType: 'totp',
-        friendlyName: 'ScalePods Authenticator',
-      });
-      if (error) throw error;
-      setEnrollData({
-        id: data.id,
-        qr_code: data.totp.qr_code,
-        secret: data.totp.secret,
-      });
+      setEnrollData(await enrollTotp('account'));
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err?.message || 'Could not start 2FA enrollment' });
     } finally {
@@ -102,12 +80,7 @@ export function AccountSecurityModal({
     try {
       setLoading(true);
       setStatusMsg(null);
-      const supabase = createClient();
-      const { error } = await supabase.auth.mfa.challengeAndVerify({
-        factorId: enrollData.id,
-        code: verifyCode.trim(),
-      });
-      if (error) throw error;
+      await verifyTotp(enrollData.id, verifyCode.trim());
       setEnrollData(null);
       setVerifyCode('');
       setStatusMsg({ type: 'success', text: 'Two-Factor Authentication (TOTP) enabled.' });
@@ -123,9 +96,7 @@ export function AccountSecurityModal({
     try {
       setLoading(true);
       setStatusMsg(null);
-      const supabase = createClient();
-      const { error } = await supabase.auth.mfa.unenroll({ factorId });
-      if (error) throw error;
+      await removeTotp(factorId);
       setStatusMsg({ type: 'success', text: 'Two-Factor Authentication removed.' });
       await loadFactors();
     } catch (err: any) {

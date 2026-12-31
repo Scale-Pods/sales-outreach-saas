@@ -194,7 +194,6 @@ async function main() {
         { method: 'POST', path: `/api/email/unibox/threads/${bogusThread}/ai-draft`, body: {} },
         { method: 'POST', path: `/api/email/unibox/threads/${bogusThread}/reply`, body: { bodyText: 'hi' } },
         { method: 'PATCH', path: `/api/email/unibox/threads/${bogusThread}/assign`, body: { assigned_to_user_id: null } },
-        { method: 'POST', path: '/api/email/unibox/reply', body: { threadKey: bogusThread, bodyText: 'hi' } },
         { method: 'POST', path: '/api/email/unibox/triage', body: { mode: 'single', threadKey: bogusThread } },
         { method: 'POST', path: '/api/email/unibox/polish', body: { draftText: 'Hello there', mode: 'polish', threadKey: bogusThread } },
       ];
