@@ -13,6 +13,7 @@ function reasonFrom(run: Run | undefined): string | null {
   if (summary.startsWith('Reply not sent: ')) return summary.slice('Reply not sent: '.length).replace(/\. It waits in Unibox as a draft\.$/, '');
   const age = summary.match(/exceeded_agent_max_reply_age:(\d+)h/);
   if (age) return `their email was more than ${age[1]} hours old`;
+  if (summary.startsWith('Held: another workspace')) return 'this inbox is also connected in another workspace, which answers it';
   if (summary.startsWith('Held for a person')) return 'the AI asked for a person to answer';
   if (/\(conf=[\d.]+ < 0\.80\)/.test(summary)) return 'the AI was not sure what they meant';
   if (run?.outcome === 'skipped_cap') return 'it reached its reply limit for this person';

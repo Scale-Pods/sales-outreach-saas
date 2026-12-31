@@ -67,6 +67,7 @@ import { classifyUniboxMessage } from './decision-engine';
 import { agentTriageFrom } from './triage-map';
 import { detectSystemMail } from './system-mail';
 import { HOLDING_MODEL, getEmailReplyPolicy, sendHoldingReply } from './reply-policy';
+import { mayAnswerAutomatically } from './mailbox-claim';
 import { isClosingAck } from '@/lib/agents/reply-policy';
 import { withoutQuotedHistory } from './notification-template';
 import { assertSafeMailServerHost } from './ssrf';
@@ -711,7 +712,7 @@ export async function answerByAutopilot(params: {
     triage: classification,
   });
 
-  const blocker = canAutopilot
+  let blocker = canAutopilot
     ? workspaceAutopilotBlocker({
         inboundBody: replyText,
         draftBody: draft.suggested_body,
@@ -721,6 +722,11 @@ export async function answerByAutopilot(params: {
         senderEmail: account.email,
       })
     : 'not_eligible';
+
+  // the same mailbox in another workspace: only one of them sends anything by itself
+  const wouldSend = !blocker || Boolean(policy.holdingMessage);
+  const mine = !wouldSend || (await mayAnswerAutomatically(admin, { workspaceId, messageKey: params.triggerMessageId }));
+  if (!mine && !blocker) blocker = 'answered_by_another_workspace';
 
   if (!blocker) {
     // Never send instantly: queue it. The scheduled-reply worker re-checks for a
@@ -736,7 +742,7 @@ export async function answerByAutopilot(params: {
     console.info(`[autopilot] kept draft ${draft.id} for review: ${blocker}`);
   }
 
-  if (!policy.holdingMessage) return;
+  if (!mine || !policy.holdingMessage) return;
   const { data: workspace } = await admin.from('workspaces').select('name').eq('id', workspaceId).maybeSingle();
   await sendHoldingReply({
     workspaceId,

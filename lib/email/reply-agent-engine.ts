@@ -46,6 +46,7 @@ import { emailLlmFetch } from '@/lib/email/ai-budget';
 import { buildThreadHistoryForPrompt, cleanMessageForPrompt } from './ai-context';
 import { selectKnowledgeBase } from './kb-retrieval';
 import { HOLDING_MODEL, getEmailReplyPolicy, holdingBody, sendHoldingReply } from './reply-policy';
+import { mayAnswerAutomatically } from './mailbox-claim';
 import { asksSomething, isClosingAck, isShortAck } from '@/lib/agents/reply-policy';
 import { layoutEmailReply } from '@/lib/agents/reply-layout';
 import {
@@ -194,7 +195,7 @@ export interface ReplyAgentExecutionResult {
   delivery?: 'send' | 'later' | 'review';
   sendAt?: string | null;
   /** why it waits or why nothing was written */
-  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed' | 'closing_message';
+  heldBecause?: 'person_needed' | 'unreadable_answer' | 'low_confidence' | 'too_old' | 'review_mode' | 'send_failed' | 'closing_message' | 'other_workspace';
   /** an alert goes (or in a test, would go) to the agent's escalation e-mail */
   wouldAlert?: boolean;
   /** the "our team has it" email that went (or in a test, would go) while this waits for a person */
@@ -813,6 +814,7 @@ export async function executeReplyAgentForInbound(
       held = text;
       return;
     }
+    if (!(await mayAnswerAutomatically(admin, { workspaceId: input.workspaceId, messageKey: inboundMsgKey }))) return;
     const sent = await sendHoldingReply({
       workspaceId: input.workspaceId,
       threadKey: input.threadKey,
@@ -1796,8 +1798,12 @@ ${promptBody}
   // autopilot never sends over the AI's own "a person should answer", or an answer it could not read
   const personNeeded = needsHumanHandoff || unreadable;
   const mayBeStopping = hasExplicitOptOutPhrase(input.inboundBody).matched;
-  const canAutoSend =
+  const allowedToSend =
     agent.mode === 'autopilot' && !unsureWaits && !exceededAgeGate && !personNeeded && !mayBeStopping;
+  // the same mailbox in another workspace: only one of them answers by itself
+  const answeredElsewhere =
+    allowedToSend && !dry && !(await mayAnswerAutomatically(admin, { workspaceId: input.workspaceId, messageKey: inboundMsgKey }));
+  const canAutoSend = allowedToSend && !answeredElsewhere;
   const delayMins = Math.max(0, Number(agent.reply_delay_minutes || 0));
   // "Business days only": a send that would land on a Saturday or Sunday waits for Monday morning.
   const plannedSend = businessDaySendTime(new Date(Date.now() + delayMins * 60_000), {
@@ -1874,7 +1880,9 @@ ${promptBody}
     draftModel: modelUsed,
     confidence: triage.confidence,
     summary:
-      (outcome === 'auto_replied'
+      (answeredElsewhere
+        ? `Held: another workspace with this inbox answers it, for ${input.prospectEmail}`
+        : outcome === 'auto_replied'
         ? `Auto-replied (${triage.classifier_model} -> ${modelUsed}, conf=${triage.confidence.toFixed(2)})`
         : heldForBusinessDay
         ? `Scheduled autopilot reply for the next business day (${scheduledSendAt}, ${businessTz})`
@@ -1923,7 +1931,7 @@ ${promptBody}
   }
 
   // the reply waits for a person, and the message is fresh: tell them it is with the team
-  if (!canAutoSend && !exceededAgeGate && agent.mode === 'autopilot') await tellThem(triage, greeting, signOff, threadLatestAtStart);
+  if (!canAutoSend && !answeredElsewhere && !exceededAgeGate && agent.mode === 'autopilot') await tellThem(triage, greeting, signOff, threadLatestAtStart);
 
   const delivery: 'send' | 'later' | 'review' = shouldScheduleLater
     ? 'later'
@@ -1932,6 +1940,8 @@ ${promptBody}
     : 'review';
   const heldBecause = delivery !== 'review'
     ? undefined
+    : answeredElsewhere
+    ? 'other_workspace'
     : needsHumanHandoff
     ? 'person_needed'
     : unreadable
